@@ -1,9 +1,12 @@
 // The 7-string look's settings: [neck] string7_line (overlay and template) and their startup read.
 #include "platform/settings.h"
 #include "features/string7/string7.h"
+#include "features/strings/strings.h"
 #include "platform/config.h"
+#include "platform/log.h"
 #include "platform/uilayout.h"
 #include <cstdio>
+#include <iterator>
 
 namespace {
 using T = RsxrSetType;
@@ -21,16 +24,16 @@ const RsxrSetDef kDefs[] = {
 };
 }  // namespace
 
-const RsxrSetTable kRsxrString7Settings = {kDefs, int(sizeof kDefs / sizeof kDefs[0]), Read};
+const RsxrSetTable kRsxrString7Settings = {kDefs, int(std::size(kDefs)), Read};
 
 namespace {
 bool LiveLine(char* buf, size_t n) {
-    RsxrS7Stats s7{};
+    RsxrGsStats gs{};
 
-    RsxrS7_Stats(&s7);
-    std::snprintf(buf, n, "%d GuitarStrings, %d guitar(s) marked 7-string", s7.guitars, s7.sevenGuitars);
+    RsxrGs_Stats(&gs);
+    std::snprintf(buf, n, "%d native GuitarStrings", gs.native);
 
-    return g_rsxr_s7_on != 0;
+    return g_rsxr_string7_on != 0;
 }
 
 using U = RsxrUiTab;
@@ -44,7 +47,7 @@ const RsxrUiItem kUi[] = {
 };
 }  // namespace
 
-const RsxrUiTable kRsxrString7Ui = {kUi, int(sizeof kUi / sizeof kUi[0])};
+const RsxrUiTable kRsxrString7Ui = {kUi, int(std::size(kUi))};
 
 const RsxrString7Config& RsxrString7_Config() {
     return g_config;
@@ -60,4 +63,14 @@ RsxrString7Config RsxrString7_ReadIni(const wchar_t* iniPath) {
     c.string7Line = c.string7LineRaw != 0;
 
     return c;
+}
+
+void RsxrString7_Configure() {
+    g_rsxr_string7_on = g_config.string7Line ? 1 : 0;
+}
+
+void RsxrString7_LogConfig() {
+    RsxrLog("config: [neck] string7_line=%d -> 7th string line %s", g_config.string7LineRaw,
+            g_config.string7Line ? "ON"
+                                 : "off (N1 / N21 request stock counts, N12 keeps string 6 out of the SNG mask)");
 }

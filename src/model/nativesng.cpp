@@ -1,4 +1,5 @@
 #include "model/nativesng.h"
+#include "model/extblock.h"
 #include "model/slots.h"
 #include <cstdio>
 #include <cstring>
@@ -59,15 +60,56 @@ T Load(const uint8_t* p) {
     return value;
 }
 
+// The stock SNG has six string columns: the guitar's strings, and the tuning entries of either instrument.
+constexpr int kStockColumns = static_cast<int>(rsxr::kStockGuitarStrings);
+
+// A chord template record holds the mask (4 bytes), frets[n], fingers[n], notes[n] (4 bytes each) and name[32] for
+// n strings. The stock record is the same with six strings.
+constexpr size_t TemplateStride(int strings) {
+    return static_cast<size_t>(36 + 6 * strings);
+}
+
+static_assert(TemplateStride(kStockColumns) == rsxrext::kTemplateSize, "the stock chord template record");
+
+// A ChordNotes record holds, field by field for each of its n strings: the mask (4 bytes), the bend data
+// (kBendData bytes, 32 bends of 12 bytes with their count at kBendCount), slideTo, slideUnpitchTo (1 byte each) and
+// vibrato (2 bytes).
+constexpr size_t kBendData = 388;
+constexpr size_t kBendCount = 384;
+
+constexpr size_t TechniqueStride(int strings) {
+    return static_cast<size_t>(396 * strings);
+}
+
+constexpr size_t SlideToAt(int strings) {
+    return static_cast<size_t>(392 * strings);
+}
+
+constexpr size_t VibratoAt(int strings) {
+    return static_cast<size_t>(394 * strings);
+}
+
+static_assert(TechniqueStride(1) == 4 + kBendData + 1 + 1 + 2, "one string's ChordNotes fields");
+static_assert(SlideToAt(1) == 4 + kBendData && VibratoAt(1) == SlideToAt(1) + 2, "the ChordNotes field order");
+
+// The stock ChordNotes record: the same layout with six strings.
+constexpr size_t kStockNotesSize = TechniqueStride(kStockColumns);
+constexpr size_t kStockBends = 4 * kStockColumns;
+constexpr size_t kStockSlideTo = SlideToAt(kStockColumns);
+constexpr size_t kStockSlideUnpitchTo = kStockSlideTo + kStockColumns;
+constexpr size_t kStockVibrato = VibratoAt(kStockColumns);
+
+static_assert(kStockNotesSize == 2376 && kStockSlideTo == 2352 && kStockVibrato == 2364, "the stock ChordNotes record");
+
 struct Header {
     int instrument, strings;
     int slot[8]{};
 
-    bool Extended() const { return strings > (instrument ? 4 : 6); }
+    bool Extended() const { return strings > static_cast<int>(rsxr::StockStrings(instrument != 0)); }
 
-    int Tuning() const { return instrument ? 6 : strings; }
+    int Tuning() const { return instrument ? kStockColumns : strings; }
 
-    int Columns() const { return instrument ? 0 : strings - 6; }
+    int Columns() const { return instrument ? 0 : strings - kStockColumns; }
 };
 
 Header ReadHeader(Reader& r) {
@@ -134,7 +176,7 @@ struct Writer {
 
     uint64_t Section(const char* id, uint16_t flags) {
         Bytes(id, 4);
-        Put<uint16_t>(1);
+        Put<uint16_t>(rsxrext::kSectionVersion);
         Put(flags);
         const uint64_t offset = at;
 
@@ -174,14 +216,14 @@ struct Converter {
     }
 
     void Templates() {
-        const size_t stride = 36 + 6 * h.strings;
+        const size_t stride = TemplateStride(h.strings);
 
         templates = Count("chord templates", stride);
         templateData = r.body + r.at;
 
         for (uint32_t row = 0; row < templates; ++row) {
             const uint8_t* p = r.Take(stride);
-            uint8_t stock[72]{};
+            uint8_t stock[rsxrext::kTemplateSize]{};
 
             std::memcpy(stock, p, 4);
             std::memset(stock + 4, 255, 36);  // unused columns: fret, finger and note are all -1
@@ -195,7 +237,8 @@ struct Converter {
                     std::memcpy(stock + 16 + 4 * slot, p + 4 + 2 * h.strings + 4 * i, 4);
                 } else {
                     const int fret = Load<int8_t>(p + 4 + i), finger = Load<int8_t>(p + 4 + h.strings + i);
-                    if (fret < -1 || fret > 24 || finger < -1 || finger > 4 || (fret == -1 && finger != -1)) {
+                    if (fret < -1 || fret > rsxrext::kMaxFret || finger < -1 || finger > rsxrext::kMaxFinger ||
+                        (fret == -1 && finger != -1)) {
                         throw Error{"chord template extra fret/finger", static_cast<size_t>(p - r.body + 4 + i)};
                     }
                 }
@@ -208,33 +251,33 @@ struct Converter {
 
     void Techniques() {
         const int n = h.strings;
-        const size_t stride = 396 * n;
+        const size_t stride = TechniqueStride(n);
 
         chordNotes = Count("ChordNotes", stride);
         techniqueData = r.body + r.at;
 
         for (uint32_t row = 0; row < chordNotes; ++row) {
             const uint8_t* p = r.Take(stride);
-            uint8_t stock[2376]{};
+            uint8_t stock[kStockNotesSize]{};
 
-            std::memset(stock + 2352, 255, 12);
+            std::memset(stock + kStockSlideTo, 255, 2 * kStockColumns);
 
             for (int i = 0; i < n; ++i) {
                 const int slot = h.slot[i];
-                const size_t bend = 4 * n + 388 * i, slide = 392 * n + i;
-                if (Load<uint32_t>(p + bend + 384) > 32) {
-                    throw Error{"ChordNotes bend count", static_cast<size_t>(p - r.body + bend + 384)};
+                const size_t bend = 4 * n + kBendData * i, slide = SlideToAt(n) + i;
+                if (Load<uint32_t>(p + bend + kBendCount) > static_cast<uint32_t>(rsxrext::kMaxBends)) {
+                    throw Error{"ChordNotes bend count", static_cast<size_t>(p - r.body + bend + kBendCount)};
                 }
 
                 if (slot < 6) {
                     std::memcpy(stock + 4 * slot, p + 4 * i, 4);
-                    std::memcpy(stock + 24 + 388 * slot, p + bend, 388);
-                    stock[2352 + slot] = p[slide];
-                    stock[2358 + slot] = p[slide + n];
-                    std::memcpy(stock + 2364 + 2 * slot, p + 394 * n + 2 * i, 2);
+                    std::memcpy(stock + kStockBends + kBendData * slot, p + bend, kBendData);
+                    stock[kStockSlideTo + slot] = p[slide];
+                    stock[kStockSlideUnpitchTo + slot] = p[slide + n];
+                    std::memcpy(stock + kStockVibrato + 2 * slot, p + VibratoAt(n) + 2 * i, 2);
                 } else {
                     const int a = Load<int8_t>(p + slide), b = Load<int8_t>(p + slide + n);
-                    if (a < -1 || a > 24 || b < -1 || b > 24) {
+                    if (a < -1 || a > rsxrext::kMaxFret || b < -1 || b > rsxrext::kMaxFret) {
                         throw Error{"ChordNotes extra slide", static_cast<size_t>(p - r.body + slide)};
                     }
                 }
@@ -340,22 +383,21 @@ struct Converter {
     }
 
     int Native(int slot) const {
-        for (int i = 0; i < h.strings; ++i) {
-            if (h.slot[i] == slot) {
-                return i;
-            }
+        const int i = rsxr::NativeIndex(h.instrument != 0, h.strings, slot);
+        if (i < 0) {
+            throw Error{"missing native column", 12};
         }
 
-        throw Error{"missing native column", 12};
+        return i;
     }
 
     void ExtraTemplates() {
-        const uint64_t section = w.Section("CHDT", 1);
+        const uint64_t section = w.Section("CHDT", rsxrext::kFlagCritical);
 
         w.Put(templates);
 
         for (uint32_t row = 0; row < templates; ++row) {
-            const uint8_t* p = templateData + static_cast<size_t>(row) * (36 + 6 * h.strings);
+            const uint8_t* p = templateData + static_cast<size_t>(row) * TemplateStride(h.strings);
 
             for (int slot = 6; slot < h.strings; ++slot) {
                 const int i = Native(slot);
@@ -375,17 +417,17 @@ struct Converter {
 
         for (uint32_t row = 0; row < chordNotes; ++row) {
             const int n = h.strings;
-            const uint8_t* p = techniqueData + static_cast<size_t>(row) * (396 * n);
+            const uint8_t* p = techniqueData + static_cast<size_t>(row) * TechniqueStride(n);
 
             for (int slot = 6; slot < n; ++slot) {
                 const int i = Native(slot);
-                const uint8_t* bends = p + 4 * n + 388 * i;
-                const uint8_t used = static_cast<uint8_t>(Load<uint32_t>(bends + 384));
+                const uint8_t* bends = p + 4 * n + kBendData * i;
+                const uint8_t used = static_cast<uint8_t>(Load<uint32_t>(bends + kBendCount));
 
                 w.Bytes(p + 4 * i, 4);
-                w.Put(p[392 * n + i]);
-                w.Put(p[393 * n + i]);
-                w.Bytes(p + 394 * n + 2 * i, 2);
+                w.Put(p[SlideToAt(n) + i]);
+                w.Put(p[SlideToAt(n) + n + i]);
+                w.Bytes(p + VibratoAt(n) + 2 * i, 2);
                 w.Put(used);
                 w.Bytes(bends, 12 * used);
             }
@@ -398,11 +440,11 @@ struct Converter {
         const uint64_t start = w.at;
 
         w.Bytes("RSXR", 4);
-        w.Put<uint16_t>(1);
-        w.Put<uint16_t>(16);
+        w.Put<uint16_t>(rsxrext::kVersion);
+        w.Put<uint16_t>(static_cast<uint16_t>(rsxrext::kHeaderSize));
         w.Put<uint32_t>(w.body ? static_cast<uint32_t>(w.capacity - static_cast<size_t>(start)) : 0);
         w.Put<uint32_t>(h.instrument ? 2 : 4);
-        const uint64_t strs = w.Section("STRS", 1);
+        const uint64_t strs = w.Section("STRS", rsxrext::kFlagCritical);
 
         w.Put<uint8_t>(static_cast<uint8_t>(h.instrument));
         w.Put<uint8_t>(static_cast<uint8_t>(h.strings));

@@ -5,7 +5,7 @@
 [README](../../README.md) · [Install](INSTALL.md) · [Settings](SETTINGS.md) · [Charting](CHARTING.md) · [Changelog](CHANGELOG.md)
 
 RS Extended Range (RSXR for short) adds seven- and eight-string guitars and five- and six-string
-basses to Rocksmith 2014 Remastered. It runs on the Steam version, September 2022 build, on Windows. You need charts
+basses to Rocksmith 2014 Remastered. It runs on the Steam version, September 2022 build or Learn & Play, on Windows. You need charts
 made for the extra strings, because the mod doesn't convert six-string guitar or four-string bass charts. The rest
 of the game is unchanged.
 
@@ -14,7 +14,7 @@ of the game is unchanged.
 1. Close Rocksmith. The game folder is the folder with `Rocksmith2014.exe`. Back up any `dinput8.dll`, `rsxr.ini`
    and `chord-diagrams` folder that is already there. If `dinput8.dll` belongs to another mod, check
    [compatibility](INSTALL.md#compatibility) before you replace it.
-2. Install a CDLC enabler for the September 2022 build if you don't have one yet. That's a separate mod that
+2. Install a CDLC enabler for your game build if you don't have one yet. That's a separate mod that
    lets the game load custom songs, for example
    [RSCDLCEnabler-TooManyCoresFix](https://github.com/Lovrom8/RSCDLCEnabler-TooManyCoresFix).
 3. From the zip's `bin\Release` folder, copy `dinput8.dll`, `rsxr.ini`, the four `rsxr_headstock*.bin` files,

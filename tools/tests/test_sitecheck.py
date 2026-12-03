@@ -1,14 +1,14 @@
-from pathlib import Path
-
 import pytest
 
-import game_files
+from rsxrlib import game_files
 import sitecheck
-import sitetable
-from sitetable import Site
+from rsxrlib import sitetable
+from rsxrlib.pe import text_section
+from rsxrlib.sitetable import Site
+from emu_common import SITES
+from game_requirements import requires_analysis
 
 ANALYSIS = game_files.ANALYSIS_EXE
-SITES = Path(__file__).resolve().parents[2] / "sites.json"  # this checkout
 
 
 def site(pattern, offset, expect, kind="jmp", length=5, target=None):
@@ -37,7 +37,7 @@ def test_expect_mismatch_fails():
     assert not ok and "expected" in msg
 
 
-@pytest.mark.skipif(not ANALYSIS.exists(), reason="analysis exe not built")
+@requires_analysis
 def test_every_real_site_resolves_in_the_analysis_exe():
     assert sitecheck.main([str(SITES), str(ANALYSIS)]) == 0
 
@@ -52,8 +52,7 @@ def analysis_text():
         import pefile
 
         pe = pefile.PE(str(ANALYSIS), fast_load=True)
-        sec = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".text")
-        _TEXT = (sec.get_data()[: sec.Misc_VirtualSize], pe.OPTIONAL_HEADER.ImageBase + sec.VirtualAddress)
+        _TEXT = text_section(pe)
     return _TEXT
 
 
@@ -66,7 +65,7 @@ def test_ref_site_reports_the_dword_at_the_site():
     assert (va, got) == (0x1002, 0x01360B00)
 
 
-@pytest.mark.skipif(not ANALYSIS.exists(), reason="analysis exe not built")
+@requires_analysis
 @pytest.mark.parametrize(
     "sid,value", [("X_CM", 0x0135F58C), ("X_TCS", 0x01383D74), ("X_THEAD", 0x01360B00), ("X_DDSH", 0x004A81D0)]
 )

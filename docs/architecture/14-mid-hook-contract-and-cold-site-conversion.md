@@ -39,7 +39,7 @@ Builders create per-site entries that jump to shared MASM thunks. Native tests, 
 `RsxrMid_Build`, `RsxrMid_BuildLight` and `RsxrMid_BuildCall` (`midhook.cpp`) emit the per-site entries at
 runtime. The three shared thunks they jump to, `RsxrMid_Thunk`, `RsxrMid_ThunkLight` and `RsxrMid_ThunkSse`, are
 in one MASM file, `src/platform/midhook_thunks.asm`, not in inline `__asm`. The file is built with ml.exe, wired
-into `rsxr.vcxproj` and `tests/rsxr_tests.vcxproj` through the `masm` build customization, and exported with
+into `rsxr_core.vcxproj` and `tests/rsxr_tests.vcxproj` through the `masm` build customization, and exported with
 `PROC EXPORT`. The WOW64 syscall of `Rsxr_Protect` is in `src/platform/protect_syscall.asm` the same way, so
 `src/platform/` has no inline assembly.
 
@@ -143,14 +143,6 @@ needs thread quiescence and is unsupported.
 
 </details>
 
-## Pilot (SE1/SE2/SE3, song-end diagnostics) - CONFIRMED
-
-The old stubs ran `cmp` on `g_rsxr_endlog` before they saved anything, so the callback reproduces those
-flags. The logger takes `Context` plus the original stack pointer. It never takes `&ctx.edi` as a PUSHAD frame,
-because the private fields would then pose as the return address and argument. 180 old-vs-new Unicorn
-comparisons pass (3 sites x 5 setting values x 3 incoming flag patterns x 2 stack alignments x 2 helper
-behaviors).
-
 ## Conversion method
 
 The emulator runs the frozen old stub and the new hook against the same machine state, then compares the continuation, registers, flags, memory and helper calls.
@@ -233,7 +225,7 @@ relocated JCC/CALL, register/flag/ESP/jump edits) run against both thunks.
 XMM0-7 (MOVUPS, unaligned) and MXCSR (STMXCSR / LDMXCSR) around the callback, which runs with MXCSR `1F80h` (round to
 nearest, exceptions masked, no FTZ / DAZ) whatever the game set. No FXSAVE, no FNINIT: the game's x87 stack stays
 live, so the callback and its callees execute no x87 or MMX instruction. With MSVC `/arch:SSE2` that rules out a
-non-inlined function returning `float` / `double` (the x86 ABI returns them in ST0; `RsxrS7_ExtrapolateLane` is inline
+non-inlined function returning `float` / `double` (the x86 ABI returns them in ST0; `RsxrString7_ExtrapolateLane` is inline
 for this) and CRT math. An x87 result goes through `RsxrMid::LoadSt0(c, value)`: `Context::fpu` points at a result block
 (`RsxrMid::SseResult`, bit 0 set; the x87 accessors see no image and fail), and after restoring the thunk does
 `fld dword` of the value, as a displaced `fld dword [..]` would (one load per hit; a full stack faults like the game's
@@ -410,7 +402,7 @@ signed zero, normal, `DBL_MIN`/`DBL_MAX`, the smallest and largest denormal, inf
 tag unchanged), `SetSt0` bytes equal to the hardware `fld` of the same value, round-to-nearest-even ties and the carry
 into the exponent, push / full-stack refusal and the light-mode case. Jump-site callbacks run before the replay, so an
 x87 result of the displaced code is produced by skipping the replay and pushing it (`PushSt0`), as R3a-R3c and R4 do
-(`features/string7/hooks_lanes.cpp`, string 6: `2 * cell0 - cell1` (`RsxrS7_ExtrapolateLane`) into the scratch vec3,
+(`features/string7/hooks_lanes.cpp`, string 6: `2 * cell0 - cell1` (`RsxrString7_ExtrapolateLane`) into the scratch vec3,
 EAX = the scratch, ST0 = its x, R4 also its `pop esi`). On a full x87 stack `PushSt0` refuses (both edits are
 `[[nodiscard]]`); the hook then rebases EAX so that the replayed `lea; fld` loads the scratch, overflow included,
 which is what the old stub did, and logs it once. Their float result equals the old x87 code's for finite results (both correctly
@@ -473,14 +465,13 @@ most of the cost is FXSAVE/FXRSTOR is partly CONFIRMED. The floating-point handl
 57 % with FNINIT, 42 % without), but the string copies are a third of the cost. That is why the light thunk also
 unrolls them.
 
-These numbers are not frame time, and the callback's own work comes on top (a 64-entry table scan for the PegSet
-sites, a short loop for GSSS/GSSE). With the guard, 10,000 hits per frame cost about 2.4 ms in full mode, 0.5 ms
+These numbers are not frame time, and the callback's own work comes on top (a short loop for GSSS/GSSE). With the guard, 10,000 hits per frame cost about 2.4 ms in full mode, 0.5 ms
 in light mode and 0.6 ms in SSE mode. Use full mode where hits per frame x 245 ns stays well under about 20 us.
 That covers per-frame drivers, a few calls per frame, and code that runs per song, per load or once per event.
 Hot sites use light mode for integer-only callbacks, SSE mode for SSE math without x87, or asm.
 
 HYPOTHESIS (hit counts not measured in game): the converted sites run a few to a few dozen times per guitar load,
-tuner session or song (PSM2 at most 8 per renderer setup). That is well under 10 microseconds per song.
+tuner session or song. That is well under 10 microseconds per song.
 
 ## Remaining stubs
 
@@ -501,6 +492,33 @@ stock code does and what changes. No new stub where a mid-hook does the job.
 
 </details>
 
+<details markdown="1">
+<summary><b>Where inline asm is left</b></summary>
+
+This table lists the files that still contain `__asm` blocks and says why each one is needed. Most of them call a
+game function that takes its arguments in registers, which C++ cannot express. `tools/layout_baseline.json` holds
+the allowed number of blocks per file under `"asm"`. The build fails when a file has more than that.
+
+| File | Blocks | Why the asm is needed |
+|---|---|---|
+| `features/nslot/hooks_stubs_tracker.cpp` | 18 | The stubs for the sites RL1 and RL2 release the child evaluations with the game's own release function. They must leave EAX, ECX and EDX as the tracker has them. A light callback is not allowed to call game code, and a full callback would run that code on a reset x87 stack. |
+| `features/chords/hooks_stubs.cpp` | 1 | The stub for site B2 calls `Rnd_GemGeom_Build`. That function takes vectors in ECX and EDX, the caller cleans the stack, and the x87 stack must be empty. |
+| `features/pitch/hooks_stubs_mode.cpp` | 1 | S1 is the target of a branch, so there is no place for a mid-hook entry. The code runs often, and its helper is not safe for a light callback. |
+| `features/nextgrid/hooks_stubs.cpp` | 1 | The site NGP is a stack probe. A mid-hook thunk would write below the stack pointer before the probe has run. |
+| `features/headstock/hooks_stubs.cpp` | 1 | `Rsxr_NifHandlerStock` lets C++ call the game's original nif handler. It runs the instructions that the AL1 hook replaced and then jumps back into the game. |
+| `d3d/present.cpp`, `d3d/swap_hook.cpp` | 2 + 2 | These are the Direct3D 9 vtable thunks for Present, Reset, GetTexture and SetTexture. They forward the call and keep the COM `stdcall` frame. |
+| `features/scene/calls.cpp` | 4 | Calls of the game's entity functions with register arguments: show, fade, set scale and the read of the Euler angles. The other features call the game's entities through these wrappers. |
+| `features/strings/hooks_game.cpp` | 2 | Calls of game functions with register arguments: the guitar string constructor (ESI and EAX) and the attach query (ECX). |
+| `features/headstock/hooks_game.cpp` | 1 | The PegSet calls, which take the PegSet in a register. |
+| `features/headstock/assetload_segs.cpp`, `assetload_tex.cpp`, `headstockread.cpp` | 1 + 2 + 1 | Calls of game functions with register arguments for the asset loader: the segment bind, the constructor and destructor of the file adapter (ESI, EDI and ECX) and a COM release. |
+| `features/fretgrid/hooks.cpp` | 3 | Calls of the game's allocator, its free function and the FretGrid constructor. |
+| `features/tuner/hooks_names.cpp` | 4 | Calls of the game's string functions (construct, assign, destroy and localize). They pass the object in a register. |
+| `features/diagrams/hooks.cpp` | 3 | Calls of the dictionary function that stores the chord diagram data. |
+| `features/nextgrid/hooks.cpp`, `features/publish/hooks_grid.cpp`, `features/clite/hooks.cpp`, `features/string7/hooks.cpp`, `features/arrangements/hooks.cpp` | 1 each | One game call per file: the step to the next grid in the list, the query whether the model is ready, the guitar attach (EAX), the string pluck and the menu path lookup (the path in EAX). |
+| `features/nslot/match.cpp` | 2 | The chord matcher calls the game's own sort functions, which take register arguments. It also evaluates `M * c > U` on the x87 stack with the thread's precision, so that the result matches the game's. |
+
+</details>
+
 ## Conversion status
 
 This section lists which site families are mid-hooks and which are still stubs. For each converted site it
@@ -515,12 +533,12 @@ test files are named after.
 
 | Family | Sites | Status |
 |---|---|---|
-| song end log | SE1-SE3 | mid-hook (pilot) |
 | tuner session / tuning names / SNG load | TK, TS, TUT, XB1 | mid-hook |
-| pool request counts, GuitarStrings / InstrumentInfo / PegSet free sizes | N1, N21, GSZ1, GIZ1, PSA2 | mid-hook |
-| native PegSet destructor / unload / ctor / load | PSD1, PSD2, PSU3, PSC1, PSL1 | mid-hook |
-| native PegSet mesh latch / color reset / color name; GuitarStrings dimming at song start / end | PSM2, PSR1, PSN1, GSSS, GSSE | mid-hook |
-| relocator rejected the displaced bytes before PR #54 (`66`, `INC`/`DEC r/m8`, `IMUL`, `TEST r/m,imm`); `fcomp` since the sse pass | W | mid-hook, full mode (`features/tuner/hooks.cpp`: the replayed `fcomp [34.0]` on ST0 remapped to 33 / 34 / 35 by `Context::CompareSt0` against the session threshold; BT1 went with `RET imm16`; PSU1, PSU2, PSM1, NG1, PUBEDGE, CLBM, CLBA in batch 5) |
+| pool request counts, GuitarStrings / InstrumentInfo free sizes | N1, N21, GSZ1, GIZ1 | mid-hook |
+| native PegSet ctor / load | PSC1, PSL1 | mid-hook |
+| native PegSet free size, destructor, unload, slot bounds and mesh latch | PSA2, PSD1, PSD2, PSU1, PSU2, PSU3, PSM1, PSM2 | byte sites (the 8-slot constants written in place). The mid-hooks chose 6 or 8 by an ownership table, to protect a PegSet constructed before the patch. None exists: the batch writes PSA1/PSC1 at 4.03 s and the first PegSet is constructed at 19.4 s (CONFIRMED, rsxr.log). Every PegSet constructed while the Pegs group is written is native. |
+| native PegSet color reset / color name; GuitarStrings dimming at song start / end | PSR1, PSN1, GSSS, GSSE | mid-hook |
+| relocator rejected the displaced bytes before PR #54 (`66`, `INC`/`DEC r/m8`, `IMUL`, `TEST r/m,imm`); `fcomp` since the sse pass | W | mid-hook, full mode (`features/tuner/hooks.cpp`: the replayed `fcomp [34.0]` on ST0 remapped to 33 / 34 / 35 by `Context::CompareSt0` against the session threshold; BT1 went with `RET imm16`; NG1, PUBEDGE, CLBM, CLBA in batch 5; PSU1, PSU2, PSM1 later became byte sites) |
 | sse pass (stubs frozen at `7f80b7b`, `tools/tests/fixtures/midhook_7f80b7b.json`, `tools/tests/test_midhook_sse_sites.py`, frozen stubs and stock bytes): string 6's note head z and lane offset y per note / gem and frame (`LoadSt0`); the per-cell position query, the whole function (`RsxrMid::Ret`) | R2, R6; PUBGP (R1) | mid-hook, sse mode (`features/string7/hooks_lanes.cpp`, `features/publish/hooks_gridsites.cpp`) |
 | call-kind sites that stay asm: call game functions with a custom convention (B2), a cdecl C++ function that replaces the callee directly, no stub (PP_SNGD) | PP_SNGD, B2 | stub (reasons in the stubs' header comments) |
 | call sites, batch 4: string-mask test (callee replaced, `RsxrMid::Return`) and eval target arrays (one callback each, light); song tuning, tailed expected pitch of a tracked note / an analyzed mistake (full); PegSet load complete (After placement, full) | TM1-TM6, EV1-EV5; S4, PC2, PC3; PSL2 | mid-hook (`features/nslot/hooks_calls.cpp`, `features/pitch/hooks_calls.cpp`, `features/headstock/hooks_mid.cpp`; stubs frozen at `b6071a8`, `tools/tests/fixtures/midhook_b6071a8.json`, `tools/tests/test_midhook_calls.py`) |
@@ -529,7 +547,7 @@ test files are named after.
 | asm reduction part 2 (stubs frozen at `72da588`, `tools/tests/fixtures/midhook_72da588.json`, `tools/tests/test_midhook_asm_sites2.py`, frozen stubs and stock bytes): the per-frame tailed expected pitch of a tracked note (PC1, PC4: light call sites, Before; `RsxrPitch_Tailed` reads the registry of tailed allocations instead of `_msize`), the standard-zero expected pitch (PUBZ0, PUBZ4-6 call sites, PUBZ1-3 jmp sites whose replay is the relocated `jmp`; one light callback for the old `Rsxr_Publish_ZeroRaw`) and the PUBAN copy's call of the expected pitch over the tail (a light call entry built at copy time, `Rsxr_Mid_PubTailPitch`, for the old `Rsxr_Pitch_Raw8`) | PC1, PC4, PUBZ0-PUBZ6 | mid-hook (`features/pitch/hooks_calls.cpp`, `features/publish/hooks_pitch.cpp`) |
 | bend direction guards (light mode); gem position log, chord frame marks (full mode, their helpers use SSE) | BD1-BD4; D5, B1 | mid-hook (refactor step 7, stubs frozen at `0cf5874`, `tools/tests/fixtures/midhook_0cf5874.json`) |
 | string 6 in the SNG section mask (song load); native pitch tails at matcher creation, detector reset, matcher tuning | N12, N13; PM0, PR0, PM1 | mid-hook, full mode (refactor step 7 batch 2, stubs frozen at `24bfba8`, `tools/tests/fixtures/midhook_24bfba8.json`) |
-| tuner camera reference string, slide end cell stride (light) | TF1, V2 | mid-hook (refactor step 7 batch 3, `features/tuner/hooks_camera.cpp`, `features/fretgrid/hooks_slide.cpp`; stubs frozen at `b8c0ed7`, `tools/tests/fixtures/midhook_b8c0ed7.json`) |
+| tuner camera reference string (light) | TF1 | mid-hook (refactor step 7 batch 3, `features/tuner/hooks_camera.cpp`; stub frozen at `b8c0ed7`, `tools/tests/fixtures/midhook_b8c0ed7.json`). V2, the slide end cell stride, is now the FretGrid byte site FGR7A69C3 |
 | N-slot template / ChordNotes redirects (one callback, a per-site register table); eval arrays, tails, mask test, child slots; technique-check latches (light; TP11, DS1 on the loader thread and PL1 with its FP pluck helper: full) | TP1-TP8, TP11, TP12, CP1, CP2, DS1; LU3, WC2, CS1, CC3, CH3, PL1; UP1-UP3, PD2-PD5 | mid-hook (batch 3, `features/nslot/hooks_records.cpp`, `hooks_eval.cpp`, `hooks_latches.cpp`; `tools/tests/test_midhook_nslot.py`) |
 | N-slot sites that call game code from the live tracker state | RL1, RL2 | stub (reasons in the header of `features/nslot/hooks_stubs_tracker.cpp`) |
 | calls written into the GuitarStrings copies, call-in entries: template record (TP2), glow ramp, headstock segment flag / color, shape lookup (light); glow color, attach point (full: float helpers); glow read (sse: the x87 result via `LoadSt0`, frozen at `06733ba`); the helper `Rsxr_NsTplAt` went with TP2 | `Rsxr_Call_TP2`, `_GlowSetup`, `_GlowColour`, `_HsLoaded`, `_HsSeg`, `_Attach`, `_Shape`, `_GlowRead` | call-in (`features/strings/hooks_callin.cpp`; helpers frozen at `304b9d3`, `tools/tests/fixtures/midhook_304b9d3.json`, `tools/tests/test_midhook_callin.py`) |
@@ -537,10 +555,10 @@ test files are named after.
 | song destructor (call site, Before placement) | SF1 | mid-hook, full mode (`features/nslot/hooks_free.cpp`; stub frozen at `44135a2`, `tools/tests/fixtures/midhook_44135a2.json`) |
 | jmp_atomic8 sites (one locked qword write over `mov [eax+1356h],r16; ret`) | S3, PT1 | mid-hook, full mode (`features/pitch/hooks_mid.cpp`; stubs frozen at `318618f`, `tools/tests/fixtures/midhook_318618f.json`) |
 | string-6 lane position of spawned note effects (x87 result via `Context::PushSt0`) | R3a-R3c, R4 | mid-hook, full mode (`features/string7/hooks_lanes.cpp`; same fixture) |
-| per-frame driver, string-6 bends while held (full: a few hits per frame); string-6 releases (light, integer-only Rsxr_S7BendObject); inverse pitch of string 6 (full, once per analyzed mistake) | N5, N18; N19, N20; I1 | mid-hook (batch 2b, stubs frozen at `6d1a62c`, `tools/tests/fixtures/midhook_6d1a62c.json`) |
+| per-frame driver, string-6 bends while held (full: a few hits per frame); string-6 releases (light, integer-only Rsxr_String7BendObject); inverse pitch of string 6 (full, once per analyzed mistake) | N5, N18; N19, N20; I1 | mid-hook (batch 2b, stubs frozen at `6d1a62c`, `tools/tests/fixtures/midhook_6d1a62c.json`) |
 | per-frame, per-note, audio thread, copied-function entries, custom conventions | S1 (rel32 branch target, helper not light-safe), NGP (stack probe) | stub (hot, x87 or custom ABI) |
 | cold or diagnostic, same shape as converted ones, not converted in this pass | (AT, LT1, AL1 went in batch 5) | - |
-| feature stubs of refactor step 7 batch 5: chord loops (light); next-note grid NG1 (light), NG9; FretGrid FGRB; chord diagrams DGB, DGM, DGS, TP13; tuner entries TU8H/C/A and the 21 TS8*, TU8INIT, TU8FREE, AT; publication entries PUBCL/TO/WU/NL/AN/AC, guards PUBGS/GE1/GE2, PUBGC, PUBGO, PUBEDGE (light) and PUBGB, PUBGA, PUBGF; PegSet PSU1, PSU2, PSM1, LT1, AL1 (continues in a C wrapper); GuitarStrings entries GSFR-GSHC, GRM1, GRM2 | CLBM, CLBA, CLGU, CLGE, CLVB; NG1, NG9; FGRB; DGB, DGM, DGS, TP13; TU8H, TU8C, TU8A, TS8*, TU8INIT, TU8FREE, AT; PUB*; PSU1, PSU2, PSM1, LT1, AL1; TICK, JUD1, JUD2, AUD1; GS* entries, GRM1, GRM2 | mid-hook (`features/*/hooks_cl.cpp`, `hooks_mid.cpp`, `hooks_entries.cpp`, `hooks_gridsites.cpp`, `hooks_build.cpp`; stubs frozen at `9c0e44f`, `tools/tests/fixtures/midhook_9c0e44f.json`, `tools/tests/test_midhook_features.py`) |
+| feature stubs of refactor step 7 batch 5: chord loops (light); next-note grid NG1 (light), NG9; FretGrid FGRB; chord diagrams DGB, DGM, DGS, TP13; tuner entries TU8H/C/A and the 21 TS8*, TU8INIT, TU8FREE, AT; publication entries PUBCL/TO/WU/NL/AN/AC, guards PUBGS/GE1/GE2, PUBGC, PUBGO, PUBEDGE (light) and PUBGB, PUBGA, PUBGF; PegSet LT1, AL1 (continues in a C wrapper); GuitarStrings entries GSFR-GSHC, GRM1, GRM2 | CLBM, CLBA, CLGU, CLGE, CLVB; NG1, NG9; FGRB; DGB, DGM, DGS, TP13; TU8H, TU8C, TU8A, TS8*, TU8INIT, TU8FREE, AT; PUB*; LT1, AL1; TICK, JUD1, JUD2, AUD1; GS* entries, GRM1, GRM2 | mid-hook (`features/*/hooks_cl.cpp`, `hooks_mid.cpp`, `hooks_entries.cpp`, `hooks_gridsites.cpp`, `hooks_build.cpp`; stubs frozen at `9c0e44f`, `tools/tests/fixtures/midhook_9c0e44f.json`, `tools/tests/test_midhook_features.py`) |
 | the plain-PSARC unit's jmp_atomic8 sites (cold: per archive / SNG load), written by the unit with its own qword CAS next to the CDLC enabler; the unit builds their entries with `Rsxr_PrepareMid` (the whole `expect` replayed) | PP_TOC, PP_SNGF | mid-hook, full mode (asm reduction part 3, `features/psarc/hooks_mid.cpp`; stubs frozen at `fdfddcf`, `tools/tests/fixtures/midhook_fdfddcf.json`, `tools/tests/test_midhook_asm_sites3.py`) |
 
 </details>

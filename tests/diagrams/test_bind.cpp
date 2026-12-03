@@ -2,6 +2,7 @@
 #include "features/nslot/nslot.h"
 #include "test.h"
 #include "testutil.h"
+#include <windows.h>
 #include <cstring>
 #include <map>
 #include <string>
@@ -174,4 +175,43 @@ TEST(diagram_manifest_extblock_binding_is_identity_scoped_and_releases_dictionar
     uint8_t empty[0x20] = {};
 
     RsxrExt_OnSngLoaded(song, empty);
+}
+
+namespace {
+int g_faultingReleases = 0;
+
+void __fastcall FaultingAdd(Json*, void*) {
+    RaiseException(EXCEPTION_ACCESS_VIOLATION, 0, 0, nullptr);
+}
+
+void __fastcall CountedRelease(Json* j, void*) {
+    ++g_faultingReleases;
+    --j->refs;
+}
+
+void* __fastcall OwnDictionary(Json* j, void*) {
+    return j->dictionary;
+}
+}  // namespace
+
+TEST(diagram_bind_skips_a_dictionary_whose_addref_faulted) {
+    uintptr_t faultVt[24] = {};
+
+    faultVt[0] = reinterpret_cast<uintptr_t>(&FaultingAdd);
+    faultVt[1] = reinterpret_cast<uintptr_t>(&CountedRelease);
+    faultVt[0x5c / 4] = reinterpret_cast<uintptr_t>(&OwnDictionary);
+    Json dictionary{faultVt}, attributes{faultVt};
+    uint8_t song[0x10] = {};
+    rsxrtest::Restore restoreDiagrams(g_rsxr_diagrams);
+
+    attributes.dictionary = &dictionary;
+    g_rsxr_diagrams = 1;
+    g_faultingReleases = 0;
+    const int before = RsxrDiagram_Bindings();
+
+    RsxrDiagram_Bind(song, &attributes);
+    CHECK_EQ(RsxrDiagram_Bindings(), before);
+    RsxrDiagram_Drop(song);
+    CHECK_EQ(g_faultingReleases, 0);
+    CHECK_EQ(dictionary.refs, 1);
 }

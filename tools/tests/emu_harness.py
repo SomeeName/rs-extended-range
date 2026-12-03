@@ -52,18 +52,15 @@ from unicorn.x86_const import (
     UC_X86_REG_ES,
 )
 
-import game_files
+from rsxrlib import game_files
 import sitecheck
-import sitetable
-from emu_common import DLL, EXE, REPO, ROOT, SITES, load_dll, require_game_exe, call_after
+from rsxrlib import sitetable
+from emu_common import DLL, EXE, REPO, ROOT, SITES, load_dll, call_after, sites as emu_sites
+from game_requirements import require
 import private_features
 
 SNAPSHOT = game_files.SNAPSHOT
 sys.path.insert(0, str(game_files.SCRIPTS))
-
-needs_emu = pytest.mark.skipif(  # every emulator test module: `pytestmark = needs_emu`
-    not DLL.exists() or not (SNAPSHOT / "memory.bin").exists(), reason="needs the built DLL and the memory snapshot"
-)
 
 STACK = 0x5D000000  # free in the snapshot (checked when the base address was chosen)
 DATA = 0x5D100000
@@ -76,13 +73,11 @@ FLAGS_MASK = 0x8D5  # CF PF AF ZF SF OF
 # Stubs whose C calls are diagnostics only (D2, D3, D5 -> Rsxr_Diag*: void cdecl loggers; R2's D1 logger is in
 # VOID_C_EXPORTS). The loggers need Win32 imports the emulator does not provide, so their entries are replaced with
 # `ret`; the stubs' own pushad / pushfd / push / call / stack restore / popfd / popad still run.
-VOID_C_CALLS = ("D2", "D3", "D5")
+HAVE_DIAG = any(s.id == "D2" for s in sitetable.load(REPO / "sites.json")[1])  # private extras; not in the public tree
+VOID_C_CALLS = ("D2", "D3", "D5") if HAVE_DIAG else ()
 MID_CALLBACKS = {
     "D2": "Rsxr_Mid_D2",
     "D3": "Rsxr_Mid_D3",
-    "SE1": "Rsxr_Mid_SE1",
-    "SE2": "Rsxr_Mid_SE2",
-    "SE3": "Rsxr_Mid_SE3",
     "ALTS": "Rsxr_Mid_ALTS",
     "ALTF": "Rsxr_Mid_ALTF",
     "ALTL": "Rsxr_Mid_ALTL",
@@ -99,13 +94,8 @@ MID_CALLBACKS = {
     "GSZ1": "Rsxr_Mid_GSZ1",
     "GIZ1": "Rsxr_Mid_GIZ1",
     "GIP1": "Rsxr_Mid_GIP1",
-    "PSA2": "Rsxr_Mid_PSA2",
-    "PSD1": "Rsxr_Mid_PSD1",
-    "PSD2": "Rsxr_Mid_PSD2",
-    "PSU3": "Rsxr_Mid_PSU3",
     "PSC1": "Rsxr_Mid_PSC1",
     "PSL1": "Rsxr_Mid_PSL1",
-    "PSM2": "Rsxr_Mid_PSM2",
     "PSR1": "Rsxr_Mid_PSR1",
     "PSN1": "Rsxr_Mid_PSN1",
     "GSSS": "Rsxr_Mid_GSSS",
@@ -114,7 +104,7 @@ MID_CALLBACKS = {
     "GLW": "Rsxr_Mid_GLW",  # RSMods pure red glow (features/colours/hooks.cpp); a no-op while g_rsxr_glow_fix = 0
     "CBUV": "Rsxr_Mid_CBUV",  # bass low-B colour slot per player (features/colours/hooks_bass.cpp), light
     "CBRGB": "Rsxr_Mid_CBRGB",
-    "CBSTR": "Rsxr_Mid_CBSTR",
+    "CBSTR": "Rsxr_Mid_CBUV",  # same callback
     "BD1": "Rsxr_Mid_BD1",  # former naked stubs from here on (test_midhook_cold.py); bend direction guards, light
     "BD2": "Rsxr_Mid_BD2",
     "BD3": "Rsxr_Mid_BD3",
@@ -123,7 +113,6 @@ MID_CALLBACKS = {
     "FRG1": "Rsxr_Mid_FRG1",  # fret range glow ends (features/frets/hooks.cpp)
     "FRG2": "Rsxr_Mid_FRG2",  # fret range glow bar scale (features/frets/hooks.cpp)
     "B1": "Rsxr_Mid_B1",  # chord frame marks (features/chords/hooks_frames.cpp)
-    "N12": "Rsxr_Mid_N12",  # string 6 in the SNG section mask (features/string7/hooks_mid.cpp)
     "N13": "Rsxr_Mid_N13",
     "PM0": "Rsxr_Mid_PM0",  # native pitch tails (features/pitch/hooks_mid.cpp)
     "PR0": "Rsxr_Mid_PR0",
@@ -136,7 +125,6 @@ MID_CALLBACKS = {
     "MenuIndexPublish": "Rsxr_Mid_MenuIndexPublish",  # a file joined the local index
     "MenuLoadUpdate": "Rsxr_Mid_MenuLoadUpdate",  # game thread: replay a rejected request
     "TF2": "Rsxr_Mid_TF2",  # tuner camera pan for right-handed 7/8-string guitars and 5/6-string basses (hooks_camera.cpp)
-    "V2": "Rsxr_Mid_V2",  # slide end cell stride (features/fretgrid/hooks_slide.cpp), light
     # native N-slot chords (features/nslot/hooks_records.cpp, hooks_eval.cpp, hooks_latches.cpp)
     "TP1": "Rsxr_Mid_TP1",
     "TP2": "Rsxr_Mid_TP2",
@@ -175,11 +163,12 @@ MID_CALLBACKS = {
     **{f"TM{i}": "Rsxr_Mid_TM" for i in range(1, 7)},  # one callback, light
     **{f"EV{i}": "Rsxr_Mid_EV" for i in range(1, 6)},  # one callback, light
     "S4": "Rsxr_Mid_S4",
-    "PC2": "Rsxr_Mid_PC2",
+    "PC2": "Rsxr_Mid_PCM",
     "PC3": "Rsxr_Mid_PC3",
     "PSL2": "Rsxr_Mid_PSL2",  # After placement
     "PBH": "Rsxr_Mid_PBH",  # After placement (features/pitch/hooks_calls.cpp)
-    **{sid: f"Rsxr_Mid_{sid}" for sid in ("PP1", "F1", "IN1", "PSN2", "TJ", "TU", "TN")},  # Wrap placement (CALL_WRAP)
+    **{sid: f"Rsxr_Mid_{sid}" for sid in ("PP1", "F1", "IN1", "PSN2", "TJ", "TU", "TN", "TSUM")},  # Wrap (CALL_WRAP)
+    "TFLT": "Rsxr_Mid_TFLT",  # After placement (features/tuner/hooks_wrap.cpp)
     "AM1": "Rsxr_Mid_AM1Before",  # Wrap placement, no after callback
     "MD1": "Rsxr_Mid_MD1Before",
     "PSN3": "Rsxr_Mid_PSN3Before",
@@ -188,8 +177,8 @@ MID_CALLBACKS = {
         sid: f"Rsxr_Mid_{sid}" for sid in ("GSA1", "GSC1", "GRM3", "BT1", "AG1", "AG2", "AG3", "PE0")
     },  # call / jmp sites
     # asm reduction part 2 (features/pitch/hooks_calls.cpp, features/publish/hooks_pitch.cpp), light
-    "PC1": "Rsxr_Mid_PC1",
-    "PC4": "Rsxr_Mid_PC4",
+    "PC1": "Rsxr_Mid_PCM",  # one callback for PC1 / PC2 / PC4
+    "PC4": "Rsxr_Mid_PCM",
     **{f"PUBZ{i}": "Rsxr_Mid_PUBZ" for i in range(7)},  # one callback: call sites (0, 4-6) and jmp sites (1-3)
     # asm reduction part 3: the plain-PSARC unit's jmp_atomic8 sites (features/psarc/hooks_mid.cpp), full
     "PP_TOC": "Rsxr_Mid_PP_TOC",
@@ -201,6 +190,14 @@ MID_CALLBACKS = {
     "R4": "Rsxr_Mid_R4",
     "S3": "Rsxr_Mid_S3",
     "PT1": "Rsxr_Mid_PT1",
+    # Tone slots (features/tones/registration.cpp): all full mode; Wrap entries name the after callback.
+    "ToneLoad": "Rsxr_Mid_ToneLoad",
+    "ToneAuto": "Rsxr_Mid_ToneAutoAfter",
+    **{sid: "Rsxr_Mid_ToneOtherAfter" for sid in ("ToneSetup", "ToneSeek", "ToneResume", "ToneOverride")},
+    "ToneRefresh": "Rsxr_Mid_ToneRefreshAfter",
+    "ToneRegister": "Rsxr_Mid_ToneRegisterAfter",
+    "TonePlanBuild": "Rsxr_Mid_TonePlanAfter",
+    **{sid: f"Rsxr_Mid_{sid}" for sid in ("TonePlanField", "TonePlanExtension", "TonePlanBound", "TonePlanEdit")},
 }
 
 
@@ -218,11 +215,24 @@ CALL_WRAP: dict[str, tuple[int, int, int, str | None, str | None]] = {
     "MD1": (4, 16, 32, "Rsxr_Mid_MD1Before", None),  # a function entry
     "GIA1": (2, 0, 0, "Rsxr_Mid_GIA1Before", "Rsxr_Mid_GIA1"),
     "GSC1": (1, 4, 0, None, "Rsxr_Mid_GSC1"),
-    **{sid: (n, 0, 0, f"Rsxr_Mid_{sid}Before", f"Rsxr_Mid_{sid}") for sid, n in (("TJ", 2), ("TU", 0), ("TN", 2))},
+    **{
+        sid: (n, 0, 0, f"Rsxr_Mid_{sid}Before", f"Rsxr_Mid_{sid}")
+        for sid, n in (("TJ", 2), ("TU", 0), ("TN", 2), ("TSUM", 3))
+    },
+    # Timeline accessor 0x559DB0: (time, out id), ret 8 (docs/agents/tones-notes.md).
+    "ToneAuto": (2, 8, 0, "Rsxr_Mid_ToneAutoBefore", "Rsxr_Mid_ToneAutoAfter"),
+    **{
+        sid: (2, 8, 0, "Rsxr_Mid_ToneOtherBefore", "Rsxr_Mid_ToneOtherAfter")
+        for sid in ("ToneSetup", "ToneSeek", "ToneResume", "ToneOverride")
+    },
+    # Function entry 0x7DF400: (session, force), ret 8 at 0x7DF697; no before callback.
+    "ToneRefresh": (2, 8, 0, None, "Rsxr_Mid_ToneRefreshAfter"),
+    "ToneRegister": (1, 4, 0, None, "Rsxr_Mid_ToneRegisterAfter"),
+    "TonePlanBuild": (2, 8, 0, "Rsxr_Mid_TonePlanBefore", "Rsxr_Mid_TonePlanAfter"),
 }
 # Sites registered with RsxrHook::midMode = RsxrMid::Mode::Light; keep in sync with the registration tables. Their
 # entries are built with RsxrMid_BuildLight, and test_midhook_emu.py checks their callbacks for x87/MMX/SSE code.
-LIGHT_CALLBACKS: set[str] = {  # BD*, TF1, V2, N19/N20, N-slot but TP11, DS1 (loader thread), PL1 (FP helper); TM*, EV*
+LIGHT_CALLBACKS: set[str] = {  # BD*, TF1, N19/N20, N-slot but TP11, DS1 (loader thread), PL1 (FP helper); TM*, EV*
     "CBUV",
     "CBRGB",
     "CBSTR",
@@ -235,7 +245,6 @@ LIGHT_CALLBACKS: set[str] = {  # BD*, TF1, V2, N19/N20, N-slot but TP11, DS1 (lo
     "BD3",
     "BD4",
     "TF1",
-    "V2",
     "TP1",
     "TP2",
     "TP3",
@@ -277,7 +286,7 @@ BATCH5_MID = (
     *("TS8PEK", "TS8LET", "TS8LPL", "TS8LRL", "TS8PKS", "TS8PKR", "TS8PKP", "TS8PKL", "TS8LOF", "TS8HNT"),
     *("PUBCL", "PUBTO", "PUBWU", "PUBNL", "PUBAN", "PUBAC"),  # features/publish: hooks_entries.cpp, hooks_gridsites.cpp
     *("PUBGS", "PUBGE1", "PUBGE2", "PUBGC", "PUBGO", "PUBGB", "PUBGA", "PUBGF", "PUBFA", "PUBBC", "PUBEDGE"),
-    *("PSU1", "PSU2", "PSM1", "LT0", "LT1", "AL1"),  # features/headstock/hooks_mid.cpp
+    *("LT0", "LT1", "AL1"),  # features/headstock/hooks_mid.cpp
     *private_features.get("MID_SITES", ()),  # the private extras (tools/private_features.py)
     *("GSFR", "GSBD", "GSUL", "GSLD", "GSFO", "GSFI", "GSXF", "GSWD", "GSUP", "GSRS", "GSPK", "GSVB"),
     *("GSIC", "GSDM", "GSGL", "GSHC", "GRM1", "GRM2"),  # features/strings/hooks_entries.cpp
@@ -304,65 +313,13 @@ def mid_mode(sid: str) -> int:
 
 
 JMP_BUILDERS = ("RsxrMid_Build", "RsxrMid_BuildLight", "RsxrMid_BuildSse")  # by mode
-# Ref sites (never written): the variable Rsxr_Startup stores the site's dword in.
-REF_VARS = {
-    "X_DKEY": "g_rsxr_dkey",
-    "X_DNUMBER": "g_rsxr_dnumber",
-    "X_DSET": "g_rsxr_dset",
-    "X_DDROP": "g_rsxr_ddrop",
-    "X_ATTACH": "g_rsxr_fn_attach",
-    "X_CM": "g_rsxr_colormgr",
-    "X_TCS": "g_rsxr_texlist_cs",
-    "X_THEAD": "g_rsxr_texlist_head",
-    "X_SPAWN": "g_rsxr_fn_spawn",
-    "X_ADV3": "g_rsxr_fn_adv3",
-    "X_ALLOC": "g_rsxr_fn_alloc",
-    "X_STRCTOR": "g_rsxr_fn_strctor",
-    "X_SHAPE": "g_rsxr_fn_shape",
-    "X_SHOW": "g_rsxr_fn_show",
-    "X_DETACH": "g_rsxr_fn_detach",
-    "X_SETPOS": "g_rsxr_fn_setpos",
-    "X_SETROT": "g_rsxr_fn_setrot",
-    "X_DT": "g_rsxr_frame_global",
-    "X_WORLD": "g_rsxr_fn_world",
-    "X_ROOT": "g_rsxr_fn_root",
-    "X_SETSCALE": "g_rsxr_fn_setscale",
-    "MenuMovieRequest": "g_rsxr_menu_request",
-    "X_EULER": "g_rsxr_fn_euler",
-    "X_PEGNAMES": "g_rsxr_pegnames",
-    "X_PEGSELECT": "g_rsxr_fn_pegselect",
-    "X_PEGPLACE": "g_rsxr_fn_pegplace",
-    "X_PEGLAYER": "g_rsxr_fn_peglayer",
-    "X_TMGR": "g_rsxr_tuner_mgr",
-    "X_WTHR": "g_rsxr_wrong_const",
-    "X_FADEMGR": "g_rsxr_fade_mgr",
-    "X_FADEIN": "g_rsxr_fn_fadein",
-    "X_FADEOUT": "g_rsxr_fn_fadeout",
-    "X_FIXSTR": "g_rsxr_fn_fixstr",
-    "X_STRPARAMS": "g_rsxr_fn_strparams",
-    "X_TBASS": "g_rsxr_tuner_bassbase",
-    "X_DDSH": "g_rsxr_fn_dds",
-    "X_NFCTOR": "g_rsxr_fn_nfctor",
-    "X_NFDTOR": "g_rsxr_fn_nfdtor",
-    "X_GETDET": "g_rsxr_fn_getdet",
-    **private_features.get("EXPORTS", {}),  # the private extras
-    "X_SST": "g_rsxr_fn_sst",
-    "X_STRCON": "g_rsxr_fn_strcon",
-    "X_STRASG": "g_rsxr_fn_strasg",
-    "X_LOC": "g_rsxr_fn_loc",
-    "X_STRDTOR": "g_rsxr_fn_strdtor",
-    "X_MSORT": "g_rsxr_fn_msort",
-    "X_MINS1": "g_rsxr_fn_mins1",
-    "X_MINS2": "g_rsxr_fn_mins2",
-    "X_MCMP": "g_rsxr_fn_mcmp",
-    "X_MTAB": "g_rsxr_matcher_table",
-    "X_EVREL": "g_rsxr_fn_evrel",
-}
+from emu_refs import REF_VARS  # noqa: E402
+
 # Void cdecl loggers called by stubs that also call testable C code (NG9 -> Rsxr_NeckRow6N runs for
 # real, its once-per-song logger Rsxr_NeckLog needs Win32 and is replaced with `ret`).
-VOID_C_EXPORTS = ("Rsxr_NeckLog", "Rsxr_S7LogMask", "Rsxr_HeadLog", "Rsxr_DiagNoteHead", "RsxrPitch_FloorLog")
+VOID_C_EXPORTS = ("Rsxr_NeckLog", "Rsxr_String7LogMask", "Rsxr_HeadLog", "Rsxr_DiagNoteHead", "RsxrPitch_FloorLog")
 # Win32 clocks returning 0 (= "no clock": N5 then skips its time-based rules).
-ZERO_C_EXPORTS = ("Rsxr_S7Now", "RsxrSong_Note", "RsxrPublish_GridWait")
+ZERO_C_EXPORTS = ("RsxrSong_Note", "RsxrPublish_GridWait")
 ALL_REGS = (
     UC_X86_REG_EAX,
     UC_X86_REG_EBX,
@@ -381,9 +338,9 @@ TEXT_VA, TEXT_SIZE = 0x401000, 0xCB503C
 
 @lru_cache(maxsize=1)
 def snapshot():
-    """The 700 MB memory snapshot, loaded once for all tests. Without it (CI, RSXR_GAME_FILES), a skip."""
-    if not (SNAPSHOT / "memory.bin").exists():
-        pytest.skip(f"needs the memory snapshot {SNAPSHOT} (tools/game_files.py)", allow_module_level=True)
+    """The 700 MB memory snapshot, loaded once for all tests. Without it (CI, RSXR_GAME_FILES), a skip, or a failure
+    with RSXR_REQUIRE_GAME_FILES=1 (game_requirements.py)."""
+    require("snapshot")
 
     from resolve_imports import Memory
 
@@ -393,14 +350,14 @@ def snapshot():
 @lru_cache(maxsize=1)
 def game_text() -> bytes:
     """Unpacked .text (file offset == RVA in Rocksmith2014.unpacked.exe). Without the exe, a skip: of the test, or of
-    the whole module when it resolves sites while pytest imports it (the shared guard, emu_common.require_game_exe)."""
-    require_game_exe()
+    the whole module when it resolves sites while pytest imports it (the shared guard, game_requirements.require)."""
+    require("exe")
     return EXE.read_bytes()[TEXT_VA - 0x400000 : TEXT_VA - 0x400000 + TEXT_SIZE]
 
 
 @lru_cache(maxsize=None)
 def site_va(sid: str) -> int:
-    _, sites = sitetable.load(SITES)
+    sites = emu_sites()
     s = next(x for x in sites if x.id == sid)
     ok, msg, va, _ = sitecheck.check_site(game_text(), TEXT_VA, s)
     assert ok, f"{sid}: {msg}"
@@ -410,7 +367,7 @@ def site_va(sid: str) -> int:
 @lru_cache(maxsize=None)
 def site_target(sid: str) -> int:
     """The site's original branch target (its continuation), as Rsxr_Startup binds g_rsxr_target_<id>."""
-    _, sites = sitetable.load(SITES)
+    sites = emu_sites()
     s = next(x for x in sites if x.id == sid)
     ok, msg, _, target = sitecheck.check_site(game_text(), TEXT_VA, s)
     assert ok and target, f"{sid}: {msg}"
@@ -421,7 +378,7 @@ def wrap_builder_args(exports, sid: str, va: int, callee: int | None, source: in
     """RsxrMid_BuildWrap's arguments for Wrap site `sid` (CALL_WRAP) at `out`: a call site's callee, or (callee None) a
     function entry whose prologue bytes are at `source` (length from sites.json)."""
     nargs, pops, locals_, before, after = CALL_WRAP[sid]
-    length = 5 if callee is not None else next(s for s in sitetable.load(SITES)[1] if s.id == sid).length
+    length = 5 if callee is not None else next(s for s in emu_sites() if s.id == sid).length
     callbacks = tuple(exports[name] if name else 0 for name in (before, after))
     return (
         out,
@@ -496,7 +453,7 @@ def callin_entry(uc, exports, sym: str, out: int, esp: int, ret: int) -> int:
 def site_mid_entry(uc, exports, sid: str, out: int, esp: int, ret: int) -> int:
     """build_mid_entry for site `sid` of sites.json: what the game's jump at the site goes to (tests that enter a hook
     directly, in place of the naked stub they entered before the conversion). The site's bytes must be mapped."""
-    _, sites = sitetable.load(SITES)
+    sites = emu_sites()
     site = next(x for x in sites if x.id == sid)
     ok, msg, va, target = sitecheck.check_site(game_text(), TEXT_VA, site)
     assert ok, f"{sid}: {msg}"
@@ -561,7 +518,7 @@ class Emu:
         # native_nextgrid, native_colours = 0 (the shipped default is 1; the native paths are
         # covered by the test_publish / test_tuner8 / test_fretgrid / test_nextgrid modules and by
         # the native sites of test_emu_pitch.py and test_emu_chordloops.py).
-        _, sites = sitetable.load(SITES)
+        sites = emu_sites()
         self.mid_entries = {}
         for s in sites:
             if s.publish == "native":  # native_publish=0 (legacy; shipped 1)
@@ -581,8 +538,6 @@ class Emu:
             if (
                 s.tuner == "native"
             ):  # [neck] native_tuner=0 (legacy; shipped 1): TU8* / TS8* unwritten, legacy tuner sites written
-                continue
-            if s.id in ("LSA", "LSG", "LSC", "LSE"):  # [debug] publish_trace=0 (default): LoadStep probes unwritten
                 continue
             if s.id.startswith("GK"):  # [neck] clite=0 (default, features/clite/clite.h): GK* unwritten
                 continue
@@ -618,7 +573,8 @@ class Emu:
             for callee in self._stub_calls(address, tail=sid in MID_CALLBACKS):
                 self.uc.mem_write(callee, b"\xc3")  # cdecl void -> plain ret
         for name in VOID_C_EXPORTS:
-            self.uc.mem_write(self.exports[name], b"\xc3")
+            if name in self.exports or HAVE_DIAG:  # the diagnostics loggers are private extras
+                self.uc.mem_write(self.exports[name], b"\xc3")
         # All 21 code sites written = rsxr.ini [debug] diagnostics=1 (with 0 the DLL leaves D2/D3/D5
         # unwritten and R2/R1 skip their D1/D4 calls; the `diag` fixture flips it).
         self.set_diag(1)
@@ -685,7 +641,8 @@ class Emu:
         return (self.uc.reg_read(UC_X86_REG_FPSW) >> 11) & 7
 
     def set_diag(self, value: int):
-        self.uc.mem_write(self.exports["g_rsxr_diag"], struct.pack("<I", value))
+        if HAVE_DIAG:
+            self.uc.mem_write(self.exports["g_rsxr_diag"], struct.pack("<I", value))
 
     @contextmanager
     def count_calls(self, sid: str):
@@ -707,47 +664,47 @@ class Emu:
                 self.uc.hook_del(h)
 
 
-# ---- helpers shared by the site tests (run_s7_site and friends) ------------------------------
+# ---- helpers shared by the site tests (run_ext_site and friends) ------------------------------
 # Stock songs never get a string object (S7): on those paths every stub must leave the registers,
 # the stack and the flags it does not own exactly as stock.
 
-S7_ESP = STACK + 0x80000
+EXT_ESP = STACK + 0x80000
 
 
-S7_EBP = STACK + 0x81000
+EXT_EBP = STACK + 0x81000
 
 
-S7_MEM = DATA + 0x9000  # profile / GuitarStrings / guitar / info / pool for these tests
+EXT_MEM = DATA + 0x9000  # profile / GuitarStrings / guitar / info / pool for these tests
 
 
-S7_REGS = {
+EXT_REGS = {
     UC_X86_REG_EAX: 0xA0A0,
     UC_X86_REG_EBX: 0x0B0B,
     UC_X86_REG_ECX: 0x0C0C,
     UC_X86_REG_EDX: 0x0D05,
     UC_X86_REG_ESI: 0x5151,
     UC_X86_REG_EDI: 0xD1D1,
-    UC_X86_REG_EBP: S7_EBP,
-    UC_X86_REG_ESP: S7_ESP,
+    UC_X86_REG_EBP: EXT_EBP,
+    UC_X86_REG_ESP: EXT_ESP,
 }
 
 
-def set_s7(emu: Emu, on: int, any7: int):
-    emu.uc.mem_write(emu.exports["g_rsxr_s7_on"], struct.pack("<I", on))
+def set_ext(emu: Emu, on: int, any7: int):
+    emu.uc.mem_write(emu.exports["g_rsxr_string7_on"], struct.pack("<I", on))
     emu.uc.mem_write(emu.exports["g_rsxr_any7"], struct.pack("<I", any7))
 
 
-def run_s7_site(emus, sid: str, regs: dict[int, int], mem: dict[int, bytes], flags: bool = False):
+def run_ext_site(emus, sid: str, regs: dict[int, int], mem: dict[int, bytes], flags: bool = False):
     """Runs both emulators from the site to site + length; returns (stock, patched) states:
     registers, flags (only where they are live after the site), the 0x20 stack bytes at ESP and
     the bytes of `mem`."""
     va = site_va(sid)
-    length = next(s for s in sitetable.load(SITES)[1] if s.id == sid).length
+    length = next(s for s in emu_sites() if s.id == sid).length
     out = []
     for emu in emus:
         for a, b in mem.items():
             emu.uc.mem_write(a, b)
-        emu.run(va, va + length, {**S7_REGS, **regs})
+        emu.run(va, va + length, {**EXT_REGS, **regs})
         esp = emu.uc.reg_read(UC_X86_REG_ESP)
         out.append(
             (

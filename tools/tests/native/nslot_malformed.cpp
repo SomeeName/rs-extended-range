@@ -1,5 +1,7 @@
+#define RSXR_ALLOC_COUNTED  // this test supplies RsxrAlloc_Inc / _Dec (features/extras/extras.h)
 #include <windows.h>
 #include <cstdio>
+#include <iterator>
 #include "platform/safecopy.cpp"  // Rsxr_SafeCopy* (the shared safe-copy helpers)
 #include "features/nslot/records.cpp"
 #include "features/nslot/hooks.cpp"
@@ -7,7 +9,7 @@ extern "C" uintptr_t g_rsxr_diagrams = 0, g_rsxr_publish_ports = 0;
 void RsxrLog(const char*, ...) {}
 void RsxrAlloc_Inc(RsxrAllocKind) {}
 void RsxrAlloc_Dec(RsxrAllocKind) {}
-void RsxrDiagram_Drop(void*) {}
+void (*const kRsxrNsSongFreed)(void* song) = [](void*) {};
 std::shared_ptr<const rsxrext::Block> RsxrExt_Find(const void*) { return {}; }
 int rsxrext::Block::Column(int) const { return -1; }
 bool rsxrext::Block::TemplateColumn(uint32_t, int, int*, int*) const { return false; }
@@ -34,7 +36,7 @@ int main(int argc, char**) {
         if (!pages) return 2;
         DWORD old; VirtualProtect(pages + info.dwPageSize, info.dwPageSize, PAGE_NOACCESS, &old);
         uint8_t tpl[rsxrns::kTplSize] = {};
-        Vector(song, 0x94, reinterpret_cast<uintptr_t>(tpl), reinterpret_cast<uintptr_t>(tpl + sizeof tpl));
+        Vector(song, 0x94, reinterpret_cast<uintptr_t>(tpl), reinterpret_cast<uintptr_t>(std::end(tpl)));
         uintptr_t cn = reinterpret_cast<uintptr_t>(pages + info.dwPageSize - rsxrns::kCnSize);
         Vector(song, 0xAC, cn, cn + 2 * rsxrns::kCnSize);
         RsxrNs_OnSngLoaded(song); RsxrNs_OnPostProcessed(song);

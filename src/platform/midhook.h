@@ -236,12 +236,12 @@ private:
     bool saved_;
 };
 
-// Owns executable storage, not a live patch. Prepare before writing any site.
-// Destroy only after restoring the site AND quiescing every thread in the hook.
+// Holds the entry of hook code built into a shared arena, not a live patch. Prepare before writing any site.
+// The code is never freed, so a thread still inside it after the Hook is destroyed keeps running safely; restore the
+// site first so that no new thread enters.
 class Hook {
 public:
     Hook() = default;
-    ~Hook();
     Hook(const Hook&) = delete;
     Hook& operator=(const Hook&) = delete;
     bool Prepare(uintptr_t site, const uint8_t* bytes, size_t length, Callback callback, Mode mode = Mode::Full);
@@ -260,7 +260,7 @@ public:
 
 private:
     template <class Build>
-    bool Emit(Build build);  // allocates, builds (Build(code) -> bytes, 0 = rejected) and seals code_
+    bool Emit(Build build);  // takes an arena slot, builds (Build(code) -> bytes, 0 = rejected) and seals code_
 
     void* code_ = nullptr;
 };

@@ -2,14 +2,15 @@
 // as relocated copies that read the published count or the eight-entry tuning tail (tools/gen_publish.py,
 // gen_publish_pitch.py); their entries choose the copy or the original (the trampoline: the stock entry bytes + a jump
 // back). Every register, the flags and the entry stack stay as the game left them; live x87 state stays live.
-//   PUBCL PUBTO PUBWU   copies of 0x8750C0 (tracker, ECX), 0x4E58E0 (matcher, ESI), 0x58E790 (the caller's FretGrid,
-//                       EDI): RsxrPublish_Target(kind, register)
+//   PUBCL PUBTO         copies of 0x8750C0 (tracker, ECX), 0x4E58E0 (matcher, ESI): RsxrPublish_Target(kind,
+//                       register)
 //   PUBNL PUBAN PUBAC   copies of 0x4E6E90 (matcher), 0x875430 (tracker), 0x8755C0 (chord-mistake template; ECX = the
 //                       template): RsxrPublishPitch_Target(kind, the entry's [esp+4])
 // Light mid-hooks (the detection path calls these per note; integer-only targets, LIGHT_CALLBACKS in
 // tools/tests/emu_harness.py), converted from naked stubs (frozen at 9c0e44f,
 // tools/tests/test_midhook_features.py). The old stubs kept the entry flags (pushfd / popfd); so does the thunk.
 #include "features/publish/hooks.h"
+#include "model/instrument.h"
 #include "platform/midhook.h"
 #include <cstdint>
 
@@ -42,8 +43,16 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PUBTO(Context& c) {
     Entry(c, 1, c.esi);
 }
 
+// PUBWU 0x58E7A2 in the wire update 0x58E790 (EDI = the caller's FretGrid): `mov [ebp+8],6`, the count of wire
+// records it walks, becomes the guitar's built count (4-8) with the ports on. Flags kept.
+extern "C" __declspec(dllexport) uintptr_t g_rsxr_resume_PUBWU = 0;
+
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PUBWU(Context& c) {
-    Entry(c, 2, c.edi);
+    const uint8_t* info = g_rsxr_publish_ports ? rsxr::GuitarInfo(RsxrMid::Ptr<uint8_t*>(c.edi)[0]) : nullptr;
+    const unsigned n = info ? info[rsxr::kInfoStrings] : 0;
+
+    *RsxrMid::Ptr<uint32_t>(c.ebp + 8) = n >= 4 && n <= 8 ? n : 6;
+    c.jump = static_cast<uint32_t>(g_rsxr_resume_PUBWU);
 }
 
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PUBNL(Context& c) {

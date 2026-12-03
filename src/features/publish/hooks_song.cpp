@@ -68,7 +68,7 @@ void RsxrSong_WidenDetector(void* session, void* detector, const RsxrInt16Vec* v
         return;
     }
 
-    if (!RsxrPitch_Tailed(det, 1)) {
+    if (!RsxrPitch_Tailed(det, rsxrp::kTailDetector)) {
         RsxrSong_Note("not widened: the detector has no native tail", info, count, 0);
         return;
     }

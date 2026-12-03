@@ -7,9 +7,8 @@
 
 namespace rsxrnative {
 namespace {
-constexpr size_t kMaxText = 16u << 20;
 constexpr int kMaxDepth = 64;
-constexpr int kMaxStrings = 16;
+constexpr int kMaxStrings = rsxr::kMaxFormatStrings;
 constexpr std::string_view kBom = "\xEF\xBB\xBF";
 constexpr std::string_view kMarker = "\"ExtendedRange\"";
 
@@ -212,7 +211,9 @@ bool IsOffset(std::string_view v) {
     return (v.size() == 1 ? v[0] - '0' : (v[0] - '0') * 10 + (v[1] - '0')) <= 24;
 }
 
-// "stringI" with I in 0..15 and no leading zero: I, else -1.
+static_assert(kMaxStrings == 16, "StringIndex accepts the two-digit indices 10 to 15 only");
+
+// "stringI" with I in 0..kMaxStrings - 1 and no leading zero: I, else -1.
 int StringIndex(std::string_view key) {
     constexpr std::string_view prefix = "string";
 
@@ -324,7 +325,7 @@ bool Rewrite(const char* text, size_t size, std::string* out, ManifestStats* sta
             continue;
         }
 
-        // The marker goes, with the comma that separated it from its neighbour.
+        // Remove the authoring marker.
         const size_t index = static_cast<size_t>(marker - o.members.data());
 
         if (index + 1 < o.members.size()) {
@@ -445,7 +446,8 @@ size_t JsonExtent(const char* text, size_t limit) {
 }
 
 bool RewriteManifest(const char* text, size_t size, std::string* out, ManifestStats* stats) {
-    if (!text || !out || size > kMaxText || std::string_view(text, size).find(kMarker) == std::string_view::npos) {
+    if (!text || !out || size > kMaxManifestText ||
+        std::string_view(text, size).find(kMarker) == std::string_view::npos) {
         return false;
     }
 

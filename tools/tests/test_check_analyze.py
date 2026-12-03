@@ -17,15 +17,18 @@ def _defect(rel, line, code):
 
 
 def _results(tmp_path, tests_files: dict[str, str], dll=True):
-    """A results folder: the tests project's files (name -> XML body) and, if dll, one clean DLL result."""
+    """A results folder: the tests project's files (name -> XML body) and, if dll, one clean result each for the library and the DLL (rsxr only if dll)."""
     tests = tmp_path / "rsxr_tests" / "tests"
     tests.mkdir(parents=True)
     for name, body in tests_files.items():
         (tests / f"{name}.nativecodeanalysis.xml").write_text(body, encoding="utf-8")
 
+    (tmp_path / "rsxr_core").mkdir()  # the mod library, always clean here
+    (tmp_path / "rsxr_core" / "config.nativecodeanalysis.xml").write_text(_XML.format(""), encoding="utf-8")
+
     if dll:
         (tmp_path / "rsxr").mkdir()
-        (tmp_path / "rsxr" / "config.nativecodeanalysis.xml").write_text(_XML.format(""), encoding="utf-8")
+        (tmp_path / "rsxr" / "dllmain.nativecodeanalysis.xml").write_text(_XML.format(""), encoding="utf-8")
 
     for project in check_analyze.PROJECTS:
         folder = tmp_path / project
@@ -101,7 +104,7 @@ def test_main_reports_missing_results_in_one_line(tmp_path, monkeypatch, capsys)
 
     assert check_analyze.main() == 1
     assert capsys.readouterr().out.strip().splitlines() == [
-        "check_analyze: no analysis results for rsxr; run build.ps1 (it runs the analysis build)"
+        "check_analyze: no analysis results for rsxr_core; run build.ps1 (it runs the analysis build)"
     ]
 
 

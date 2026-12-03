@@ -25,17 +25,21 @@ struct State {
     float rgb[2][kStates][2][3] = {};
     uint32_t fallback7[2] = {kRsxrDefaultColour,
                              kRsxrDefaultColour};  // CMFALL: string 6's colour per mode as 0xRRGGBB, set by SetPalette
-    // An extended-bass song (SetBassLowB): colour slot 4 (the bass's low B) shows string 6's colours. The stock slot-4
+    // An extended-bass song (SetBassLowB): colour slot 4 (the bass's low B) shows string 6's colours, and slot 5 (the
+    // six-string bass's high C) shows the stock slot 4, the colours of a guitar's B string. The stock slot 4 and 5
     // pointers and UV the swap replaced, and the values it wrote: the next Publish restores an entry only while it
-    // still holds what the swap wrote (the game's table build in between rewrites slot 4, hooks_publish.cpp).
+    // still holds what the swap wrote (the game's table build in between rewrites slots 0 to 5, hooks_publish.cpp).
     volatile LONG bassLowB = 0;
+    // [color] bass_high_c_b: a six-string bass's high C shows a guitar's B string colour (slot 4), else its own slot 5.
+    volatile LONG highCFromB = 1;
     bool bassSwapped = false;
     uint8_t* swappedMgr =
         nullptr;  // the ColourManager whose slot 4 is swapped (a new manager has its own stock slot 4)
-    float* savedPtr4[2][kStates] = {};
-    uint32_t savedUV4[2][kStates] = {};
-    float* swappedPtr4[2][kStates] = {};
-    uint32_t swappedUV4[2][kStates] = {};
+    // [0] slot 4 (the low B, showing slot 6), [1] slot 5 (the high C, showing the stock slot 4: a guitar's B string).
+    float* savedPtr[2][2][kStates] = {};
+    uint32_t savedUV[2][2][kStates] = {};
+    float* swappedPtr[2][2][kStates] = {};
+    uint32_t swappedUV[2][2][kStates] = {};
     // The eighth string's colour per mode as 0xRRGGBB ([color] string7_color / _cb, SetPalette8).
     volatile uint32_t rgb8[2] = {kRsxrDefaultColour7, kRsxrDefaultColour7};
 

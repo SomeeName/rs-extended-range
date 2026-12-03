@@ -98,7 +98,26 @@ The hooks read the key and the six offsets and call the original function. Then 
 output (row `+138h`) and the raw token (row `+150h`). The names are English only, because they are plain
 text without `$[id]` tokens. The game localizes its own tokens through `0x7BF420` from `maingame.csv`.
 
-The tuning filter (`0x67A630` / `0x4ED5B0`) and the sort (`0x575F60`) stay stock and see only the
-six-string offsets. As a result, a seven-string song can pass the E Standard filter and sort among
-six-string songs. Group headers (`0x6590C0` / `0x680170`) can show a seven-string name above
-six-string songs.
+### Sorting and filtering by tuning
+
+The song list sorts and groups by values that `0x56D0B0` writes into each song row: the sum of
+string0..5 (row `+180h`) and a key made of the six offsets (row `+168h`). CONFIRMED: the sort
+`0x575F60` compares `+180h`, then the cent offset `+184h`, then the key, then the title. The group
+headers (`0x6590C0` / `0x680170`) start a new group when `+180h` changes and show the display name
+(`+138h`, which TJ already sets). The tuning filter `0x4ED5B0` compares string0..5 of the song with
+the selected entry through `0x5B6AC0` (call at `0x4ED667`, AL = 0 means a match).
+
+| Site | Hook | What it does |
+|---|---|---|
+| TSUM `0x56D0B0` | Wrap at the entry | Before: classify the Tuning (7-string, 8-string, 5- or 6-string bass). After: move the row's sum and key |
+| TFLT `0x4ED667` | After the call | AL = 1 (no match) for an extended chart |
+
+An extended chart's sum gets a fixed base per kind: 1000 for 7-string, 2000 for 8-string, 3000 for
+5-string bass and 4000 for 6-string bass. Guitar charts also add the extra strings' offsets to the sum
+and append them to the key (`-2-2-2-2-2-2|-4`). A bass chart's extra strings are already in string0..5.
+So every kind gets its own groups after the stock ones, and no extended tuning shares a group with a
+stock tuning. The math is in `tuningsort.cpp` (tests in `tests/tuner/test_tuningsort.cpp`).
+
+The filter entries are a fixed list of eight six-string tunings (`0x67A630`). There are no entries for
+extended tunings yet, so extended charts show only under ANY TUNING, which matches everything without
+calling `0x4ED667`.

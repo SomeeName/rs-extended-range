@@ -3,6 +3,7 @@
 #include "overlay/overlay.h"
 #include "platform/settings.h"
 #include "platform/uilayout.h"
+#include <iterator>
 
 namespace {
 using T = RsxrSetType;
@@ -26,7 +27,7 @@ const RsxrSetDef kDefs[] = {
 };
 }  // namespace
 
-const RsxrSetTable kRsxrOverlaySettings = {kDefs, int(sizeof kDefs / sizeof kDefs[0]), nullptr};
+const RsxrSetTable kRsxrOverlaySettings = {kDefs, int(std::size(kDefs)), nullptr};
 
 namespace {
 using U = RsxrUiTab;
@@ -43,4 +44,4 @@ const RsxrUiItem kUi[] = {
 };
 }  // namespace
 
-const RsxrUiTable kRsxrOverlayUi = {kUi, int(sizeof kUi / sizeof kUi[0])};
+const RsxrUiTable kRsxrOverlayUi = {kUi, int(std::size(kUi))};

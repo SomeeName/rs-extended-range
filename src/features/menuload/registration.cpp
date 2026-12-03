@@ -1,6 +1,7 @@
 #include "features/menuload/menuload.h"
 #include "model/gates.h"
 #include "model/groups.h"
+#include <iterator>
 
 extern "C" void Rsxr_Mid_MenuMovieSetup(RsxrMid::Context&);
 extern "C" void Rsxr_Mid_MenuMovieResult(RsxrMid::Context&);
@@ -18,5 +19,4 @@ const RsxrHook kHooks[] = {
 };
 }
 
-extern const RsxrHookTable kRsxrMenuLoadHooks = {Rsxr_Group(RsxrFeature::MenuLoad), kHooks,
-                                                 sizeof kHooks / sizeof kHooks[0]};
+extern const RsxrHookTable kRsxrMenuLoadHooks = {Rsxr_Group(RsxrFeature::MenuLoad), kHooks, std::size(kHooks)};

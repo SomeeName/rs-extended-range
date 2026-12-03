@@ -1,6 +1,5 @@
 #include "d3d/hookutil.h"
 #include "d3d/texlist.h"
-#include "features/colours/colours.h"
 #include "platform/log.h"
 #include "platform/patch.h"
 #include <windows.h>
@@ -45,10 +44,6 @@ void ModuleName(const void* a, char* out, size_t n) {
     std::snprintf(out, n, "%s", base);
 }
 
-const char* FamilyName(RsxrFamily f) {
-    return f == RsxrFamily::Note ? "note" : f == RsxrFamily::Additive ? "additive" : "embedded";
-}
-
 namespace {
 uintptr_t SlotAddr(void* const* vt, unsigned slot) {
     return reinterpret_cast<uintptr_t>(&vt[slot]);
@@ -59,7 +54,21 @@ bool VtSlotPair::Ours(void* const* vt) const {
     return reinterpret_cast<uintptr_t>(vt[lo]) == thunk.lo && reinterpret_cast<uintptr_t>(vt[lo + 1]) == thunk.hi;
 }
 
-bool VtSlotPair::Write(const void* device, void** vt, SlotValues) const {
+VtInstall VtSlotPair::Precheck(const void* device, void* const* vt, bool installed, const void* hookedVt) const {
+    if (Ours(vt)) {
+        return VtInstall::Done;  // idempotent
+    }
+
+    if (installed) {
+        LogQuiet("%s: device %p has another vtable %p (hooked %p): not hooked", tag, device,
+                 static_cast<const void*>(vt), hookedVt);
+        return VtInstall::Refused;
+    }
+
+    return VtInstall::New;
+}
+
+bool VtSlotPair::Write(const void* device, void** vt) const {
     unsigned failed = 0;
 
     if (Rsxr_WritePtrPair(SlotAddr(vt, lo), thunk.lo, thunk.hi, &failed)) {
@@ -91,7 +100,7 @@ void VtSlotPair::Recheck(const void* device, void** vt, SlotValues orig, const R
     }
 
     if ((slots[0] == orig.lo || slots[0] == thunk.lo) && (slots[1] == orig.hi || slots[1] == thunk.hi)) {
-        const bool ok = Write(device, vt, {slots[0], slots[1]});
+        const bool ok = Write(device, vt);
 
         LogQuiet("%s: device %p: slots %u/%u were reset to d3d9's entry points - %s", tag, device, lo, lo + 1,
                  ok ? "hooked again" : "re-hook FAILED");
@@ -103,5 +112,50 @@ void VtSlotPair::Recheck(const void* device, void** vt, SlotValues orig, const R
         LogQuiet("%s: device %p: slot %u/%u now %08X/%08X (not ours, not d3d9's): left alone", tag, device, lo, lo + 1,
                  unsigned(slots[0]), unsigned(slots[1]));
     }
+}
+
+VtInstall VtHook::Begin(const VtSlotPair& slots, void* device) {
+    void** const table = *static_cast<void***>(device);
+    const VtInstall start = slots.Precheck(device, table, installed, vt);
+    if (start != VtInstall::New) {
+        return start;
+    }
+
+    orig = {reinterpret_cast<uintptr_t>(table[slots.lo]), reinterpret_cast<uintptr_t>(table[slots.lo + 1])};
+    dev = device;
+    vt = table;
+
+    return start;
+}
+
+bool VtHook::Finish(const VtSlotPair& slots) {
+    if (!slots.Write(dev, vt)) {
+        dev = nullptr;
+        vt = nullptr;
+        return false;
+    }
+
+    installed = true;
+
+    return true;
+}
+
+void VtHook::Recheck(const VtSlotPair& slots, const RsxrMemReader& mem) {
+    if (!installed || !vt) {
+        return;
+    }
+
+    slots.Recheck(dev, vt, orig, mem, &foreignLogged);
+}
+
+void VtHook::Uninstall(const VtSlotPair& slots) {
+    if (vt) {
+        slots.Restore(vt, orig);
+    }
+
+    vt = nullptr;
+    dev = nullptr;
+    orig = {};
+    installed = false;
 }
 }  // namespace rsxrd3d

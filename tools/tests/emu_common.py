@@ -12,28 +12,21 @@ import pytest
 from unicorn import UC_PROT_ALL
 from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EIP, UC_X86_REG_ESP
 
-import game_files
-import gen_fncopy
+from rsxrlib import game_files
+from rsxrlib import sitetable
 
 REPO = Path(__file__).resolve().parents[2]  # this checkout (a worktree too)
-ROOT = game_files.ROOT  # original/, rskeys/ (tools/game_files.py; RSXR_GAME_FILES)
+ROOT = game_files.ROOT  # original/, rskeys/ (tools/rsxrlib/game_files.py; RSXR_GAME_FILES)
 DLL = REPO / "bin" / "Release" / "dinput8.dll"
 SITES = REPO / "sites.json"
-EXE = gen_fncopy.EXE  # original/Rocksmith2014.unpacked.exe
-
-needs_exe = pytest.mark.skipif(not EXE.exists(), reason="needs original/Rocksmith2014.unpacked.exe")
+EXE = game_files.UNPACKED_EXE  # original/Rocksmith2014.unpacked.exe
 
 
-def require_game_exe() -> None:
-    """Skip (the test, or the module while pytest imports it) when the user's unpacked game exe is absent, e.g. on CI
-    or with RSXR_GAME_FILES pointing at an empty folder (tools/game_files.py)."""
-    if not EXE.exists():
-        pytest.skip(f"needs {EXE} (tools/game_files.py)", allow_module_level=True)
+@lru_cache(maxsize=1)
+def sites() -> tuple:
+    """The sites of this checkout's sites.json, loaded once."""
+    return tuple(sitetable.load(SITES)[1])
 
-
-needs_exe_and_dll = pytest.mark.skipif(
-    not EXE.exists() or not DLL.exists(), reason="needs original/Rocksmith2014.unpacked.exe and the built DLL"
-)
 
 CRT_MEMSET = 0xF5B0C0  # the CRT memset (VMProtect-wrapped in the game image)
 SECURITY_CHECK_COOKIE = 0xF5AB08
@@ -93,14 +86,28 @@ def load_dll(uc) -> dict[str, int]:
 
 
 @lru_cache(maxsize=1)
-def exe_sections():
-    """[(address, bytes)] of .text, .rdata and .data of the unpacked game exe."""
+def _exe_sections_named():
     pe = pefile.PE(str(EXE), fast_load=True)
     return [
-        (pe.OPTIONAL_HEADER.ImageBase + s.VirtualAddress, bytes(s.get_data()[: s.Misc_VirtualSize]))
+        (
+            s.Name.rstrip(b"\0"),
+            pe.OPTIONAL_HEADER.ImageBase + s.VirtualAddress,
+            bytes(s.get_data()[: s.Misc_VirtualSize]),
+        )
         for s in pe.sections
-        if s.Name.rstrip(b"\0") in (b".text", b".rdata", b".data")
     ]
+
+
+@lru_cache(maxsize=1)
+def all_sections():
+    """[(address, bytes)] of every section of the unpacked game exe, trimmed to its virtual size."""
+    return [(va, data) for _, va, data in _exe_sections_named()]
+
+
+@lru_cache(maxsize=1)
+def exe_sections():
+    """[(address, bytes)] of .text, .rdata and .data of the unpacked game exe."""
+    return [(va, data) for name, va, data in _exe_sections_named() if name in (b".text", b".rdata", b".data")]
 
 
 def crt_memset(uc, address, size, data):

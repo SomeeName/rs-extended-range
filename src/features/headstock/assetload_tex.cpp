@@ -1,6 +1,6 @@
 #include "features/headstock/assetload_tex.h"
-#include "features/allocstats/allocstats.h"
 #include "features/colours/colours.h"
+#include "features/extras/extras.h"
 #include "features/headstock/assetload.h"
 #include "features/headstock/assetload_scene.h"
 #include "features/headstock/state.h"
@@ -173,6 +173,8 @@ long __fastcall MfRelease(MemFile* f, void*) {
 
 const auto kMemFileVt = rsxr::MemoryFileVtable<true, true>(MfDtor, MfRelease);
 
+// Catches every exception, not only the Rsxr_FaultFilter set, so that any fault marks the DDS handler dead; narrowing
+// it would change that, so it needs its own decision.
 int DdsFilter(EXCEPTION_POINTERS* ep) {
     g_head.ddsFaultCode = ep && ep->ExceptionRecord ? ep->ExceptionRecord->ExceptionCode : 0;
     g_head.ddsFaultAt = ep && ep->ExceptionRecord ? uintptr_t(ep->ExceptionRecord->ExceptionAddress) : 0;
@@ -207,12 +209,6 @@ __declspec(noinline) void AdapterDtor(uint8_t* adapter) {  // 0x4A0030: ECX = ad
         pop ebx
     }
 }
-
-std::wstring DirOf(const std::wstring& path) {
-    const size_t k = path.find_last_of(L"\\/");
-
-    return k == std::wstring::npos ? std::wstring() : path.substr(0, k + 1);
-}
 }  // namespace
 
 namespace rsxrasset {
@@ -225,6 +221,8 @@ bool ReadFileBytes(const std::wstring& path, std::vector<uint8_t>& out) {
     }
 
     LARGE_INTEGER sz{};
+    // The same limit as kRsxrHeadstockMaxFile, written out because tools/tests/test_asset_reader_failure.py compiles
+    // this function on its own.
     bool ok = GetFileSizeEx(h, &sz) && sz.QuadPart > 0 && sz.QuadPart < (64ll << 20);
 
     try {
@@ -290,7 +288,7 @@ int RegisterTextures(const char* name, const std::wstring& path, const std::vect
                      const void* stockBuf, uint32_t stockSize, std::vector<std::string>* done) {
     const std::vector<std::string> stock = StockDdsNames(stockBuf, stockSize);
     const std::string folder = RsxrAsset_FolderOf(name);
-    const std::wstring dir = DirOf(path);
+    const std::wstring dir = RsxrAsset_FolderOfPath(path);
     int n = 0;
 
     for (const std::string& tex : RsxrAsset_DdsNames(model.data(), model.size())) {

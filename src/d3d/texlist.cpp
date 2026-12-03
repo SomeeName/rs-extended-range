@@ -165,6 +165,10 @@ bool RsxrTex_FamilyOf(const char* name, RsxrFamily* f) {
     return false;
 }
 
+const char* RsxrTex_FamilyName(RsxrFamily f) {
+    return f == RsxrFamily::Note ? "note" : f == RsxrFamily::Additive ? "additive" : "embedded";
+}
+
 void RsxrTex_Prepare(RsxrTexWalk* w) {
     w->found.reserve(64);
     w->rejects.reserve(64);

@@ -20,11 +20,14 @@ from unicorn.x86_const import (
     UC_X86_REG_ESI,
 )
 
-from emu_harness import needs_emu
 from emu_harness import DATA, DLL, SNAPSHOT, site_va
+from game_requirements import require, requires_emu
 from midhook_oracle import Case, Helper, Spec, Sym, oracle_tests
 
-pytestmark = needs_emu
+pytestmark = requires_emu
+# The cases below hold site addresses read from the game image, which pytest needs while it collects this module.
+# Without the image the whole module is skipped here, with a reason that names the missing file.
+require("exe")
 
 D = DATA + 0x2000  # scratch objects (page-aligned, zeroed per run)
 JUNK = 0x5A5A5A00
@@ -165,7 +168,7 @@ register(
     ],
 )
 
-# ---- PL1: chord string 6 plucked through Rsxr_S7Pluck; replays `mov al,[ebp-10h]; cmp al,0FFh` (full mode) ------
+# ---- PL1: chord string 6 plucked through Rsxr_String7Pluck; replays `mov al,[ebp-10h]; cmp al,0FFh` (full mode) ------
 T8REC, SESSION, GUITAR = D + 0x5000, D + 0x5400, D + 0x5800
 
 
@@ -184,7 +187,7 @@ def pluck_objects(fret: int) -> dict:
 # the old stub zero-extended the fret into EAX first (the stock-reference finding of test_midhook_stock_features.py,
 # which covers incoming upper bytes). The frozen stub stays the reference with EAX's upper bytes 0, where both agree.
 register(
-    Spec("PL1", 5, helpers={"Rsxr_S7Pluck": Helper(3)}),
+    Spec("PL1", 5, helpers={"Rsxr_String7Pluck": Helper(3)}),
     [
         Case(
             f"fret{f:x}-al{a:x}",

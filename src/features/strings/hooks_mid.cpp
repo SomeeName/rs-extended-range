@@ -51,7 +51,7 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GIZ1(RsxrMid::Context& c)
 // and the flags of its closing `cmp edi,eax`, which the callback reproduces. Anything else: the stock span.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GSSS(RsxrMid::Context& c) {
     const uint8_t* const gs = reinterpret_cast<const uint8_t*>(c.ecx);
-    if (!rsxrgs::IsNative(gs) || Dword(c.ecx + rsxrgs::kInfo) != c.edx || gs[rsxrgs::kTail + 3] == 0) {
+    if (!rsxrgs::IsNative(gs) || Dword(c.ecx + rsxrgs::kInfo) != c.edx || gs[rsxrgs::kTailComplete] == 0) {
         return;
     }
 

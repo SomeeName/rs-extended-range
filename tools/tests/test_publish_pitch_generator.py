@@ -10,11 +10,13 @@ from unicorn import Uc, UC_ARCH_X86, UC_MODE_32
 from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import *
 import gen_publish_pitch as gp
-from emu_common import needs_exe, run_checked
+from emu_common import run_checked
 from emu_harness import install_teb
+from game_requirements import requires_exe
+from rsxrlib import game_files
 
-# Reads the user's game exe (tools/game_files.py): skipped without it (CI).
-pytestmark = needs_exe
+# Reads the user's game exe (tools/rsxrlib/game_files.py): skipped without it (CI).
+pytestmark = requires_exe
 
 CODE, DATA, STACK, STOP = 0x2000000, 0x2100000, 0x2200000, 0x200F000
 DET, MAT, TRACK, INPUT, RESULT, NOTE = [DATA + i * 0x10000 for i in range(6)]
@@ -31,7 +33,7 @@ def asm(s, addr):
 
 def machine(k, n=6, played=40):
     fn = gp.FNS[k]
-    stock, code, rels = gp.assemble(fn)
+    stock, code, rels, _ = gp.assemble(fn)
     u = Uc(UC_ARCH_X86, UC_MODE_32)
     install_teb(u)
     u.mem_map(0x400000, 0x1000000)
@@ -130,7 +132,7 @@ def test_generated_header_current():
 
 @pytest.mark.parametrize("fn", gp.FNS)
 def test_x87_instruction_sequence_and_internal_targets(fn):
-    stock, code, rels = gp.assemble(fn)
+    stock, code, rels, _ = gp.assemble(fn)
     md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
     md.detail = True
     a = list(md.disasm(stock, fn[1]))
@@ -144,7 +146,7 @@ def test_x87_instruction_sequence_and_internal_targets(fn):
 
 
 def test_array_regions_and_harmonics_preserved():
-    _, code, _ = gp.assemble(gp.FNS[0])
+    _, code, _, _ = gp.assemble(gp.FNS[0])
     md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
     md.detail = True
     dis = list(md.disasm(code, 0))
@@ -160,7 +162,7 @@ def test_array_regions_and_harmonics_preserved():
         assert base >= -0xB00 and base + 32 <= -0xA70
     regions = [set(range(base, base + 32)) for base in (-0xAA0, -0xAC0, -0xAE0)]
     assert not (regions[0] & regions[1] or regions[1] & regions[2] or regions[0] & regions[2])
-    _, chord, _ = gp.assemble(gp.FNS[2])
+    _, chord, _, _ = gp.assemble(gp.FNS[2])
     ch = list(md.disasm(chord, 0))
     assert any(i.mnemonic == "sub" and i.op_str == "esp, 0xb4" for i in ch)
     assert any(i.mnemonic == "cmp" and i.op_str == "eax, 0x20" for i in ch)
@@ -237,7 +239,7 @@ def full_note_list(n, native=True, missing=(), duplicates=False):
     u.mem_write(INPUT, pack(*targets))
     # Read only these named numeric constants, never bulk-read rdata or key material.
     constants = [(0x1224418, 8), (0x1224390, 8), (0x1224870, 8), (0x1199DD4, 4), (0x1224388, 8)]
-    with gp.fc.EXE.open("rb") as f:
+    with game_files.UNPACKED_EXE.open("rb") as f:
         for va, length in constants:
             f.seek(va - 0x400000)
             u.mem_write(va, f.read(length))

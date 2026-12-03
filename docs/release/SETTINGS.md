@@ -86,6 +86,7 @@ The tables below use these columns.
 | `string6_color_cb` | same as `string6_color` | The same color in colorblind mode. If the key is missing or empty, it follows `string6_color` at startup. After that, the overlay keeps a separate value. | Live | yes | no |
 | `string7_color` | `FF66CC` | Color of the eighth string as `RRGGBB`, used for gems, string line, glow and sparks. If the game's color texture has no room for the extra color bands, the eighth string's gems fall back to string 5's color. Invalid text falls back to the default and is logged. | Live | yes | no |
 | `string7_color_cb` | `FF66CC` | The same color in colorblind mode. | Live | yes | no |
+| `bass_high_c_b` | `1` | `1`: a six-string bass's high C uses the color of a guitar's B string (green by default). `0`: the high e color (purple by default). | Live | yes | no |
 
 ## Tuner: `[tuner]`
 
@@ -107,7 +108,8 @@ These examples use B standard on seven strings, F# standard on eight and B stand
 
 A suffix without a `7` keeps the default mark on eight-string guitars and basses, as in the last row.
 
-Tuning names are in English. Tuning filters and sorting still use the six-string tuning.
+Tuning names are in English. The tuning filter has no entries for extended tunings, so those songs show up only
+under Any Tuning.
 
 ## Chords: `[chords]`
 
@@ -120,7 +122,8 @@ Tuning names are in English. Tuning filters and sorting still use the six-string
 
 | Key | Default | Effect | Apply | F9 | Exp. |
 |---|---|---|---|---|---|
-| `headstock7` | `1` | Shows the mod's headstocks, which are the seven- and eight-peg guitar headstocks and the five- and six-string bass headstocks. `0` keeps the stock headstock on every instrument. | Restart | yes | no |
+| `headstocks` | `1` | Shows the mod's headstocks, which are the seven- and eight-peg guitar headstocks and the five- and six-string bass headstocks. `0` keeps the stock headstock on every instrument. Called `headstock7` before; that name still works when `headstocks` is not set. | Restart | yes | no |
+| `follow_rsmods_headstock` | `1` | When RSMods is installed and its Remove Headstock option is on, every instrument gets the stock headstock so RSMods can hide it. `0` keeps the mod's headstocks, which RSMods can't hide. | Restart | yes | no |
 | `selfbuild` | `1` | Builds missing headstock models from your own game into `dir` at first use. When the package changes, it also rebuilds the default models. A build replaces generated files whose contents differ. If a build fails, the game keeps the stock headstock. `0` turns off all headstock builds. Needs the four `rsxr_headstock*.bin` files next to the DLL ([install guide](INSTALL.md#3-headstock-built-on-first-use)). | Restart | no | yes |
 | `headstock7_file` | `rsxr_inline7.nif` | Secondary model for the right-handed in-line headstock, shown on seven-string guitars. A relative name is taken from `dir`. An empty value, `none`, `off` or `0` disables this secondary model. It does not turn off the builder. | Restart | yes | no |
 | `headstock7_file_lh` | `rsxr_inline7_lh.nif` | Secondary model for the left-handed in-line headstock, shown on seven-string guitars. Same rules as `headstock7_file`. | Restart | no | no |
@@ -145,7 +148,6 @@ does not replace them. Never share generated `.nif` files.
 | Key | Default | Effect | Apply | F9 | Exp. |
 |---|---|---|---|---|---|
 | `console_quickedit_off` | `1` | Turns off QuickEdit in the CDLC enabler's console, so a click there can no longer freeze the game on the loading screen or during play. Choosing Edit > Mark in the console menu can still freeze the game. Press Enter in the console to end the selection. `0` leaves QuickEdit unchanged. | Restart | no | no |
-| `screen` | `0` | Puts the game window on monitor N. The count starts with the primary monitor, then the others follow in Windows order. This order isn't the same as the Windows display numbers. `0`, or a monitor that does not exist, keeps the stock placement. The overlay allows 0-16. | Restart | yes | no |
 
 ## Fixes: `[fixes]`
 
@@ -178,7 +180,6 @@ gets its own headstock, `rsxr_bass5*.nif` or `rsxr_bass6*.nif` in the headstock 
 | Key | Default | Effect | Apply | F9 | Exp. |
 |---|---|---|---|---|---|
 | `diagnostics` | `0` | `1` turns on extra diagnostic logging for bug reports. Some parts only take effect after a restart. | Live (some parts: Restart) | yes | yes |
-| `song_end_log` | `1` | Logs how each song ended (for bug reports). | Live | yes | no |
 | `log_redact` | `1` | `rsxr.log` hides your Windows user name (`<user>`), your user folder (`%USERPROFILE%`) and your computer name (`<pc>`). `0` writes them as they are. Use this only for your own debugging, and never post such a log. | Restart | no | no |
 
 Developer and test keys for test driving, bisection and extra traces aren't part of the release template.
@@ -204,3 +205,4 @@ has them loads normally. The mod ignores each one, and the log says `ignored, re
 - `[chords] frame_scale`, `frame_axis` (the chord frame follows the lane positions)
 - `[chords] native_chordloops` (chord bends, sustain techniques and chord frames always cover strings 7 and 8)
 - `[debug] head_stretch`, `head_stretch_mode` (a headstock test)
+- `[debug] song_end_log`, `head_cull` (debug logging and a headstock test)

@@ -47,6 +47,7 @@ from capstone import x86_const as X86
 
 import private_features
 from emu_harness import (
+    HAVE_DIAG,
     ALL_REGS,
     CALL_AFTER,
     CALL_WRAP,
@@ -103,6 +104,13 @@ SLOT_AT = DATA + 0x9000  # resume/target slots of the frozen stubs
 # reads a slot holding the only value the switch can still have, so it is compared in the configuration that remains.
 # g_rsxr_wrong_stock: the old W stub's copy of the game's 34.0f (W now reads the game's constant, ref site X_WTHR).
 RETIRED_WORDS = {"g_rsxr_tuner_on": 1, "g_rsxr_wrong_stock": 0x42080000}  # [tuner] seven_slot: always on
+# Tables the frozen stubs read that the DLL no longer exports: a fixed scratch address each, which the cases fill through
+# Sym(name). g_rsxr_pegsets: the PegSet ownership table (64 entries) the frozen PSL1 stub scans; the DLL decides by
+# g_rsxr_native_pegset now (every PegSet is native while the Pegs group is written).
+RETIRED_TABLES = {"g_rsxr_pegsets": DATA + 0xC000}
+if not HAVE_DIAG:  # the public tree has no diagnostics loggers: the frozen R2/R1 stubs run with the switch off
+    RETIRED_WORDS["g_rsxr_diag"] = 0
+    RETIRED_TABLES["Rsxr_DiagNoteHead"] = DATA + 0xC400  # never called
 ESP, EBP = STACK + 0x80000, STACK + 0x81000
 LIVE_ABOVE = 640  # bytes above the original ESP that are compared
 ARITH = 0x8D5  # CF PF AF ZF SF OF
@@ -122,7 +130,10 @@ class Sym:
 
 
 def resolve(emu: Emu, address) -> int:
-    return emu.exports[address.name] + address.offset if isinstance(address, Sym) else address
+    if not isinstance(address, Sym):
+        return address
+    base = RETIRED_TABLES[address.name] if address.name in RETIRED_TABLES else emu.exports[address.name]
+    return base + address.offset
 
 
 @dataclass
@@ -260,6 +271,8 @@ def place_frozen(emu: Emu, name: str, at: int, helpers_at: dict, slots: dict) ->
             target = helpers_at[sym.lstrip("@")] + fx["addend"]
         elif sym.startswith(("g_rsxr_resume_", "g_rsxr_target_")) or sym in RETIRED_WORDS:
             target = slots[sym] + fx["addend"]
+        elif sym in RETIRED_TABLES:
+            target = RETIRED_TABLES[sym] + fx["addend"]
         else:
             target = emu.exports[sym] + fx["addend"]
         value = target - (at + fx["offset"] + 4) if fx["relative"] else target
@@ -322,7 +335,7 @@ class Machine:
         for i, name in enumerate(sorted(self._frozen_helpers())):
             helpers_at[name] = HELPER_AT + 0x100 * i
             place_frozen(emu, name, helpers_at[name], helpers_at, slots)
-        # a site with no frozen stub here (the SE pilot, test_midhook_pilot.py) only has stock and new runs
+        # a site with no frozen stub here only has stock and new runs
         stub = spec.old_stub
         self.old = place_frozen(emu, stub, OLD_AT, helpers_at, slots) if stub in FROZEN else None
         self.new = build_new(emu, spec.sid, self.va, spec.length, self.target if spec.call or spec.lead else None)

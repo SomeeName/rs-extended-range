@@ -5,9 +5,11 @@
 #include "features/pitch/pitch.h"
 #include "features/publish/hooks.h"
 #include "model/instrument.h"
+#include "platform/build.h"
 #include "platform/fncopy.h"
 #include "platform/log.h"
 #include "platform/midhook.h"
+#include "platform/patch.h"
 #include <windows.h>
 #include <climits>
 #include <cstring>
@@ -37,8 +39,10 @@ struct PitchSpec {
     const char* id;
     uintptr_t va;
     unsigned stockLen, hash, entry;
-    const unsigned char* code;
-    unsigned len;
+    const RsxrCodePiece* pieces;  // the copy from the live stock function and our bytes (platform/fncopy.h)
+    unsigned nPieces;
+    const unsigned char* ours;
+    unsigned nOurs, len;
     const PitchRel* rels;
     unsigned nrels;
 };
@@ -67,7 +71,7 @@ uint8_t* Detector(uint8_t* object, unsigned kind) {
 }
 
 bool Eligible(uint8_t* d) {
-    if (!g_rsxr_publish_ports || !RsxrPitch_Tailed(d, 1)) {
+    if (!g_rsxr_publish_ports || !RsxrPitch_Tailed(d, rsxrp::kTailDetector)) {
         return false;
     }
 
@@ -143,12 +147,11 @@ namespace {
 // The light call entry of the PUBAN copy's expected-pitch call at `call` (E8 rel32, its callee 0x873F80 never runs).
 uintptr_t TailPitchEntry(const unsigned char* call) {
     if (!g_tailPitchCall.Entry()) {
-        constexpr uintptr_t kExpectedPitch = 0x873F80;
+        constexpr RsxrVA kExpectedPitch{0x873F80};
         const uintptr_t site = reinterpret_cast<uintptr_t>(call);
-        const int32_t rel = int32_t(kExpectedPitch - (site + 5));
-        uint8_t bytes[5] = {0xe8};
+        uint8_t bytes[5];
 
-        std::memcpy(bytes + 1, &rel, 4);
+        Rsxr_EncodeBranch(bytes, 0xe8, site, kExpectedPitch);
         if (!g_tailPitchCall.PrepareCall(site, bytes, 5, &Rsxr_Mid_PubTailPitch, RsxrMid::Mode::Light)) {
             return 0;
         }
@@ -159,14 +162,18 @@ uintptr_t TailPitchEntry(const unsigned char* call) {
 }  // namespace
 
 bool RsxrPublishPitch_BuildCopies() {
-    // Dedicated builder: variable-length stack/branch edits and the 3KB note matcher cannot
-    // use fncopy's 800h temporary buffer. Every original byte is verified before installation.
+    // Dedicated builder: variable-length stack/branch edits and the 3KB note matcher cannot use fncopy's 800h
+    // temporary buffer. The stock bytes are checked against the hash, then the copy is assembled from them and our
+    // bytes.
     static_assert(std::size(kPitchSpecs) == std::size(pairs), "one copy pair per pitch reader");
 
     for (size_t k = 0; k < std::size(kPitchSpecs); ++k) {
         const auto& s = kPitchSpecs[k];
 
-        if (RsxrFn_Fnv(reinterpret_cast<const uint8_t*>(s.va), s.stockLen) != s.hash) {
+        const RsxrCodeLp* lp = nullptr;
+        const uintptr_t stock = RsxrCode_Stock(s.id, s.va, s.stockLen, s.hash, s.nrels, &lp);
+
+        if (!stock) {
             RsxrLog("native_publish: pitch reader %s bytes differ", s.id);
             return false;
         }
@@ -177,10 +184,16 @@ bool RsxrPublishPitch_BuildCopies() {
             return false;
         }
 
-        std::memcpy(p, s.code, s.len);
+        if (!RsxrCode_Assemble(stock, s.stockLen, s.pieces, s.nPieces, s.ours, s.nOurs, p, s.len)) {
+            RsxrLog("native_publish: pitch reader %s pieces do not fit", s.id);
+            VirtualFree(p, 0, MEM_RELEASE);
+            return false;
+        }
+
+        RsxrCode_PatchLp(lp, p, s.len);
 
         for (unsigned r = 0; r < s.nrels; ++r) {
-            uintptr_t target = s.rels[r].target;
+            uintptr_t target = s.rels[r].callin ? 0 : RsxrCode_Target(lp, r, s.rels[r].target);
 
             if (s.rels[r].callin && !(target = s.rels[r].callin->Entry())) {
                 RsxrLog("native_publish: pitch reader %s: no call-in entry", s.id);
@@ -199,9 +212,8 @@ bool RsxrPublishPitch_BuildCopies() {
 
         auto t = p + s.len;
 
-        std::memcpy(t, reinterpret_cast<void*>(s.va), s.entry);
-        t[s.entry] = 0xe9;
-        Relative(t + s.entry + 1, s.va + s.entry);
+        std::memcpy(t, reinterpret_cast<void*>(stock), s.entry);
+        Rsxr_EncodeBranch(t + s.entry, 0xe9, reinterpret_cast<uintptr_t>(t + s.entry), stock + s.entry);
         FlushInstructionCache(GetCurrentProcess(), p, s.len + s.entry + 5);
         *pairs[k].copy = reinterpret_cast<uintptr_t>(p);
         *pairs[k].tramp = reinterpret_cast<uintptr_t>(t);

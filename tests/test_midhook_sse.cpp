@@ -1,6 +1,7 @@
 // The sse mid-hook mode (RsxrMid::Mode::Sse, ARCHITECTURE.md section 14 "Sse mode") on the hardware, the exact x87
 // compare and ADD flag helpers W / R2 / R6 use, and the relocator's FCOMP m32. Hardware references are emitted
 // machine code (Asm), no inline assembly.
+#include "executable.h"
 #include "platform/midhook.h"
 #include "test.h"
 #include <windows.h>
@@ -12,18 +13,9 @@
 namespace {
 // An executable page of emitted helpers.
 struct Asm {
-    uint8_t* p = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    rsxrtest::CodePage page;
+    uint8_t* p = page.p;
     size_t n = 0;
-
-    Asm() = default;
-    Asm(const Asm&) = delete;
-    Asm& operator=(const Asm&) = delete;
-
-    ~Asm() {
-        if (p) {
-            VirtualFree(p, 0, MEM_RELEASE);
-        }
-    }
 
     // Appends code (and the address of `at` as a trailing disp32 / imm32); returns where it starts.
     uint8_t* Put(std::initializer_list<uint8_t> code, const void* at = nullptr) {
@@ -81,11 +73,8 @@ using Builder = size_t(__cdecl*)(uint8_t*, size_t, const uint8_t*, uintptr_t, si
 
 // A `nop x5; ret` site at the page start with its entry at +64.
 uint8_t* Site(RsxrMid::Callback callback, Builder build) {
-    auto* page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
-    if (!page) {
-        return nullptr;
-    }
-
+    auto* page = static_cast<uint8_t*>(
+        rsxrtest::Must(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE), "VirtualAlloc"));
     const uint8_t raw[] = {0x90, 0x90, 0x90, 0x90, 0x90, 0xc3};
 
     std::memcpy(page, raw, sizeof raw);

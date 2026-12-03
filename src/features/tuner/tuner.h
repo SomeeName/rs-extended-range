@@ -1,5 +1,6 @@
 #pragma once
 #include "model/instrument.h"
+#include "model/switches.h"
 #include <cstdint>
 #include <string>
 
@@ -25,9 +26,7 @@
 struct RsxrSetTable;
 
 extern "C" {
-// The native 8-slot tuner session, a member of the native 7-string unit since 1.0 (no ini switch): set by Rsxr_Startup,
-// cleared only when a startup check refuses it (then nothing is patched) or the unit loses a prerequisite.
-__declspec(dllexport) extern uintptr_t g_rsxr_native_tuner;
+// g_rsxr_native_tuner is declared in model/switches.h.
 // [debug] tuner_autotune seconds (0 = off).
 __declspec(dllexport) extern uintptr_t g_rsxr_tuner_auto;
 // Non-zero while some native tuner session exists or autotune is on: the stubs' fast stock path.
@@ -81,6 +80,9 @@ bool Rsxr_ValidNameAffix(const std::wstring& text);
 // Applies [tuner] lowrange / names / name_prefix / name_suffix and [debug] tuner_autotune (RsxrTuner_Config) and logs
 // them. Before any site is patched.
 void RsxrTuner_Configure();
+// At startup, before any site is patched: the native tuner switch goes on (mandatory since 1.0; the checks after the
+// site resolve may still turn it off).
+void RsxrTuner8_Configure();
 // Builds the native session's copies from the live code; false = native_tuner off (logged).
 bool RsxrTuner8_BuildCopies();
 // After the native strings' copies: native_tuner needs the native strings, FretGrid and colours (their copies carry
@@ -122,6 +124,8 @@ constexpr bool BassLowB(bool extendedBass, bool guitarSeen, uint32_t sinceGuitar
 }  // namespace rsxrtuner
 
 namespace rsxrtu {
+using rsxr::kTunerSessionGuitar;  // model/instrument.h
+
 // The tuning order of n strings: the strings above 6 lowest first, then 0..5 (n <= 6: 0..n-1). An extended bass
 // (`bass`, 5 / 6 strings): the low B (string 4) first, then E A D G, then the high C (string 5).
 void Order(int n, uint8_t out[8], bool bass = false);

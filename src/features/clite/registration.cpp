@@ -3,6 +3,7 @@
 #include "features/clite/clite.h"
 #include "model/gates.h"
 #include "model/groups.h"
+#include <iterator>
 
 extern "C" {
 void Rsxr_Mid_GKC(RsxrMid::Context&);  // hooks.cpp
@@ -26,4 +27,4 @@ const RsxrHook kHooks[] = {
 };
 }  // namespace
 
-extern const RsxrHookTable kRsxrCliteHooks = {Rsxr_Group(RsxrFeature::Clite), kHooks, sizeof kHooks / sizeof kHooks[0]};
+extern const RsxrHookTable kRsxrCliteHooks = {Rsxr_Group(RsxrFeature::Clite), kHooks, std::size(kHooks)};

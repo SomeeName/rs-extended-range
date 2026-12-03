@@ -38,8 +38,9 @@ For docs-only changes, check that every relative link resolves.
 
 ## Branches and pull requests
 
-- Make a branch (for example `fix/tuner-arrows`, `feat/...` or `docs/readme`), commit there, and open a
-  pull request.
+- Fork this repository, make a branch (for example `fix/tuner-arrows`, `feat/...` or `docs/readme`), commit
+  there, and open a pull request.
+- An accepted pull request is merged here and goes out with the next release.
 - Keep a pull request small and about one thing.
 - Say which gates you ran, and which you skipped and why.
 

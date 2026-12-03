@@ -1,7 +1,7 @@
 """ColourManager: exact address ports, stock-column equivalence."""
 
 import gen_colournative as cm
-from emu_common import needs_exe
+from game_requirements import requires_exe
 
 
 def test_layout_preserves_every_stock_state_and_mode():
@@ -17,7 +17,7 @@ def test_layout_preserves_every_stock_state_and_mode():
                     seen.add(new)
 
 
-@needs_exe
+@requires_exe
 def test_six_key_walk_and_auxiliary_bounds_are_not_widened():
     ports = cm.ports()
     addresses = {p.va for p in ports}
@@ -25,7 +25,7 @@ def test_six_key_walk_and_auxiliary_bounds_are_not_widened():
     assert {0x518B1E, 0x51971F, 0x518AC4, 0x518571} <= addresses
 
 
-@needs_exe
+@requires_exe
 def test_generated_sites_are_current():
     import json
 
@@ -33,7 +33,7 @@ def test_generated_sites_are_current():
     assert [s for s in actual if s["id"].startswith("CM")] == cm.sites()
 
 
-@needs_exe
+@requires_exe
 def test_ports_do_not_need_research_ledger(monkeypatch, tmp_path):
     monkeypatch.setattr(cm, "EVIDENCE", tmp_path, raising=False)
     assert cm.ports()

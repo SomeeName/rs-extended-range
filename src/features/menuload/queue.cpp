@@ -1,6 +1,7 @@
 #include "features/menuload/queue.h"
 #include <cctype>
 #include <cstring>
+#include <iterator>
 
 namespace {
 char Lower(char c) {
@@ -48,14 +49,14 @@ rsxrmenu::Request* rsxrmenu::Queue::Ask(uint32_t movie, uint64_t owner, const ch
         }
     }
 
-    for (size_t i = 0; !slot && i < sizeof items / sizeof items[0]; ++i) {
+    for (size_t i = 0; !slot && i < std::size(items); ++i) {
         if (items[i].stage.load() == Stage::Free) {
             slot = &items[i];
         }
     }
 
     if (!slot) {  // all busy: the oldest slot is most likely a dead movie
-        slot = &items[next++ % (sizeof items / sizeof items[0])];
+        slot = &items[next++ % std::size(items)];
     }
 
     // Exclusive: no indexing worker is reading this slot's name or flagging it while it is reused.

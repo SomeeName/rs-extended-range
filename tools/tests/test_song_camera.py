@@ -7,18 +7,19 @@ import pefile
 import pytest
 from unicorn.x86_const import UC_X86_REG_EFLAGS
 
-from emu_common import EXE, SITES, needs_exe
-from emu_harness import needs_emu
-from sitetable import load
+from emu_common import EXE, SITES
+from game_requirements import requires_emu, requires_exe
+from rsxrlib.sitetable import load
 import sitecheck
+from rsxrlib.pe import text_section
 
 
-@needs_exe
+@requires_exe
 def test_song_camera_site_and_four_outgoing_z_values():
     site = next((s for s in load(SITES)[1] if s.id == "SC1"), None)
     assert site is not None, "song-camera floor compensation site is missing"
     pe = pefile.PE(str(EXE), fast_load=True)
-    text, va = sitecheck.text_section(pe)
+    text, va = text_section(pe)
     ok, msg, address, _ = sitecheck.check_site(text, va, site)
     assert ok, msg
     assert address == 0x593A1A and site.length == 6
@@ -40,7 +41,7 @@ def test_song_camera_site_and_four_outgoing_z_values():
     ]
 
 
-@needs_emu
+@requires_emu
 @pytest.mark.parametrize("enabled", [False, True])
 @pytest.mark.parametrize("count", [4, 5, 6, 7, 8])
 @pytest.mark.parametrize("bass", [False, True])

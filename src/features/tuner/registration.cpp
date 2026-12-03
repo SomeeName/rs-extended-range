@@ -3,6 +3,7 @@
 #include "features/tuner/tuner8s_ids.generated.h"
 #include "model/gates.h"
 #include "model/groups.h"
+#include <iterator>
 
 // The tuner's hooks, looked up by src/registry.cpp (Rsxr_FindHook) and written by the main batch.
 
@@ -55,6 +56,8 @@ const RsxrHook kCoreHooks[] = {
     Rsxr_WrapRow(Rsxr_Site("TU"), kRsxrWrapTU, &Rsxr_Mid_TUBefore, &Rsxr_Mid_TU),
     Rsxr_Mid("TUT", &Rsxr_Mid_TUT),
     Rsxr_WrapRow(Rsxr_Site("TN"), kRsxrWrapTN, &Rsxr_Mid_TNBefore, &Rsxr_Mid_TN),
+    Rsxr_WrapRow(Rsxr_Site("TSUM"), kRsxrWrapTSUM, &Rsxr_Mid_TSUMBefore, &Rsxr_Mid_TSUM),
+    Rsxr_Mid("TFLT", &Rsxr_Mid_TFLT, nullptr, &g_rsxr_target_TFLT).After(),
     Rsxr_Ref("X_STRCON", &g_rsxr_fn_strcon),
     Rsxr_Ref("X_STRASG", &g_rsxr_fn_strasg),
     Rsxr_Ref("X_LOC", &g_rsxr_fn_loc),
@@ -67,7 +70,5 @@ const RsxrHook kCoreHooks[] = {
 #undef RSXR_TS8_MID
 #undef RSXR_TS8_ROW
 
-extern const RsxrHookTable kRsxrTunerHooks = {Rsxr_Group(RsxrFeature::Tuner), kSessionHooks,
-                                              sizeof kSessionHooks / sizeof kSessionHooks[0]};
-extern const RsxrHookTable kRsxrTunerCoreHooks = {Rsxr_Group(RsxrFeature::Core), kCoreHooks,
-                                                  sizeof kCoreHooks / sizeof kCoreHooks[0]};
+extern const RsxrHookTable kRsxrTunerHooks = {Rsxr_Group(RsxrFeature::Tuner), kSessionHooks, std::size(kSessionHooks)};
+extern const RsxrHookTable kRsxrTunerCoreHooks = {Rsxr_Group(RsxrFeature::Core), kCoreHooks, std::size(kCoreHooks)};

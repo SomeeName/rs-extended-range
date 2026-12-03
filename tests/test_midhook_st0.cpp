@@ -1,6 +1,7 @@
 // Context::St0 / SetSt0 / PushSt0 / FpuDepth: the saved x87 stack of a full-mode mid-hook (ARCHITECTURE.md section 14,
 // "x87 ST0"). Each test runs a real entry (RsxrMid_Build / RsxrMid_BuildLight) over a `nop x5; ret` site, called from a
 // small machine-code driver that sets up the x87 stack and records it around the call.
+#include "executable.h"
 #include "platform/midhook.h"
 #include "test.h"
 #include <windows.h>
@@ -90,23 +91,12 @@ struct alignas(16) Record {
 class Site {
 public:
     explicit Site(RsxrMid::Callback callback, bool light = false) {
-        page_ = static_cast<uint8_t*>(VirtualAlloc(nullptr, 8192, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
-        if (!page_) {
-            return;
-        }
-
         const uint8_t raw[] = {0x90, 0x90, 0x90, 0x90, 0x90, 0xc3};
         const auto build = light ? &RsxrMid_BuildLight : &RsxrMid_Build;
 
         std::memcpy(page_, raw, sizeof raw);
         ok_ = build(page_ + 64, 256, page_, uintptr_t(page_), 5, uintptr_t(page_ + 64), uintptr_t(callback)) > 0;
         record_ = reinterpret_cast<Record*>(page_ + 4096);
-    }
-
-    ~Site() {
-        if (page_) {
-            VirtualFree(page_, 0, MEM_RELEASE);
-        }
     }
 
     bool Ok() const { return ok_; }
@@ -160,7 +150,8 @@ private:
         Dword(code, uint32_t(uintptr_t(address)));
     }
 
-    uint8_t* page_ = nullptr;
+    rsxrtest::CodePage code_{8192};
+    uint8_t* page_ = code_.p;
     Record* record_ = nullptr;
     bool ok_ = false;
 };

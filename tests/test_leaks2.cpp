@@ -9,28 +9,6 @@
 
 // leaks2 (docs/ARCHITECTURE.md): the guitar-free mode cleanup and the extension block store's cap.
 
-TEST(leaks2_free_clears_song_marks_even_without_a_strings_entry) {
-    alignas(4) uint8_t guitar[0x50] = {}, unrelated[0x50] = {}, strings[0x40] = {};
-    void* owner = guitar;
-
-    std::memcpy(strings, &owner, sizeof owner);  // GuitarStrings +0 is the owner
-    void* gs = strings;
-
-    std::memcpy(guitar + 0xC, &gs, sizeof gs);
-    RsxrS7_SetGuitarMode(guitar, true);
-    RsxrS7_SetGuitarMode(unrelated, true);
-    RsxrS7Stats before{}, after{};
-
-    RsxrS7_Stats(&before);
-    Rsxr_S7Free(strings);
-    RsxrS7_Stats(&after);
-    CHECK_EQ(after.sevenGuitars, before.sevenGuitars - 1);
-    Rsxr_S7Free(strings);  // repeated free must leave the unrelated entry intact
-    RsxrS7_Stats(&before);
-    CHECK_EQ(after.sevenGuitars, before.sevenGuitars);
-    RsxrS7_SetGuitarMode(unrelated, false);
-}
-
 TEST(leaks2_extblock_store_is_capped_oldest_dropped_newest_kept) {
     // Big test (tests/big-test/R7_allocstats.txt): extBlocks rose 1 per chord-chart load. 12 loads here.
     static uint8_t songs[12];

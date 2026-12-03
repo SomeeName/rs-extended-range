@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Compiler settings shared by the mod library (rsxr_core.vcxproj) and the dinput8 proxy (rsxr.vcxproj).
+     Imported after Microsoft.Cpp.props. -->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level4</WarningLevel>
+      <!-- /W4 /WX: a new warning fails the build (AGENTS.md "Build and gates"); third_party has warnings off. -->
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <!-- C4405: an inline-asm operand named like a register/mnemonic (`push gs`, `push out`) is not the C variable. -->
+      <TreatSpecificWarningsAsErrors>4405;%(TreatSpecificWarningsAsErrors)</TreatSpecificWarningsAsErrors>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <Optimization>MaxSpeed</Optimization>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;WIN32_LEAN_AND_MEAN;NOMINMAX;IMGUI_USER_CONFIG="overlay/imconfig_rsxr.h";%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- include/: the host interface (rsxr_api.h). -->
+      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)src;$(MSBuildThisFileDirectory)include;$(MSBuildThisFileDirectory)third_party\imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+</Project>

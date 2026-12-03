@@ -14,8 +14,6 @@ TEST(config_missing_file_uses_the_native_defaults) {
     CHECK(c.tunerLowRange);
     CHECK_EQ(c.tunerLowRangeRaw, 1);
     CHECK_EQ(c.removedKeys, 0);
-    CHECK(!c.diagnostics);
-    CHECK_EQ(c.diagnosticsRaw, 0);
 }
 
 TEST(config_removed_keys_are_ignored_and_counted) {
@@ -25,7 +23,6 @@ TEST(config_removed_keys_are_ignored_and_counted) {
 
     CHECK(c.found);
     CHECK_EQ(c.removedKeys, 1);
-    CHECK(c.diagnostics);
     DeleteFileW(p.c_str());
 }
 
@@ -47,35 +44,6 @@ TEST(config_removed_keys_table_lists_each_key_once) {
                   std::wcscmp(kRsxrRemovedKeys[i].key, kRsxrRemovedKeys[j].key));
         }
     }
-}
-
-TEST(config_diagnostics_default_off) {
-    const std::wstring p = rsxrtest::TempIni(L"config", "[debug]\r\nstring6_as_string0=1\r\n");
-    const RsxrTestConfig c = RsxrTest_LoadConfig(p.c_str());
-
-    CHECK(c.found);
-    CHECK(!c.diagnostics);
-    CHECK_EQ(c.diagnosticsRaw, 0);
-    DeleteFileW(p.c_str());
-}
-
-TEST(config_diagnostics_on) {
-    const std::wstring p = rsxrtest::TempIni(L"config", "[debug]\r\ndiagnostics=1\r\n");
-    const RsxrTestConfig c = RsxrTest_LoadConfig(p.c_str());
-
-    CHECK(c.found);
-    CHECK(c.diagnostics);
-    CHECK_EQ(c.diagnosticsRaw, 1);
-    DeleteFileW(p.c_str());
-}
-
-TEST(config_diagnostics_off_explicitly) {
-    const std::wstring p = rsxrtest::TempIni(L"config", "[debug]\r\ndiagnostics=0\r\nstring6_as_string0=1\r\n");
-    const RsxrTestConfig c = RsxrTest_LoadConfig(p.c_str());
-
-    CHECK(!c.diagnostics);
-    CHECK_EQ(c.removedKeys, 1);
-    DeleteFileW(p.c_str());
 }
 
 TEST(config_color_defaults) {
@@ -176,11 +144,10 @@ TEST(config_string7_line_defaults_on_and_can_be_switched_off) {
     DeleteFileW(p.c_str());
 }
 
-TEST(config_song_end_log_defaults_on_and_can_be_switched_off) {
-    CHECK(RsxrTest_LoadConfig(L"Z:\\does\\not\\exist\\rsxr.ini").songEndLog);
-    const std::wstring p = rsxrtest::TempIni(L"config", "[debug]\r\nsong_end_log=0\r\n");
+TEST(config_removed_debug_experiments_are_counted_as_removed) {
+    const std::wstring p = rsxrtest::TempIni(L"config", "[debug]\r\nsong_end_log=0\r\nhead_cull=x\r\n");
 
-    CHECK(!RsxrTest_LoadConfig(p.c_str()).songEndLog);
+    CHECK_EQ(RsxrTest_LoadConfig(p.c_str()).removedKeys, 2);
     DeleteFileW(p.c_str());
 }
 
@@ -191,7 +158,6 @@ TEST(config_missing_key_or_section_is_off) {
 
     CHECK(c.found);
     CHECK_EQ(c.removedKeys, 0);  // a removed key in another section is not counted
-    CHECK(!c.diagnostics);
     DeleteFileW(p.c_str());
 }
 
@@ -203,7 +169,6 @@ TEST(config_invalid_switches_fail_closed) {
         const auto c = RsxrTest_LoadConfig(p.c_str());
 
         CHECK(!c.string7Line);
-        CHECK(!c.diagnostics);
         DeleteFileW(p.c_str());
     }
 }
@@ -212,7 +177,9 @@ TEST(config_malformed_autotune_is_disabled) {
     for (const std::string bad : std::vector<std::string>{"-1", "30junk", std::string(1000, '9')}) {
         const auto p = rsxrtest::TempIni(L"config", ("[debug]\r\ntuner_autotune=" + bad + "\r\n").c_str());
 
-        CHECK_EQ(RsxrTest_LoadConfig(p.c_str()).tunerAutotune, 0);
+        const auto c = RsxrTest_LoadConfig(p.c_str());
+
+        CHECK_EQ(c.tunerAutotune, 0);
         DeleteFileW(p.c_str());
     }
 }

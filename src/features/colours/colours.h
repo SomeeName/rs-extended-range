@@ -81,6 +81,13 @@ struct RsxrColourConfig {
 RsxrColourConfig RsxrColour_ReadIni(const wchar_t* iniPath);
 // The last startup read (RsxrSet_ReadIni).
 const RsxrColourConfig& RsxrColour_Config();
+// At startup, before any site is patched: string 6's colours from the last startup read go into the palette, and the
+// native colours switch goes on (mandatory since 1.0; the ColourManager check may still refuse it later).
+void RsxrColour_Configure();
+// The startup log of [color]: LogConfig writes the string6_color / string6_color_cb summary line, LogInvalidText the
+// detail lines for invalid text. Startup writes the [neck] string7_line line between the two.
+void RsxrColour_LogConfig();
+void RsxrColour_LogInvalidText();
 
 // ---- startup (hooks.cpp)
 
@@ -93,6 +100,9 @@ void RsxrColour_CheckManager(uint32_t d3d9Tick);
 // Inside the successful patch freeze only: refuse an existing/unreadable manager or an in-flight stock build.
 // The two resolved anchors are CM5184F6 (constructor) and CM518AC4 (creation allocation).
 bool RsxrColour_CanPatchFrozen(uintptr_t ctorSite, uintptr_t allocSite);
+// Picks those two anchors from the resolved sites: called once per resolved site, it stores `addr` in *ctorSite for
+// CM5184F6 and in *allocSite for CM518AC4, and leaves both unchanged for any other site.
+void RsxrColour_NoteFreezeAnchor(const char* siteId, uintptr_t addr, uintptr_t* ctorSite, uintptr_t* allocSite);
 // After the freeze only: describe the first refusal saved by CanPatchFrozen (no locks taken while frozen).
 void RsxrColour_LogPatchRefusal();
 
@@ -115,6 +125,21 @@ extern "C" __declspec(dllexport) uintptr_t g_rsxr_native_colours;
 namespace rsxrcolour {
 constexpr uint32_t kPtr = 0xDD0, kUV = 0x14D0, kSize = 0x1BD0;
 constexpr uint32_t kStates = 28, kWidth = 8;
+// The colour manager's colorMode[2] per player (0x519680; 0 normal, 1 colour-blind): one uint32 per player,
+// player 0 at kModeOff.
+constexpr uint32_t kModeOff = 0x348;
+constexpr uint32_t kModeStride = 4;
+constexpr uint32_t kModePlayers = 2;
+
+// The offset of colorMode[player] in the colour manager.
+constexpr uint32_t ModeOffset(uint32_t player) {
+    return kModeOff + kModeStride * player;
+}
+
+// The colour manager's colorMode[player]. mgr is non-null and player is 0 or 1.
+inline uint32_t ModeOf(const uint8_t* mgr, uint32_t player) {
+    return *reinterpret_cast<const uint32_t*>(mgr + ModeOffset(player));
+}
 
 inline uint32_t Width() {
     return g_rsxr_native_colours ? kWidth : 6;
@@ -151,19 +176,31 @@ void SetPalette8(const uint32_t rgb[2]);
 // The eighth string's colour in `mode` (0 normal, 1 colourblind) as 0xRRGGBB.
 uint32_t Colour8(uint32_t mode);
 // An extended-bass song is set up (on) or not: on, colour slot 4 (the bass's low B, otherwise a guitar's B string)
-// takes string 6's colours like a seven-string guitar's low B. The next Publish applies it (requested here).
+// takes string 6's colours like a seven-string guitar's low B, and slot 5 (the high C, otherwise a guitar's high e)
+// takes the stock slot 4's colours. The next Publish applies it (requested here).
 void SetBassLowB(bool on);
+// [color] bass_high_c_b: on (the default), a six-string bass's high C uses a guitar's B string colour; off, it keeps
+// slot 5, a guitar's high e colour. The next Publish applies it (requested here).
+void SetHighCFromB(bool on);
+// The setting as last set. Any thread, a plain read.
+bool HighCFromB();
 
 // Per player (0 / 1, the colour manager's player index): the player's instrument is a bass built with 5 / 6 strings.
 // The CBUV / CBRGB / CBSTR hooks then give that player's string 4 (the low B) colour slot 6 (string 6's colours), so a
 // guitar player's B string keeps slot 4 in co-op. Set by C-lite when it builds a player's guitar or bass profile.
 void SetBassShift(unsigned player, bool on);
 
-// The colour slot of `string` for a player whose bass low B is shifted (`shift`): 4 -> 6, every other string itself.
-// Integer only: the light-mode getters' hooks call it.
-constexpr uint32_t BassSlot(uint32_t string, bool shift) {
-    return shift && string == 4 ? 6u : string;
+// The colour slot of `string` for a player whose bass low B is shifted (`shift`): the low B 4 -> 6, and with
+// `highCFromB` the high C 5 -> 4 (a guitar's B string) unless the song-wide swap already shows the stock slot 4 in slot
+// 5
+// (`songSwap`, an extended-bass song without a guitar player). Every other string keeps its own slot. Integer only:
+// the light-mode getters' hooks call it.
+constexpr uint32_t BassSlot(uint32_t string, bool shift, bool songSwap, bool highCFromB = true) {
+    return !shift ? string : string == 4 ? 6u : string == 5 && highCFromB && !songSwap ? 4u : string;
 }
+
+// The song-wide swap is in place in the current manager (native.cpp). Any thread, a plain read.
+bool BassSongSwap();
 }  // namespace rsxrcolour
 
 void __cdecl RsxrColour_CMINIT(RsxrMid::Context& c);
@@ -398,7 +435,6 @@ extern "C" __declspec(dllexport) uintptr_t g_rsxr_glow_fix;
 // a corrected copy of RSMods' glow (see above), else `glow` itself. Render thread.
 extern "C" const float* __cdecl Rsxr_GlowFixPtr(const float* glow, const uint8_t* mgr, uint32_t s);
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GLW(RsxrMid::Context& c);
-// CBUV 0x7A8590 / CBRGB 0x7A8490 / CBSTR 0x598120 (hooks_bass.cpp): the per-player bass low-B slot (SetBassShift).
+// CBUV 0x7A8590 (also CBSTR 0x598120) / CBRGB 0x7A8490 (hooks_bass.cpp): the per-player bass low-B slot (SetBassShift).
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_CBUV(RsxrMid::Context& c);
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_CBRGB(RsxrMid::Context& c);
-extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_CBSTR(RsxrMid::Context& c);

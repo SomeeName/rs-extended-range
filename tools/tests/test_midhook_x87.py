@@ -11,13 +11,13 @@ import struct
 
 import pytest
 
-from emu_harness import needs_emu
 from emu_harness import DLL, SNAPSHOT, DATA, site_va
+from game_requirements import requires_emu
 from midhook_oracle import Case, Helper, Spec, oracle_tests
 
 from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_EDX, UC_X86_REG_ESI
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 D = DATA + 0x2000
 SPECS: dict[str, tuple[Spec, list[Case]]] = {}
@@ -64,7 +64,7 @@ def lane_cases(pop: bool) -> list[Case]:
     ]
 
 
-QUIET = ("Rsxr_S7LaneStackFull",)  # the hook's log-once of a full x87 stack
+QUIET = ("Rsxr_String7LaneStackFull",)  # the hook's log-once of a full x87 stack
 for sid in ("R3a", "R3b", "R3c"):
     SPECS[sid] = (Spec(sid, 6, fsw="sticky", quiet=QUIET), lane_cases(False))
 # R4 pops a dword (pushed = -4): the popped slot is below the live stack, scratch for the hook as for any `pop`.

@@ -5,7 +5,7 @@ import json
 import pytest
 
 import gen_sites
-import sitetable
+from rsxrlib import sitetable
 
 
 def write(tmp_path, sites):

@@ -18,9 +18,10 @@ from unicorn.x86_const import (
     UC_X86_REG_FPSW,
 )
 
-from emu_harness import ALL_REGS, CODE, DATA, Emu, RET_MAGIC, STACK, needs_emu, site_target, site_va
+from emu_harness import ALL_REGS, CODE, DATA, Emu, RET_MAGIC, STACK, site_target, site_va
+from game_requirements import requires_emu
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 
 # Rsxr_OnDetectorTuned is pure C calling only the DLL's own integer code (no CRT), so it runs in the emulator as built.

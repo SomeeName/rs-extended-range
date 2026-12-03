@@ -47,18 +47,9 @@
       <AdditionalDependencies>d3d9.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
+  <Import Project="$(MSBuildThisFileDirectory)src.items.props" />
   <ItemGroup>
-    <!-- The hook table list, the failure groups and the write conditions (model/groups.h). -->
-    <ClCompile Include="..\src\registry.cpp;..\src\hook_rules.cpp" />
-    <ClCompile Include="..\src\d3d\*.cpp" />
-    <ClCompile Include="..\src\platform\*.cpp" />
-    <ClCompile Include="..\src\model\*.cpp" />
-    <!-- The settings table list and the overlay's own table (platform/settings.h); the rest of src/ and overlay/ is the DLL's. -->
-    <ClCompile Include="..\src\settings_tables.cpp;..\src\settings_removed.cpp;..\src\overlay\overlay_settings.cpp" />
-    <!-- App-layer code with native tests: the DirectInput wrapper, the overlay's pipe commands and its input capture flags. -->
-    <ClCompile Include="..\src\dinput_wrap.cpp;..\src\startup_sites.cpp;..\src\overlay\overlaycmd.cpp;..\src\overlay\capture.cpp" />
-    <!-- Feature sources and tests (tests/<name>/) repeat file names: one object folder per source folder. -->
-    <ClCompile Include="..\src\features\**\*.cpp" ObjectFileName="$(IntDir)features\%(RecursiveDir)" />
+    <!-- The tests (tests/<name>/) repeat file names: one object folder per test folder. -->
     <ClCompile Include="**\*.cpp" ObjectFileName="$(IntDir)tests\%(RecursiveDir)" />
     <ResourceCompile Include="rsmods_fixture.rc" />
   </ItemGroup>

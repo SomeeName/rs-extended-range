@@ -40,7 +40,7 @@ In this guide, **the game folder** is the folder that contains `Rocksmith2014.ex
 
 | You need | Notes |
 |---|---|
-| Rocksmith 2014 Remastered (Steam) | **September 2022 build** only. Learn & Play is a different program and is not supported. The mod checks the build at startup and does not patch other builds. On another build, `rsxr.log` says `unsupported game build ... nothing patched`. |
+| Rocksmith 2014 Remastered (Steam) | **September 2022 build** or **Learn & Play** (the December 2024 update). The same files work on both. The mod checks the build at startup and does not patch any other build. On another build, `rsxr.log` says `unsupported game build ... nothing patched`. |
 | A CDLC enabler for that build | Install it following its own instructions. You still need it, because without it the game doesn't accept custom songs. |
 | A 7- or 8-string guitar, or a 5- or 6-string bass | You also need a working Rocksmith audio input. RS_ASIO is optional. |
 | Charts for those instruments | Plain (unencrypted) PSARC packages (`*_rsxr_p.psarc`) made for RS Extended Range. See the [charting guide](CHARTING.md). |
@@ -85,7 +85,7 @@ In this guide, **the game folder** is the folder that contains `Rocksmith2014.ex
 > [!TIP]
 > The `chord-diagrams` folder holds `commonlib.rsxrda`, `contentpanel.rsxrda`, `ge_game.rsxrda`,
 > `LICENSE` and `README.md`. When `[chords] diagrams7=1` is set, which is the default, the mod uses these recipes to
-> change the game's chord-diagram movies in memory. If a movie doesn't match the September 2022 build, the mod leaves
+> change the game's chord-diagram movies in memory. If a movie doesn't match what the recipe expects, the mod leaves
 > it unchanged.
 
 ## 3. Headstock (built on first use)
@@ -105,7 +105,7 @@ game install.
   bass models need `rsxr_headstock_bass_lh.bin`.
 - If the build fails, the game uses the stock headstock.
 
-To keep the stock headstock on every instrument, set `headstock7=0` under `[assets]` in `rsxr.ini`.
+To keep the stock headstock on every instrument, set `headstocks=0` under `[assets]` in `rsxr.ini`.
 
 <details markdown="1">
 <summary><b>Log lines of the headstock builder</b></summary>
@@ -223,8 +223,8 @@ The mod now uses only the `rsxr` file names and no longer reads the old files.
 
 | Component | Works with RS Extended Range? |
 |---|---|
-| CDLC enabler | Required. Any enabler for the September 2022 build. |
-| RSMods | Yes, with or without it (verified). It uses `xinput1_3.dll`. Check its keybindings if F9 is already taken. RSMods custom note colors can override the extra strings' gem colors. |
+| CDLC enabler | Required. Any enabler for your game build. |
+| RSMods | Yes, with or without it (verified). It uses `xinput1_3.dll`. Check its keybindings if F9 is already taken. RSMods custom note colors can override the extra strings' gem colors. RSMods' Remove Headstock only knows the stock headstock, so while it's on, the mod uses the stock headstock on every instrument and RSMods hides it. |
 | RS_ASIO | Yes, with or without it (verified). |
 | Another mod using `dinput8.dll` | Only with a loading setup that lets both mods load. Back up the other mod's file before you install. |
 | macOS | Not supported. |
@@ -235,11 +235,11 @@ The mod now uses only the `rsxr` file names and no longer reads the old files.
 | Problem | What to check |
 |---|---|
 | No overlay and no log | `dinput8.dll` and `rsxr.ini` must be in the game folder, beside `Rocksmith2014.exe`. Check the DLL file name and the game build. Make sure that another mod has not replaced `dinput8.dll`. |
-| The log reports patch or site failures | Check that the game is the September 2022 build. Keep the log for an issue report. |
+| The log reports patch or site failures | Check that the game is the September 2022 or the Learn & Play build. Keep the log for an issue report. |
 | F9 does nothing, but the log exists | Check `enabled=1` and `hotkey` under `[overlay]`, and the RSMods keybindings. After you change the file, restart the game. |
 | The chart is missing or fails to load | The chart must be a PC plain PSARC in `dlc`, with a CDLC enabler. Plain PSARC loading comes from RS Extended Range (`[psarc] plain=1`, the default) or from an enabler that has it. The log should have a `plain psarc: provided by RSXR` or `plain psarc: provided by the CDLC enabler` line. An enabler with its own plain PSARC support may log `Plain PSARC: pattern not found` when RS Extended Range patched the game first. That is expected. Ask the chart author to check the `ExtendedRange` marker and positional tuning entries for your instrument in the [native format](NATIVE-FORMAT.md). |
 | The chart loads with the wrong number of strings | The chart must be made for your extended instrument. Renaming an ordinary chart does not convert it. After the song loads, check the string count in the overlay or the log. |
-| Stock headstock, or no headstock build | Check that the `.bin` files are next to `dinput8.dll`, and that `headstock7=1` and `selfbuild` is not `0` under `[assets]`. Check the `hsbuild:` lines in the log. For your own model, check `headstock8_file`, and `headstock7_file` for the seven-string model. Also check that the `.dds` textures sit beside the model. Restart after changing asset settings. To retry a build, close the game and rename `rsxr\headstock`. |
+| Stock headstock, or no headstock build | Check that the `.bin` files are next to `dinput8.dll`, and that `headstocks=1` and `selfbuild` is not `0` under `[assets]`. Check the `hsbuild:` lines in the log. For your own model, check `headstock8_file`, and `headstock7_file` for the seven-string model. Also check that the `.dds` textures sit beside the model. Restart after changing asset settings. To retry a build, close the game and rename `rsxr\headstock`. |
 | Wrong gem color on an extra string | Check the `[color]` settings. RSMods custom note colors can override the gem colors. |
 | A song stops after about seven seconds with orange speaker rings | This is a game or audio-device issue. Check your normal Rocksmith audio setup with a six-string song. If you use RS_ASIO, check its settings and log too. |
 | No sound or poor detection on all strings | First check your normal Rocksmith input setup with a six-string song. If you use RS_ASIO, check its settings and log too. |
@@ -256,14 +256,14 @@ The mod now uses only the `rsxr` file names and no longer reads the old files.
 
 | Area | Limitation |
 |---|---|
-| Co-op with an extended bass | When a guitar player is in the song, the bass's low B notes and string are grey, but its string glow, fret wires, scale markers and chord diagram dots use the guitar's B string color. |
+| Co-op with an extended bass | When a guitar player is in the song, the bass's low B notes and string are grey, but its string glow, fret wires, scale markers and chord diagram dots use the guitar's B string color. The high C is similar: its notes and string use the B string color, but its glow, fret wires, scale markers and chord diagram dots use the high e color. |
 | Co-op arrangement list | When "Other arrangements" has more than eight arrangements and you scroll, the song length in the header shows an extra digit ("1:001" for "1:00") until you leave the menu. |
 | Riff Repeater | On six-string bass, a note's tail is rarely drawn in another string's color. Pause and resume to fix it. |
-| Game version | Only the September 2022 build. Learn & Play is not supported. |
+| Game version | The September 2022 build and Learn & Play. |
 | Chord diagrams | Some generic chords from the game's own chord database still show six rows. Highway chords always show the extra strings. |
 | Chord matching | By default, you can miss up to two notes of a seven- or eight-note chord, including the lowest strings. Use `[chords] wide_misses=0` for strict checks. |
 | Tuner | After a seven- or eight-string song, the menu tuner keeps the extra pegs until the guitar returns to six strings. That happens with the next six-string song, or in Session Mode, Guitarcade, Lessons or the technique hub. Arrow keys work only in the precision view. |
-| Tuning names | Tuning names are in English only. Tuning filters and sorting still use the six-string tuning. Not every alternate tuning has its own name for the extended instruments. |
+| Tuning names | Tuning names are in English only. The tuning filter has no entries for extended tunings, so those songs show up only under Any Tuning. Not every alternate tuning has its own name for the extended instruments. |
 | Headstock | The in-line model is shown with the game's 6-in-line headstock option (German UI: "6 in Reihe"). With the 3+3 option, a seven- or eight-string guitar shows the same in-line model and pegs. Six-string guitars keep the stock 3+3 headstock. With the reversed string order, headstock strings 1-6 fade out before the posts do. |
 | Colors | Distant gems on the extra strings can blend neighboring colors on some textures. |
 

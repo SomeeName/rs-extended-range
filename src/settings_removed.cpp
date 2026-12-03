@@ -3,6 +3,7 @@
 #include "platform/config.h"
 #include "platform/log.h"
 #include "platform/settings.h"
+#include <iterator>
 #include <string>
 
 namespace {
@@ -44,8 +45,10 @@ const RsxrRemovedKey kRsxrRemovedKeys[] = {
     {L"chords", L"native_chordloops"},  // 0: the 7-slot chord loops (N22 N23 NF2 NF3 CT4-CT11)
     {L"debug", L"head_stretch"},  // the headstock length stretch experiment (the frame rotation RsxrHead_Width writes)
     {L"debug", L"head_stretch_mode"},  // that experiment's Entity_SetScale mode
+    {L"debug", L"song_end_log"},       // logged how each song ended (SE1-SE3)
+    {L"debug", L"head_cull"},          // kept one headstock frame node culled (debug experiment)
 };
-const int kRsxrRemovedKeyCount = int(sizeof(kRsxrRemovedKeys) / sizeof(kRsxrRemovedKeys[0]));
+const int kRsxrRemovedKeyCount = int(std::size(kRsxrRemovedKeys));
 
 int RsxrRemoved_ReadIni(const wchar_t* iniPath) {
     int n = 0;

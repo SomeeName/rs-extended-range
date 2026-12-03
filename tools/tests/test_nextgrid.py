@@ -10,10 +10,11 @@ import capstone
 import pytest
 
 import gen_nextgrid as ng
-from emu_common import SITES, needs_exe_and_dll
+from emu_common import SITES
+from game_requirements import requires_exe_and_dll
 from nextgrid_harness import CELLS, GRID, NOTE_BASE, RET, ROW, Machine, cells_equal, f2u, game_text, note, u32s
 
-pytestmark = needs_exe_and_dll
+pytestmark = requires_exe_and_dll
 
 
 # --- static checks -----------------------------------------------------------------------------------------

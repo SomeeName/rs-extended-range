@@ -36,8 +36,10 @@ Frozen g_frozen[kMaxThreads] = {};
 size_t g_count = 0;
 SRWLOCK g_table = SRWLOCK_INIT;
 
-unsigned g_stallMs = 250;   // no progress for this long: resume everything (normal: < 1 ms per call)
-unsigned g_graceMs = 2000;  // then wait this long for the reader to come back
+constexpr unsigned kDefaultStallMs = 250;   // no progress for this long: resume everything (normal: < 1 ms per call)
+constexpr unsigned kDefaultGraceMs = 2000;  // then wait this long for the reader to come back
+unsigned g_stallMs = kDefaultStallMs;
+unsigned g_graceMs = kDefaultGraceMs;
 RsxrFreezeSuspendFn g_suspendHook = nullptr;
 RsxrFreezeContextFn g_contextHook = nullptr;
 
@@ -122,7 +124,7 @@ bool Init() {  // outside the freeze only, under g_lock
     if ((!g_gnt && !g_qsi) || !g_reader || !g_readerReady) {
         return false;
     }
-    if (g_gnt || InterlockedCompareExchange(&g_completion.busy, 0, 0)) {
+    if (g_gnt || Rsxr_FreezeReaderBusy()) {
         return true;  // no buffer needed, or it belongs to the reader
     }
 
@@ -708,7 +710,7 @@ bool Rsxr_RunFrozen(const RsxrRange* ranges, size_t n, RsxrFrozenFn fn, void* ct
 
     AcquireSRWLockExclusive(&g_lock);
 
-    if (InterlockedCompareExchange(&g_completion.busy, 0, 0)) {  // still blocked from an earlier freeze
+    if (Rsxr_FreezeReaderBusy()) {  // still blocked from an earlier freeze
         ReleaseSRWLockExclusive(&g_lock);
         st.readerBusy = true;
         if (out) {
@@ -746,7 +748,7 @@ size_t Rsxr_FreezeListThreads(unsigned long* out, size_t cap) {
     AcquireSRWLockExclusive(&g_lock);
     size_t n = 0;
 
-    if (!InterlockedCompareExchange(&g_completion.busy, 0, 0) && Init()) {
+    if (!Rsxr_FreezeReaderBusy() && Init()) {
         for (int tries = 0; tries < 4; ++tries) {
             n = 0;
             ULONG grow = 0;
@@ -781,8 +783,8 @@ void Rsxr_FreezeSetTestHooks(RsxrFreezeSuspendFn suspend, RsxrFreezeContextFn co
 }
 
 void Rsxr_FreezeSetTiming(unsigned stallMs, unsigned graceMs) {
-    g_stallMs = stallMs ? stallMs : 250;
-    g_graceMs = graceMs ? graceMs : 2000;
+    g_stallMs = stallMs ? stallMs : kDefaultStallMs;
+    g_graceMs = graceMs ? graceMs : kDefaultGraceMs;
 }
 
 bool Rsxr_FreezeReaderBusy() {

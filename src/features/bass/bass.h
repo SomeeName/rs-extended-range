@@ -25,6 +25,11 @@ constexpr int kNoBase = -1;
 // (stock).
 uint32_t SongStrings(bool hasBlock, int blockInstrument, int blockStrings, int detInstrument);
 
+// The chart's bass string count for the colours: 5 or 6 for an extension block bass block whatever the detector, else
+// 0. In Emulated Bass (the per-player GuitarSimulated setting: a bass arrangement played on a guitar) the game gives
+// the player a guitar detector, so SongStrings is 0, but the highway still shows the bass strings.
+uint32_t ChartStrings(bool hasBlock, int blockInstrument, int blockStrings);
+
 // Base MIDI of extra string `string` (4 -> 23, 5 -> 48) when `strings` (0, 5 or 6) includes it, else kNoBase.
 // Inline and integer only: the light-mode pitch callbacks (PE0, PC1, PC4) call it.
 inline int ExtraBase(uint32_t string, uint32_t strings) {
@@ -47,6 +52,7 @@ struct Setup {
     uint32_t strings;  // 5 / 6: an extended bass on it, else 0
     int instrument;    // the detector's instrument (2 = bass)
     uint32_t ms;       // GetTickCount of the setup
+    uint32_t chart;    // 5 / 6: the chart is an extended bass (ChartStrings), also on a guitar detector, else 0
 };
 
 struct Players {
@@ -54,12 +60,16 @@ struct Players {
 };
 
 // Records `det`'s setup at `ms` (an earlier song's setups go first).
-void SetupPlayer(Players& t, const void* det, int instrument, uint32_t strings, uint32_t ms);
+// `chart` is the chart's ChartStrings (at least `strings`).
+void SetupPlayer(Players& t, const void* det, int instrument, uint32_t strings, uint32_t ms, uint32_t chart = 0);
 // The extended-bass string count set up on `det` (0: none).
 uint32_t StringsOf(const Players& t, const void* det);
 // The largest extended-bass string count of this song's players (0: none).
 uint32_t MaxStrings(const Players& t);
-// Whether a player of this song plays a guitar (instrument other than 2).
+// The largest extended-bass chart of this song's players, Emulated Bass included (0: none).
+uint32_t MaxChartStrings(const Players& t);
+// Whether a player of this song plays a guitar chart: a guitar detector (instrument other than 2) without an
+// extended-bass chart. A stock bass chart in Emulated Bass also counts, as nothing marks it as bass here.
 bool AnyGuitar(const Players& t);
 
 // The lowest open MIDI of an active song: the stock value lowered to base + tuning of every extra string.

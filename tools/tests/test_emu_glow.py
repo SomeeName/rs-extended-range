@@ -25,10 +25,10 @@ from unicorn.x86_const import (
 
 from emu_common import DLL
 from callin_oracle import build_callin
-from emu_harness import needs_emu
 from emu_harness import ALL_REGS, DATA, RET_MAGIC, SNAPSHOT, STACK, Emu, site_va
+from game_requirements import requires_emu
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 LOAD, COPY_END = 0x544384, 0x54439C  # the glow pointer load .. the first instruction after the RGB copy
 MGR = DATA + 0x10000
@@ -38,11 +38,6 @@ STALE = (0.02, 0.01, 0.0)
 RED = (128 / 255, 0.0, 0.0)
 GREEN = (0.0, 1.0, 0.0)
 FIXED = (1.0, 0.0, 1 - (356 / 60 - 5))  # HSL(356, 1, 0.5)
-
-
-@pytest.fixture(scope="module")
-def emus():
-    return Emu(False), Emu(True)
 
 
 def floats(emu: Emu, va: int) -> tuple[float, ...]:

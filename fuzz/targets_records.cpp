@@ -7,6 +7,7 @@
 #include "fuzz.h"
 #include "model/extblock.h"
 #include <cstring>
+#include <iterator>
 #include <vector>
 
 // The game's SNG decrypt replacement (features/psarc/hooks.cpp; not in a header: only the hook table calls it).
@@ -161,7 +162,7 @@ Seeds NslotSeeds() {
     std::vector<uint8_t> withBlock = {7, 0xFF, 2, 1, 0x48, 7};
 
     withBlock.insert(withBlock.end(), tpl.begin(), tpl.end());
-    withBlock.insert(withBlock.end(), block, block + sizeof block);
+    withBlock.insert(withBlock.end(), block, std::end(block));
 
     return {withoutBlock, withBlock, {6, 0, 0, 0, 0, 8}};
 }

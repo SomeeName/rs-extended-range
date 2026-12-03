@@ -15,9 +15,10 @@ from unicorn.x86_const import (
     UC_X86_REG_ESP,
 )
 
-from emu_harness import DATA, Emu, RET_MAGIC, STACK, needs_emu
+from emu_harness import DATA, Emu, RET_MAGIC, STACK
+from game_requirements import requires_emu
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 
 # ---- native N-slot chord tracking: the child queries AG1-AG3 against stock 0x875780/0x875A10/0x875C90

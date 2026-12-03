@@ -1,7 +1,7 @@
 // The native next-note grid's game glue (nextgrid.h): the string-6 neck targets NG9 spawns (Rsxr_NeckRow6N) through
 // the game's Rnd_NeckTarget_Spawn and time-set iterator, and the once-per-song "neck:" log line.
 #include "features/nextgrid/nextgrid.h"
-#include "features/publish/publish.h"
+#include "model/switches.h"
 #include "platform/field.h"
 #include "platform/log.h"
 #include <windows.h>

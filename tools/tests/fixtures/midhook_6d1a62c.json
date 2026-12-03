@@ -4,7 +4,7 @@
     "fixups": [
       {
         "offset": 3,
-        "symbol": "Rsxr_S7Update",
+        "symbol": "Rsxr_GuitarFrame",
         "addend": 0,
         "relative": true
       },
@@ -22,7 +22,7 @@
     "fixups": [
       {
         "offset": 26,
-        "symbol": "Rsxr_S7BendTarget",
+        "symbol": "Rsxr_String7BendTarget",
         "addend": 0,
         "relative": true
       },
@@ -58,7 +58,7 @@
     "fixups": [
       {
         "offset": 18,
-        "symbol": "Rsxr_S7BendTarget",
+        "symbol": "Rsxr_String7BendTarget",
         "addend": 0,
         "relative": true
       },
@@ -94,7 +94,7 @@
     "fixups": [
       {
         "offset": 18,
-        "symbol": "Rsxr_S7BendTarget",
+        "symbol": "Rsxr_String7BendTarget",
         "addend": 0,
         "relative": true
       },
@@ -130,7 +130,7 @@
     "fixups": [
       {
         "offset": 26,
-        "symbol": "Rsxr_S7BendTarget",
+        "symbol": "Rsxr_String7BendTarget",
         "addend": 0,
         "relative": true
       },
@@ -166,7 +166,7 @@
     "fixups": [
       {
         "offset": 19,
-        "symbol": "Rsxr_S7BendTarget",
+        "symbol": "Rsxr_String7BendTarget",
         "addend": 0,
         "relative": true
       },

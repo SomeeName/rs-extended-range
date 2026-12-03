@@ -17,7 +17,7 @@ def test_chordloops_sites_need_the_native_strings():
 
 
 def test_the_seven_slot_chord_loop_sites_are_gone():
-    import sitetable
+    from rsxrlib import sitetable
 
     _, sites = sitetable.load(sitecheck.DEFAULT_SITES)
     legacy = {"N22", "N23", "NF2", "NF3", *[f"CT{i}" for i in range(4, 12)]}

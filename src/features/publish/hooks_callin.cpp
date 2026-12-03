@@ -1,7 +1,7 @@
 // The calls written into the publication preparation copies (tools/gen_publish.py, publish_specs.generated.h): call-in
 // entries (RsxrMid::CallIn, docs/ARCHITECTURE.md section 14 "Call-in entries") that run these callbacks with the copy's
 // registers (EBP = the copy's game frame) in place of one stock instruction. They replaced the naked
-// Rsxr_Call_PubBaseG, _PubBaseB, _PubClassify and _PubWireCount (frozen at 304b9d3,
+// Rsxr_Call_PubBaseG, _PubBaseB, _PubClassify (frozen at 304b9d3,
 // tools/tests/test_midhook_callin2.py). Light: integer only; the classification (once per analysed note, a C helper)
 // full.
 #include "features/pitch/pitch.h"
@@ -43,18 +43,11 @@ __declspec(dllexport) void __cdecl Rsxr_CallIn_PubClassify(RsxrMid::Context& c) 
 
     *Ptr<int>(slot) = RsxrPublish_Classify(Ptr(c.edi), Ptr(c.esi), int(Dword(c.ebp - 0x40)), int(Dword(slot)));
 }
-
-// PUBWU 0x58E7A2 `mov [ebp+8],6`: EDI still holds the caller's grid; the string count the copy works with,
-// [[grid]+24h]+0Bh, stored to [ebp+8]. Registers and flags kept.
-__declspec(dllexport) void __cdecl Rsxr_CallIn_PubWireCount(RsxrMid::Context& c) {
-    *Ptr<uint32_t>(c.ebp + 8) = Byte(Dword(Dword(c.edi) + rsxr::kGuitarInfo) + rsxr::kInfoStrings);
-}
 }
 
 RsxrMid::CallIn g_rsxr_callin_PubBaseG{&Rsxr_CallIn_PubBaseG, RsxrMid::Mode::Light};
 RsxrMid::CallIn g_rsxr_callin_PubBaseB{&Rsxr_CallIn_PubBaseB, RsxrMid::Mode::Light};
 RsxrMid::CallIn g_rsxr_callin_PubClassify{&Rsxr_CallIn_PubClassify, RsxrMid::Mode::Full};
-RsxrMid::CallIn g_rsxr_callin_PubWireCount{&Rsxr_CallIn_PubWireCount, RsxrMid::Mode::Light};
 
 // ---- the native pitch readers' copies (tools/gen_publish_pitch.py, publish_pitch.generated.h; hooks_pitch.cpp)
 

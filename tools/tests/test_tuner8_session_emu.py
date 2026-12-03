@@ -1,9 +1,7 @@
 """Execute the DLL's session ownership hooks, including their stock return ABI."""
 
 import struct
-from pathlib import Path
 
-import pefile
 import pytest
 from unicorn import UC_ARCH_X86, UC_MODE_32, Uc
 from unicorn.x86_const import (
@@ -18,25 +16,19 @@ from unicorn.x86_const import (
     UC_X86_REG_ESP,
 )
 
-from emu_common import run_checked
-from emu_harness import TEXT_VA, game_text, needs_emu, site_mid_entry, site_va, install_teb
+from emu_common import load_dll, run_checked
+from emu_harness import TEXT_VA, game_text, site_mid_entry, site_va, install_teb
+from game_requirements import requires_emu
 
-DLL = Path(__file__).resolve().parents[2] / "bin/Release/dinput8.dll"
 SESSION, STACK, RET, ENTRIES = 0x10000000, 0x11000000, 0x12000000, 0x13000000
-pytestmark = needs_emu  # the DLL, and the game image for the sites' bytes
+pytestmark = requires_emu  # the DLL, and the game image for the sites' bytes
 
 
 def machine():
-    pe = pefile.PE(str(DLL))
-    base = pe.OPTIONAL_HEADER.ImageBase
     uc = Uc(UC_ARCH_X86, UC_MODE_32)
     install_teb(uc)
     pages = set()
-    uc.mem_map(base, (pe.OPTIONAL_HEADER.SizeOfImage + 0xFFF) & ~0xFFF)
-    uc.mem_write(base, pe.header)
-    for sec in pe.sections:
-        uc.mem_write(base + sec.VirtualAddress, sec.get_data())
-    exports = {e.name.decode(): base + e.address for e in pe.DIRECTORY_ENTRY_EXPORT.symbols if e.name}
+    exports = load_dll(uc)
     assert "Rsxr_Mid_TU8INIT" in exports, "session owner hook missing from DLL"
     for addr in (SESSION, STACK, RET, ENTRIES):
         uc.mem_map(addr, 0x10000)

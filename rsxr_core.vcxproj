@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The whole mod as a static library: features, platform, model, D3D hooks, overlay, startup and the host
+     interface (src/api.cpp, include/rsxr_api.h). rsxr.vcxproj links it into dinput8.dll; another host (RSMods,
+     docs/PORTING-RSMODS.md) links it the same way, with /WHOLEARCHIVE so that every hook object is kept. -->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{6F2B7C1E-7A1D-4C55-9B7E-5A1C0D7E7002}</ProjectGuid>
+    <RootNamespace>rsxr_core</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <!-- MASM (ml.exe) for the shared mid-hook thunks and the protect syscall (src/platform/*.asm). -->
+  <ImportGroup Label="ExtensionSettings">
+    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.props" />
+  </ImportGroup>
+  <PropertyGroup>
+    <TargetName>rsxr_core</TargetName>
+    <OutDir>$(MSBuildThisFileDirectory)obj\lib\$(Configuration)\</OutDir>
+    <IntDir>$(MSBuildThisFileDirectory)obj\$(ProjectName)\$(Configuration)\</IntDir>
+  </PropertyGroup>
+  <Import Project="$(MSBuildThisFileDirectory)rsxr.common.props" />
+  <ItemGroup>
+    <!-- Everything but the dinput8 proxy shell (rsxr.vcxproj). -->
+    <ClCompile Include="src\**\*.cpp" Exclude="src\dllmain.cpp;src\proxy.cpp" />
+    <!-- Every feature has a hooks.cpp / registration.cpp: one object folder per source folder. -->
+    <ClCompile Update="src\features\**\*.cpp" ObjectFileName="$(IntDir)%(RelativeDir)" />
+  </ItemGroup>
+  <!-- Dear ImGui v1.92.9b (MIT, third_party/imgui, unmodified) for the overlay (src/overlay). /Gy so the
+       linker drops what the overlay never calls (and with it the imports it would bring). -->
+  <ItemGroup>
+    <ClCompile Include="third_party\imgui\imgui.cpp;third_party\imgui\imgui_draw.cpp;third_party\imgui\imgui_tables.cpp;third_party\imgui\imgui_widgets.cpp;third_party\imgui\backends\imgui_impl_dx9.cpp;third_party\imgui\backends\imgui_impl_win32.cpp">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <MASM Include="src\platform\*.asm" />
+  </ItemGroup>
+  <Import Project="$(MSBuildThisFileDirectory)private.props" Condition="Exists('$(MSBuildThisFileDirectory)private.props')" />
+  <Import Project="$(MSBuildThisFileDirectory)analyze.props" />
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.targets" />
+  </ImportGroup>
+</Project>

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 import itertools
-import sitetable
+from rsxrlib import sitetable
 import sitecheck
 
 REPO = Path(__file__).resolve().parents[2]

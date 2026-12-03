@@ -1,6 +1,7 @@
 #include "features/headstock/hooks.h"
 #include "features/headstock/assetload.h"
 #include "features/headstock/state.h"
+#include "features/scene/scene.h"
 #include "platform/log.h"
 
 // The headstock's switches, refs and state, and its startup configuration.
@@ -29,6 +30,5 @@ extern "C" __declspec(dllexport) __declspec(noinline) void __cdecl Rsxr_HeadLog(
 
 void RsxrHeadstock_Configure(const wchar_t* iniPath) {
     g_rsxr_native_pegset = 1;  // always on
-    RsxrHead_SetIni(iniPath);
     RsxrAsset_Configure(iniPath);
 }

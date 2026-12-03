@@ -1,5 +1,6 @@
 #pragma once
 #include "features/colours/colours.h"
+#include "platform/build.h"
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -8,10 +9,10 @@
 // Gamebryo's global NiTexture list: every engine texture is linked into it by the base
 // constructor under EnterCriticalSection(X_TCS); head at X_THEAD. September 2022 exe only (the PE
 // checksum gate in Rsxr_Startup); tools/tests/test_snapshot_texlist.py pins these in the snapshot.
-namespace rsxrtex {                           // CONFIRMED in the snapshot
-constexpr uint32_t kVtSource54 = 0x011EA2A0;  // Gfx_SourceTexture_CreateFromFile objects
-constexpr uint32_t kVtSource50 = 0x011E8C58;  // FUN_009eac60 / NIF source textures
-constexpr uint32_t kVtRendData = 0x0121A688;  // renderer data of a source texture
+namespace rsxrtex {                        // CONFIRMED in the snapshot
+constexpr RsxrVA kVtSource54{0x011EA2A0};  // Gfx_SourceTexture_CreateFromFile objects
+constexpr RsxrVA kVtSource50{0x011E8C58};  // FUN_009eac60 / NIF source textures
+constexpr RsxrVA kVtRendData{0x0121A688};  // renderer data of a source texture
 constexpr uint32_t kNext = 0x34, kRendData = 0x2C, kFile = 0x3C, kPlatFile = 0x40;
 constexpr uint32_t kRdOwner = 0x10, kRdW = 0x14, kRdH = 0x18, kRdFmt = 0x28, kRdD3d = 0x64;
 constexpr unsigned kMaxNodes = 8192;
@@ -41,6 +42,8 @@ struct RsxrTexWalk {
 // note_gradient_map.dds -> Note, gradient_map_additive.dds -> Additive: basename after the last
 // / or \, ASCII case-insensitive. False for anything else (and for nullptr).
 bool RsxrTex_FamilyOf(const char* filename, RsxrFamily* f);
+// The family's name in the log lines: "note", "additive" or "embedded".
+const char* RsxrTex_FamilyName(RsxrFamily f);
 // Walks from *head. d3d9Lo/Hi: image range of d3d9.dll (vtable check). Does NOT lock: the caller holds
 // the game's list lock (X_TCS).
 //   nodes: list nodes read; sources: nodes with a source-texture vtable (only these are examined);

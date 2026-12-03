@@ -11,12 +11,15 @@ import struct
 
 import pytest
 
-from emu_harness import needs_emu
 from emu_harness import DATA, DLL, SNAPSHOT, game_text, site_va, TEXT_VA
+from game_requirements import require, requires_emu
 from midhook_oracle import Case, Spec, oracle_tests
 from midhook_stock import Ref, W, ruled, stock_tests
 
-pytestmark = needs_emu
+pytestmark = requires_emu
+# The cases below hold site addresses read from the game image, which pytest needs while it collects this module.
+# Without the image the whole module is skipped here, with a reason that names the missing file.
+require("exe")
 
 D = DATA + 0x2000  # scratch objects
 SPECS: dict[str, tuple[Spec, list[Case]]] = {}

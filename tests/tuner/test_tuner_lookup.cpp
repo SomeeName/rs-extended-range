@@ -1,4 +1,4 @@
-// RsxrTuner_SevenFor / _EighthFor / _BassFor (the manifest keys per offset array) and rsxrtuner::LowestOpen.
+// RsxrTuner_KeyFor (the manifest keys per offset array) and rsxrtuner::LowestOpen.
 #include "features/tuner/hooks.h"
 #include "features/tuner/state.h"
 #include "test.h"
@@ -41,53 +41,59 @@ struct Session {
 
 TEST(tuner_lookup_seven_needs_found) {
     Clear guard;
-    int t6 = 99;
+    rsxrtuner::Key k{};
 
-    CHECK(!RsxrTuner_SevenFor(g_offs[0], &t6));  // no key
-    CHECK_EQ(t6, 99);
+    CHECK(!RsxrTuner_KeyFor(g_offs[0], &k));  // no key
+    CHECK(!k.found);
 
     Put(g_offs[0], true, -5, false, 0, 0);
     Put(g_offs[1], false, -7, false, 0, 5);
-    CHECK(RsxrTuner_SevenFor(g_offs[0], &t6));
-    CHECK_EQ(t6, -5);
-
-    t6 = 99;
-    CHECK(!RsxrTuner_SevenFor(g_offs[1], &t6));  // a bass key is not a 7-string
-    CHECK_EQ(t6, 99);
-    CHECK(!RsxrTuner_SevenFor(nullptr, &t6));
+    CHECK(RsxrTuner_KeyFor(g_offs[0], &k));
+    CHECK(k.found);
+    CHECK_EQ(k.t6, -5);
+    CHECK(RsxrTuner_KeyFor(g_offs[1], &k));
+    CHECK(!k.found);  // a bass key is not a 7-string
+    CHECK(!RsxrTuner_KeyFor(nullptr, &k));
+    CHECK(!k.found);
 }
 
 TEST(tuner_lookup_eighth_needs_found_and_found7) {
     Clear guard;
-    int t7 = 99;
+    rsxrtuner::Key k{};
 
     Put(g_offs[0], true, -5, false, -9, 0);  // 7 strings only
     Put(g_offs[1], true, -5, true, -9, 0);   // 8 strings
     Put(g_offs[2], false, 0, true, -3, 0);   // found7 without found
-    CHECK(!RsxrTuner_EighthFor(g_offs[0], &t7));
-    CHECK_EQ(t7, 99);
-    CHECK(RsxrTuner_EighthFor(g_offs[1], &t7));
-    CHECK_EQ(t7, -9);
-
-    t7 = 99;
-    CHECK(!RsxrTuner_EighthFor(g_offs[2], &t7));
-    CHECK_EQ(t7, 99);
-    CHECK(!RsxrTuner_EighthFor(nullptr, &t7));
+    CHECK(RsxrTuner_KeyFor(g_offs[0], &k));
+    CHECK(!k.found7);
+    CHECK(RsxrTuner_KeyFor(g_offs[1], &k));
+    CHECK(k.found7);
+    CHECK_EQ(k.t7, -9);
+    CHECK(RsxrTuner_KeyFor(g_offs[2], &k));
+    CHECK(!k.found7);
+    CHECK(!RsxrTuner_KeyFor(nullptr, &k));
+    CHECK(!k.found7);
 }
 
 TEST(tuner_lookup_bass_only_when_not_found) {
     Clear guard;
+    rsxrtuner::Key k{};
 
     Put(g_offs[0], false, 0, false, 0, 5);
     Put(g_offs[1], false, 0, false, 0, 6);
     Put(g_offs[2], true, -5, false, 0, 6);  // found wins: not a bass
-    CHECK_EQ(RsxrTuner_BassFor(g_offs[0]), 5);
-    CHECK_EQ(RsxrTuner_BassFor(g_offs[1]), 6);
-    CHECK_EQ(RsxrTuner_BassFor(g_offs[2]), 0);
-    CHECK_EQ(RsxrTuner_BassFor(nullptr), 0);
+    RsxrTuner_KeyFor(g_offs[0], &k);
+    CHECK_EQ(k.bass, 5);
+    RsxrTuner_KeyFor(g_offs[1], &k);
+    CHECK_EQ(k.bass, 6);
+    RsxrTuner_KeyFor(g_offs[2], &k);
+    CHECK_EQ(k.bass, 0);
+    RsxrTuner_KeyFor(nullptr, &k);
+    CHECK_EQ(k.bass, 0);
 
     rsxrtuner::g_state.keys.Clear();
-    CHECK_EQ(RsxrTuner_BassFor(g_offs[0]), 0);  // unknown
+    CHECK(!RsxrTuner_KeyFor(g_offs[0], &k));
+    CHECK_EQ(k.bass, 0);  // unknown
 }
 
 TEST(tuner_lowestopen_zero_count_gives_127) {

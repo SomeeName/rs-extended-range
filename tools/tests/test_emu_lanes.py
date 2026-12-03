@@ -18,9 +18,10 @@ from unicorn.x86_const import (
     UC_X86_REG_ESP,
 )
 
-from emu_harness import ALL_REGS, DATA, Emu, FLAGS_MASK, RET_MAGIC, STACK, needs_emu, site_va
+from emu_harness import ALL_REGS, DATA, Emu, FLAGS_MASK, HAVE_DIAG, RET_MAGIC, STACK, site_va
+from game_requirements import requires_emu
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 
 # ---- lane hooks: 2 * cell0 - cell1 for string 6, stock otherwise ---------------------------
@@ -147,6 +148,7 @@ def test_r6_lane_offset(emus, string):
 
 
 @pytest.mark.parametrize("string", [0, 3, 6])
+@pytest.mark.skipif(not HAVE_DIAG, reason="needs the diagnostics hooks (private extras)")
 def test_r2_logger_calls_follow_the_diagnostics_switch(emus, diag, string):
     _, patched = emus
     want = 1 if diag and string in (0, 6) else 0
@@ -164,6 +166,7 @@ def test_r2_logger_calls_follow_the_diagnostics_switch(emus, diag, string):
 
 
 @pytest.mark.parametrize("string", [0, 3, 6, 0xFF])
+@pytest.mark.skipif(not HAVE_DIAG, reason="needs the diagnostics hooks (private extras)")
 def test_d2_gem_create_entry_is_transparent(emus, string):
     stock, patched = emus
     va = site_va("D2")
@@ -205,6 +208,7 @@ def test_d2_gem_create_entry_is_transparent(emus, string):
 
 @pytest.mark.parametrize("mode", [0, 2, 4, 5])
 @pytest.mark.parametrize("string", [0, 3, 6])
+@pytest.mark.skipif(not HAVE_DIAG, reason="needs the diagnostics hooks (private extras)")
 def test_d3_geom_build_mode_switch_is_transparent(emus, string, mode):
     stock, patched = emus
     va = site_va("D3")
@@ -234,6 +238,7 @@ def test_d3_geom_build_mode_switch_is_transparent(emus, string, mode):
 
 
 @pytest.mark.parametrize("string", [0, 3, 6, 0xFF])
+@pytest.mark.skipif(not HAVE_DIAG, reason="needs the diagnostics hooks (private extras)")
 def test_d5_gem_position_join_is_transparent(emus, string):
     stock, patched = emus
     va = site_va("D5")

@@ -20,9 +20,6 @@ uint32_t ExpectedGates(const char* id) {
     if (!std::strcmp(id, "PSQ1")) {
         gates |= kRsxrGateNoClite;
     }
-    if (!std::strncmp(id, "LS", 2) && std::strlen(id) == 3) {
-        gates |= kRsxrGatePublishTrace;
-    }
     if (!std::strcmp(id, "FGRB") || !std::strcmp(id, "NN1") || !std::strcmp(id, "NN3") || !std::strcmp(id, "NN4")) {
         gates |= kRsxrGateNoPublish;
     }
@@ -47,9 +44,8 @@ uint32_t ExpectedGates(const char* id) {
 }  // namespace
 
 TEST(registration_metadata_preserves_all_previous_name_conditions) {
-    constexpr uint32_t migrated = kRsxrGateClite | kRsxrGateNoClite | kRsxrGatePublishTrace | kRsxrGateNoPublish |
-                                  kRsxrGateChordloops | kRsxrGateColours | kRsxrGateTestVariant | kRsxrGateGlow |
-                                  kRsxrGateDiagrams;
+    constexpr uint32_t migrated = kRsxrGateClite | kRsxrGateNoClite | kRsxrGateNoPublish | kRsxrGateChordloops |
+                                  kRsxrGateColours | kRsxrGateTestVariant | kRsxrGateGlow | kRsxrGateDiagrams;
 
     for (int i = 0; i < kRsxrSiteCount; ++i) {
         const RsxrHook* h = Rsxr_FindHook(kRsxrSites[i].id);
@@ -77,8 +73,8 @@ TEST(registration_gates_ignore_site_names) {
         g_rsxr_glow_fix = bool(switches & 32);
         g_rsxr_diagrams = bool(switches & 64);
 
-        for (const char* id : {"GKC", "PSQ1", "LSA", "FGRB", "NN1", "NN3", "NN4", "CLB0", "CMUV", "CBUV", "TVCB", "GLW",
-                               "DGM", "TP13"}) {
+        for (const char* id :
+             {"GKC", "PSQ1", "FGRB", "NN1", "NN3", "NN4", "CLB0", "CMUV", "CBUV", "GLW", "DGM", "TP13"}) {
             const RsxrHook* h = Rsxr_FindHook(id);
 
             CHECK(h != nullptr);

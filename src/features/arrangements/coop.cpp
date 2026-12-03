@@ -16,6 +16,7 @@
 #include "features/arrangements/arrangements.h"
 #include "features/arrangements/coop_state.h"
 #include "features/arrangements/menu.h"
+#include "platform/build.h"
 #include "platform/log.h"
 #include "platform/midhook.h"
 #include "platform/patch.h"
@@ -28,9 +29,9 @@ using rsxrarr::PageState;
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_resume_COAT = 0, g_rsxr_resume_COAS = 0;
 
 namespace {
-constexpr uint32_t kPageVtable = 0x011B4DD0;  // the co-op arrangement list page (constructor 0x645D73)
+constexpr RsxrVA kPageVtable{0x011B4DD0};  // the co-op arrangement list page (constructor 0x645D73)
 // CONFIRMED 0x645E00: vtable slot 0, scalar deleting destructor, thiscall(page, flags), ret 4.
-constexpr uint32_t kDestroy = 0x645E00;
+constexpr RsxrVA kDestroy{0x645E00};
 constexpr uint32_t kRecords = 0x370;     // page +370h/+374h: record vector begin/end
 constexpr uint32_t kSelected = 0x37C;    // page +37Ch: selected record index
 constexpr uint32_t kPage = 0x18;         // COAT [esp+18h]: page
@@ -71,14 +72,10 @@ bool Windowed(uint32_t count) {
 
 // Re-runs the builder with the window at st.offset. The page keeps its focus lists (SwapFocusLists).
 void Rebuild(PageState& st) {
-    using Build = void(__thiscall*)(uint32_t);
-
     ClearRecords(st.page + kRecords);
-    SwapFocusLists(st.page, st.spareFocus);
     g_coop.rebuilding = true;
-    reinterpret_cast<Build>(uintptr_t(Dword(Dword(st.page) + kBuild)))(st.page);
+    RunBuilder(st.page, st.spareFocus);
     g_coop.rebuilding = false;
-    SwapFocusLists(st.page, st.spareFocus);
 }
 
 // The position of record `record`'s entry in the page's focus id list, or -1.
@@ -149,15 +146,7 @@ void HookFocus() {
             Dword(kPageVtable) == kDestroy && Rsxr_WritePtrAtomic(kPageVtable, uintptr_t(&Destroy), nullptr);
     }
 
-    if (g_coop.focusHooked) {
-        return;
-    }
-
-    g_coop.focusHooked = true;
-    if (!HookFocusSteps(kPageVtable, uintptr_t(&FocusUp), uintptr_t(&FocusDown))) {
-        RsxrLog("arrangements: co-op focus steps not hooked (vtable +DCh %08X, +E0h %08X)",
-                Dword(kPageVtable + kFocusUp), Dword(kPageVtable + kFocusDown));
-    }
+    HookFocusStepsOnce(&g_coop.focusHooked, kPageVtable, uintptr_t(&FocusUp), uintptr_t(&FocusDown), "co-op ", "");
 }
 }  // namespace
 

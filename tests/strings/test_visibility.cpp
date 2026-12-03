@@ -1,5 +1,6 @@
 #include "executable.h"
 #include "features/publish/publish.h"
+#include "features/scene/scene.h"
 #include "features/string7/string7.h"
 #include "features/strings/strings.h"
 #include "test.h"
@@ -15,7 +16,7 @@ struct Entity {
 
 TEST(strings_native_line_setting_hides_extras_without_changing_counts) {
     rsxrtest::Restore ports(g_rsxr_publish_ports), publish(g_rsxr_native_publish), native(g_rsxr_native_strings);
-    rsxrtest::Restore setting(g_rsxr_s7_on), show(g_rsxr_fn_show), detach(g_rsxr_fn_detach);
+    rsxrtest::Restore setting(g_rsxr_string7_on), show(g_rsxr_fn_show), detach(g_rsxr_fn_detach);
     // mov ecx,[esp+4]; mov [eax],ecx; ret (Entity_Show: EAX entity, cdecl show).
     rsxrtest::Executable showCode{0x8B, 0x4C, 0x24, 0x04, 0x89, 0x08, 0xC3};
 
@@ -53,8 +54,8 @@ TEST(strings_native_line_setting_hides_extras_without_changing_counts) {
             rsxrgs::InitTail(gs, nullptr, info, main, ghost);
 
             for (const uintptr_t on : {uintptr_t(0), uintptr_t(1), uintptr_t(0)}) {
-                g_rsxr_s7_on = on;
-                CHECK(RsxrGs_Frame(nullptr, gs, true));
+                g_rsxr_string7_on = on;
+                CHECK(RsxrGs_Frame(nullptr, gs));
                 CHECK_EQ(info[rsxr::kInfoStrings], n);
                 CHECK_EQ(info[rsxrgs::kInfoActive], n);
                 CHECK_EQ(info[rsxrgs::kInfoLoaded], kind == 2 ? n : 8);

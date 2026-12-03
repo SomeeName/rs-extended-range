@@ -24,17 +24,17 @@ from emu_harness import (
     Emu,
     NS_BEGIN,
     RET_MAGIC,
-    S7_EBP,
-    S7_MEM,
+    EXT_EBP,
+    EXT_MEM,
     STACK,
-    needs_emu,
     ns_set,
-    run_s7_site,
+    run_ext_site,
     site_target,
     stack,
 )
+from game_requirements import requires_emu
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 
 # ---- native N-slot chord matcher: the port (RsxrNs_MatchPort) against the stock 0x4E7B30 ---------
@@ -267,21 +267,21 @@ def test_md1_low_chord_matches_the_lowest_note_on_its_octave(emus, chord, want_s
 def test_ev_thunks_move_the_eval_targets_to_the_int32_8(emus, sid):
     _, patched = emus
     esp = STACK + 0x80000
-    patched.uc.mem_write(esp, struct.pack("<II", 0x11111111, S7_MEM + 0x2C))
+    patched.uc.mem_write(esp, struct.pack("<II", 0x11111111, EXT_MEM + 0x2C))
     patched.run_to_callee(patched.hook_entry(sid), site_target(sid), {UC_X86_REG_ESP: esp})
     assert patched.uc.reg_read(UC_X86_REG_ESP) == esp
-    assert struct.unpack("<II", patched.read(esp, 8)) == (0x11111111, S7_MEM + 0x284)
+    assert struct.unpack("<II", patched.read(esp, 8)) == (0x11111111, EXT_MEM + 0x284)
 
 
 def test_cs1_clears_the_eval_tails(emus):
     ev = bytearray(0xC28)
     ev[0x284:0x2BC] = bytes(range(1, 0x39))
-    stock, ours = run_s7_site(
-        emus, "CS1", {UC_X86_REG_EAX: S7_MEM, UC_X86_REG_ECX: 0, UC_X86_REG_EDX: 0xFFFFFFFF}, {S7_MEM: bytes(ev)}
+    stock, ours = run_ext_site(
+        emus, "CS1", {UC_X86_REG_EAX: EXT_MEM, UC_X86_REG_ECX: 0, UC_X86_REG_EDX: 0xFFFFFFFF}, {EXT_MEM: bytes(ev)}
     )
     assert ours[0] == stock[0]
     _, patched = emus
-    got = patched.read(S7_MEM, 0xC28)
+    got = patched.read(EXT_MEM, 0xC28)
     assert struct.unpack("<ii", got[0x29C:0x2A4]) == (-1, -1)
     assert got[0x2A4:0x2AC] == bytes(8) and got[0x2AC:0x2B4] == b"\xff" * 8 and got[0x2B4:0x2BC] == bytes(8)
     assert got[0x284:0x29C] == bytes(range(1, 0x19))  # the template copy's midi[6] untouched
@@ -337,9 +337,9 @@ def test_bt1_writes_the_eval_tails_and_returns(emus, with_cn):
 
 
 def test_lu3_sets_targets_6_and_7(emus):
-    mem = {S7_EBP - 8: stack(0x12345678, 0x9ABCDEF0), S7_EBP + 8: stack(0x4321)}
-    stock, ours = run_s7_site(emus, "LU3", {UC_X86_REG_ECX: 0x77, UC_X86_REG_EAX: 0xA0A0}, mem)
+    mem = {EXT_EBP - 8: stack(0x12345678, 0x9ABCDEF0), EXT_EBP + 8: stack(0x4321)}
+    stock, ours = run_ext_site(emus, "LU3", {UC_X86_REG_ECX: 0x77, UC_X86_REG_EAX: 0xA0A0}, mem)
     assert ours[0] == stock[0]
     _, patched = emus
-    assert struct.unpack("<ii", patched.read(S7_EBP - 8, 8)) == (-1, -1)
-    assert struct.unpack("<I", patched.read(S7_EBP - 0x10, 4))[0] == 0x77
+    assert struct.unpack("<ii", patched.read(EXT_EBP - 8, 8)) == (-1, -1)
+    assert struct.unpack("<I", patched.read(EXT_EBP - 0x10, 4))[0] == 0x77

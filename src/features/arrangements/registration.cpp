@@ -2,6 +2,7 @@
 // nothing changes for songs with five (co-op: eight) or fewer arrangements.
 #include "features/arrangements/arrangements.h"
 #include "model/groups.h"
+#include <iterator>
 
 extern "C" {
 void Rsxr_Mid_ALTS(RsxrMid::Context&);  // hooks.cpp
@@ -25,5 +26,4 @@ const RsxrHook kHooks[] = {
 };
 }  // namespace
 
-extern const RsxrHookTable kRsxrArrangementHooks = {Rsxr_Group(RsxrFeature::Core), kHooks,
-                                                    sizeof kHooks / sizeof kHooks[0]};
+extern const RsxrHookTable kRsxrArrangementHooks = {Rsxr_Group(RsxrFeature::Core), kHooks, std::size(kHooks)};

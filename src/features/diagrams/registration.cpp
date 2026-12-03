@@ -5,6 +5,7 @@
 #include "features/diagrams/diagrams.h"
 #include "model/gates.h"
 #include "model/groups.h"
+#include <iterator>
 
 extern "C" {
 void Rsxr_Mid_DGM(RsxrMid::Context&);  // hooks_mid.cpp
@@ -28,5 +29,4 @@ const RsxrHook kHooks[] = {
 };
 }  // namespace
 
-extern const RsxrHookTable kRsxrDiagramHooks = {Rsxr_Group(RsxrFeature::Diagrams), kHooks,
-                                                sizeof kHooks / sizeof kHooks[0]};
+extern const RsxrHookTable kRsxrDiagramHooks = {Rsxr_Group(RsxrFeature::Diagrams), kHooks, std::size(kHooks)};

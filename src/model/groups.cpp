@@ -1,6 +1,7 @@
 #include "model/groups.h"
 
 #include <cstddef>
+#include <iterator>
 
 const char* Rsxr_FeatureName(RsxrFeature f) {
     static const char* const n[] = {"core",
@@ -19,8 +20,9 @@ const char* Rsxr_FeatureName(RsxrFeature f) {
                                     "[psarc] plain",
                                     "C-lite",
                                     "RSMods glow correction",
-                                    "menu loading retry"};
-    static_assert(sizeof n / sizeof n[0] == size_t(RsxrFeature::Count), "one name per RsxrFeature");
+                                    "menu loading retry",
+                                    "26 tone slots"};
+    static_assert(std::size(n) == size_t(RsxrFeature::Count), "one name per RsxrFeature");
 
     return size_t(f) < size_t(RsxrFeature::Count) ? n[size_t(f)] : "?";
 }

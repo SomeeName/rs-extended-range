@@ -1,8 +1,6 @@
 #include "features/nslot/hooks.h"
-#include "features/allocstats/allocstats.h"
-#include "features/diagrams/diagrams.h"
+#include "features/extras/extras.h"
 #include "features/nslot/nslot.h"
-#include "features/publish/publish.h"
 #include "platform/log.h"
 #include "platform/safecopy.h"
 #include <windows.h>
@@ -47,7 +45,7 @@ struct EmptyRecords {
 constexpr EmptyRecords kEmptyRecords;
 
 SRWLOCK g_lock = SRWLOCK_INIT;  // writers only (loader thread, song destructor); readers are lock-free
-volatile LONG g_logged = 0;
+volatile long g_logLines = 0;   // lines written by Log, for the whole process (never reset)
 
 using namespace rsxrnslot;
 
@@ -140,7 +138,7 @@ void ExtCols(const rsxrext::Block* b, uint32_t t, Col ext[2]) {
     for (int i = 0; i < 2; ++i) {
         int f, g;
 
-        if (b->TemplateColumn(t, 6 + i, &f, &g)) {
+        if (b->TemplateColumn(t, kExtraSlot + i, &f, &g)) {
             ext[i] = Col{f, g};
         }
     }
@@ -159,8 +157,11 @@ int BuildTemplates(RsxrNsEntry* e, const SongView& v, const rsxrext::Block* b) {
         return -1;
     }
 
+    // Unpublish before any write. A rebuild with the same count rewrites the records in place, and the lock-free
+    // readers must not see them half written.
+    InterlockedExchange(reinterpret_cast<volatile LONG*>(&e->tplBegin), 0);
+
     if (!e->t8 || e->tplCount != count) {
-        InterlockedExchange(reinterpret_cast<volatile LONG*>(&e->tplBegin), 0);
         Free(kAkNsT8, e->t8);
         e->t8 = reinterpret_cast<uintptr_t>(Alloc(kAkNsT8, static_cast<size_t>(count) * kT8Size));
         e->tplCount = count;
@@ -179,7 +180,7 @@ int BuildTemplates(RsxrNsEntry* e, const SongView& v, const rsxrext::Block* b) {
         uint8_t* out = reinterpret_cast<uint8_t*>(e->t8) + t * kT8Size;
 
         BuildT8(tpl, c, v.tun, v.n, v.capo, out);
-        if (out[kT8Used] & 0xC0) {
+        if (out[kT8Used] & kT8UsedExtra) {
             ++ext;
         }
     }
@@ -225,7 +226,7 @@ void FindUsers(const SongView& v, uint32_t origCn, uint32_t count, User* users) 
 }
 
 void Log(const char* fmt, ...) {
-    if (InterlockedIncrement(&g_logged) > 400) {
+    if (!RsxrLog_Upto(&g_logLines, 400)) {
         return;
     }
 
@@ -244,7 +245,7 @@ int BlockTech(const rsxrext::Block& block, uint32_t r, Tech* t, const Tech** tp)
     int fromBlock = 0;
 
     for (int i = 0; i < 2; ++i) {
-        const int c = block.Column(6 + i);
+        const int c = block.Column(kExtraSlot + i);
         const size_t at = static_cast<size_t>(r) * block.strings.size() + static_cast<size_t>(c);
         if (c < 0 || at >= block.tech.size()) {
             continue;
@@ -276,7 +277,7 @@ int SynthTech(const RsxrNsEntry& e, const User& u, uint8_t capo, Tech* t, const 
     int synth = 0;
 
     for (int i = 0; i < 2; ++i) {
-        t[i].mask = SynthMask(u.noteMask, f[6 + i], capo);
+        t[i].mask = SynthMask(u.noteMask, f[kExtraSlot + i], capo);
 
         if (t[i].mask) {
             tp[i] = &t[i];
@@ -339,6 +340,85 @@ C8Fill FillC8Locked(RsxrNsEntry* e, const SongView& v, const rsxrext::Block* blo
     }
 
     return out;
+}
+
+// Replaces the C8 array of a locked entry with one built for `count` ChordNotes records and publishes it. On a failure
+// it writes the reason into `why` and returns false, and the caller then drops both arrays.
+bool BuildC8Locked(RsxrNsEntry* e, const SongView& v, const rsxrext::Block* block, uint32_t count, C8Fill* fill,
+                   char (&why)[64]) {
+    InterlockedExchange(reinterpret_cast<volatile LONG*>(&e->cnBegin), 0);
+    Free(kAkNsC8, e->c8);
+    e->c8 = reinterpret_cast<uintptr_t>(Alloc(kAkNsC8, static_cast<size_t>(count) * kC8Size));
+    e->cnCount = count;
+
+    if (count && !e->c8) {
+        std::snprintf(why, sizeof why, "C8 allocation failed");
+        return false;
+    }
+
+    if (!count) {
+        return true;
+    }
+
+    *fill = FillC8Locked(e, v, block, count);
+
+    // An incomplete array must never reach the lock-free redirect readers. Both arrays stay unpublished, and a later
+    // post-process can retry.
+    if (!fill->ok) {
+        if (fill->noScratch) {
+            std::snprintf(why, sizeof why, "scratch allocation failed");
+        } else {
+            std::snprintf(why, sizeof why, "ChordNotes record %u unreadable", fill->bad);
+        }
+
+        return false;
+    }
+
+    MemoryBarrier();
+    InterlockedExchange(reinterpret_cast<volatile LONG*>(&e->cnBegin), static_cast<LONG>(v.cn.begin));
+
+    return true;
+}
+
+// The fields of one record kind in a registry entry: the stock vector begin, the superset array, its record count and
+// the size of one superset record.
+struct RecordKind {
+    uintptr_t RsxrNsEntry::* begin;
+    uintptr_t RsxrNsEntry::* array;
+    uint32_t RsxrNsEntry::* count;
+    uint32_t size;
+};
+
+constexpr RecordKind kTplKind{&RsxrNsEntry::tplBegin, &RsxrNsEntry::t8, &RsxrNsEntry::tplCount, kT8Size};
+constexpr RecordKind kCnKind{&RsxrNsEntry::cnBegin, &RsxrNsEntry::c8, &RsxrNsEntry::cnCount, kC8Size};
+
+// The superset record that `ptr` points at inside a registered array of kind `k`, or nullptr.
+const uint8_t* AsRecord(const RecordKind& k, const void* ptr) {
+    const uintptr_t p = reinterpret_cast<uintptr_t>(ptr);
+
+    for (const auto& e : g_rsxr_ns) {
+        const uintptr_t array = e.*k.array;
+
+        if (!(e.*k.begin) || !array) {
+            continue;
+        }
+        if (p >= array && p < array + static_cast<uintptr_t>(e.*k.count) * k.size && (p - array) % k.size == 0) {
+            return reinterpret_cast<const uint8_t*>(p);
+        }
+    }
+
+    return nullptr;
+}
+
+// The superset record `id` of the registered stock vector `begin` of kind `k`, or 0 on a miss.
+uint32_t FindRecord(const RecordKind& k, uint32_t begin, uint32_t id) {
+    for (const auto& e : g_rsxr_ns) {
+        if (begin && e.*k.begin == begin && e.*k.array && id < e.*k.count) {
+            return static_cast<uint32_t>(e.*k.array) + id * k.size;
+        }
+    }
+
+    return 0;
 }
 
 }  // namespace
@@ -435,49 +515,15 @@ extern "C" void __cdecl RsxrNs_OnPostProcessed(void* song) {
         }
 
         const int ext = BuildTemplates(e, v, block.get());  // PostProcess rewrote names / capo frets
-
-        if (ext < 0) {
-            DropArraysLocked(e);
-            ReleaseSRWLockExclusive(&g_lock);
-            Log("nslot: SNG %p post-process failed: template copy/allocation failed; T8/C8 unpublished", song);
-            return;
-        }
-
         const uint32_t count = static_cast<uint32_t>((v.cn.end - v.cn.begin) / kCnSize);
+        C8Fill fill;
+        char why[64] = "template copy/allocation failed";
 
-        InterlockedExchange(reinterpret_cast<volatile LONG*>(&e->cnBegin), 0);
-        Free(kAkNsC8, e->c8);
-        e->c8 = reinterpret_cast<uintptr_t>(Alloc(kAkNsC8, static_cast<size_t>(count) * kC8Size));
-        e->cnCount = count;
-
-        if (count && !e->c8) {
+        if (ext < 0 || !BuildC8Locked(e, v, block.get(), count, &fill, why)) {
             DropArraysLocked(e);
             ReleaseSRWLockExclusive(&g_lock);
-            Log("nslot: SNG %p post-process failed: C8 allocation failed; T8/C8 unpublished", song);
+            Log("nslot: SNG %p post-process failed: %s; T8/C8 unpublished", song, why);
             return;
-        }
-
-        C8Fill fill;
-
-        if (count && e->c8) {
-            fill = FillC8Locked(e, v, block.get(), count);
-
-            if (!fill.ok) {
-                // An incomplete array must never reach the lock-free redirect readers. Both arrays stay
-                // unpublished; a later post-process can retry.
-                DropArraysLocked(e);
-                ReleaseSRWLockExclusive(&g_lock);
-                if (fill.noScratch) {
-                    Log("nslot: SNG %p post-process failed: scratch allocation failed; T8/C8 unpublished", song);
-                } else {
-                    Log("nslot: SNG %p post-process failed: ChordNotes record %u unreadable; T8/C8 unpublished", song,
-                        fill.bad);
-                }
-                return;
-            }
-
-            MemoryBarrier();
-            InterlockedExchange(reinterpret_cast<volatile LONG*>(&e->cnBegin), static_cast<LONG>(v.cn.begin));
         }
 
         // The entry may change once the lock is released: log from copies.
@@ -494,7 +540,7 @@ extern "C" void __cdecl RsxrNs_OnPostProcessed(void* song) {
 }
 
 extern "C" void __cdecl RsxrNs_OnSongFree(void* song) {
-    RsxrDiagram_Drop(song);
+    kRsxrNsSongFreed(song);  // the chord diagrams drop what they keep for the song
 
     try {
         if (!song) {
@@ -515,51 +561,38 @@ extern "C" void __cdecl RsxrNs_OnSongFree(void* song) {
 }
 
 const uint8_t* RsxrNs_AsT8(const void* tpl) {
-    if (tpl == kEmptyRecords.t8) {
-        return kEmptyRecords.t8;
-    }
-
-    const uintptr_t p = reinterpret_cast<uintptr_t>(tpl);
-
-    for (const auto& e : g_rsxr_ns) {
-        if (!e.tplBegin || !e.t8) {
-            continue;
-        }
-        if (p >= e.t8 && p < e.t8 + static_cast<uintptr_t>(e.tplCount) * kT8Size && (p - e.t8) % kT8Size == 0) {
-            return reinterpret_cast<const uint8_t*>(p);
-        }
-    }
-
-    return nullptr;
+    return tpl == kEmptyRecords.t8 ? kEmptyRecords.t8 : AsRecord(kTplKind, tpl);
 }
 
 const uint8_t* RsxrNs_AsC8(const void* cn) {
-    if (cn == kEmptyRecords.c8) {
-        return kEmptyRecords.c8;
-    }
+    return cn == kEmptyRecords.c8 ? kEmptyRecords.c8 : AsRecord(kCnKind, cn);
+}
 
-    const uintptr_t p = reinterpret_cast<uintptr_t>(cn);
+uint32_t RsxrNs_FindTplRecord(uint32_t begin, uint32_t id) {
+    return FindRecord(kTplKind, begin, id);
+}
+
+const uint8_t* RsxrNs_T8ForStockTpl(const void* tpl) {
+    const uintptr_t p = reinterpret_cast<uintptr_t>(tpl);
 
     for (const auto& e : g_rsxr_ns) {
-        if (!e.cnBegin || !e.c8) {
-            continue;
-        }
-        if (p >= e.c8 && p < e.c8 + static_cast<uintptr_t>(e.cnCount) * kC8Size && (p - e.c8) % kC8Size == 0) {
-            return reinterpret_cast<const uint8_t*>(p);
+        if (e.tplBegin && e.t8 && p >= e.tplBegin && p < e.tplBegin + e.tplCount * kTplSize &&
+            (p - e.tplBegin) % kTplSize == 0) {
+            return reinterpret_cast<const uint8_t*>(e.t8 + (p - e.tplBegin) / kTplSize * kT8Size);
         }
     }
 
     return nullptr;
 }
 
-uint32_t RsxrNs_FindTplRecord(uint32_t begin, uint32_t id) {
+const uint8_t* RsxrNs_T8ForSong(const void* song, uint32_t id) {
     for (const auto& e : g_rsxr_ns) {
-        if (begin && e.tplBegin == begin && e.t8 && id < e.tplCount) {
-            return static_cast<uint32_t>(e.t8) + id * kT8Size;
+        if (e.song == reinterpret_cast<uintptr_t>(song) && e.tplBegin && e.t8 && id < e.tplCount) {
+            return reinterpret_cast<const uint8_t*>(e.t8 + id * kT8Size);
         }
     }
 
-    return 0;
+    return nullptr;
 }
 
 uint32_t RsxrNs_TplRecord(uint32_t begin, uint32_t id) {
@@ -569,13 +602,9 @@ uint32_t RsxrNs_TplRecord(uint32_t begin, uint32_t id) {
 }
 
 uint32_t RsxrNs_CnRecord(uint32_t begin, uint32_t id) {
-    for (const auto& e : g_rsxr_ns) {
-        if (begin && e.cnBegin == begin && e.c8 && id < e.cnCount) {
-            return static_cast<uint32_t>(e.c8) + id * kC8Size;
-        }
-    }
+    const uint32_t record = FindRecord(kCnKind, begin, id);
 
-    return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(kEmptyRecords.c8));
+    return record ? record : static_cast<uint32_t>(reinterpret_cast<uintptr_t>(kEmptyRecords.c8));
 }
 
 int RsxrNs_LiveSongs() {

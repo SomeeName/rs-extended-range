@@ -165,7 +165,8 @@ TEST(review_tuning_names_positive_eight_family_and_suffix_first_match) {
 }
 
 namespace {
-// Keep the null-input contract probe in-process without letting the access violation kill the suite.
+// Keep the null-input contract probe in-process without letting the access violation kill the suite. It catches
+// access violations only, not the Rsxr_FaultFilter set, because that is the one fault the probe expects.
 bool Name7NullReturnsUnknown() {
     __try {
         return rsxrtn::Name7(nullptr) == nullptr;

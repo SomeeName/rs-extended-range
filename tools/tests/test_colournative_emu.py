@@ -10,7 +10,7 @@ from __future__ import annotations
 import struct
 
 import pytest
-from unicorn import UC_ARCH_X86, UC_HOOK_CODE, UC_MODE_32, UC_PROT_ALL, Uc
+from unicorn import UC_ARCH_X86, UC_ERR_MAP, UC_HOOK_CODE, UC_MODE_32, UC_PROT_ALL, Uc, UcError
 from unicorn.x86_const import (
     UC_X86_REG_EAX,
     UC_X86_REG_EBP,
@@ -24,25 +24,15 @@ from unicorn.x86_const import (
 )
 
 import gen_colournative as cm
-import gen_fncopy
-from emu_common import needs_exe, run_checked
+from rsxrlib.pe import load_text
+from emu_common import exe_sections, run_checked
 from emu_harness import install_teb
+from game_requirements import requires_exe
 
-pytestmark = needs_exe
+pytestmark = requires_exe
 
 MGR, RGB, OUT, STACK, RET, GLOBAL = 0x10000000, 0x11000000, 0x12000000, 0x13000000, 0x14000000, 0x135F58C
 PTR_OLD, UV_OLD, PTR_NEW, UV_NEW = 0x350, 0x890, 0xDD0, 0x14D0
-
-
-def image():
-    import pefile
-
-    pe = pefile.PE(str(gen_fncopy.EXE), fast_load=True)
-    return [
-        (0x400000 + s.VirtualAddress, s.get_data())
-        for s in pe.sections
-        if s.Name.rstrip(b"\0") in (b".text", b".rdata", b".data")
-    ]
 
 
 def patched(text: bytearray, base: int) -> bytearray:
@@ -62,10 +52,10 @@ def uv_val(m, st, k):
 
 
 def machine(native: bool):
-    text, base = gen_fncopy.load_text()
+    text, base = load_text()
     uc = Uc(UC_ARCH_X86, UC_MODE_32)
     install_teb(uc)
-    for va, data in image():
+    for va, data in exe_sections():
         uc.mem_map(va & ~0xFFF, (len(data) + 0xFFF + (va & 0xFFF)) & ~0xFFF, UC_PROT_ALL)
         if va == base:
             data = bytes(patched(bytearray(data), base)) if native else data
@@ -80,8 +70,9 @@ def machine(native: bool):
     ):
         try:
             uc.mem_map(a, n, UC_PROT_ALL)
-        except Exception:
-            pass
+        except UcError as e:
+            if e.errno != UC_ERR_MAP:  # Only an "already mapped" error is expected here.
+                raise
     uc.mem_write(RET, b"\xf4")
     uc.mem_write(GLOBAL, struct.pack("<I", MGR))
     ptr, uv, width = (PTR_NEW, UV_NEW, 8) if native else (PTR_OLD, UV_OLD, 6)
@@ -344,7 +335,7 @@ def test_extra_data_colour_uv_matches_stock_and_reads_native_cell():
 def test_extra_data_colour_unported_reads_the_wrong_cell():
     """Without the two CM48EC* ports the stock 6-column math on the 8-column manager returns a different cell."""
     uc, _ = machine(True)
-    text, base = gen_fncopy.load_text()
+    text, base = load_text()
     ported = {p.va for p in cm.ports()}
     assert {0x48EC14, 0x48EC1A} <= ported
     # The legacy view is deliberately unpopulated here: catch a native reader using it.

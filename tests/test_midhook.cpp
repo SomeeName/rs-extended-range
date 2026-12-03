@@ -83,6 +83,34 @@ TEST(midhook_prepare_rejects_unsafe_span_without_an_entry) {
     CHECK(!hook.Prepare(0x1000, good, sizeof good, &Noop));
 }
 
+TEST(midhook_hooks_share_an_arena_and_outlive_their_hook) {
+    const uint8_t good[] = {0xb8, 7, 0, 0, 0};
+    uintptr_t entries[3] = {};
+
+    {
+        RsxrMid::Hook hooks[3];
+
+        for (int i = 0; i < 3; ++i) {
+            CHECK(hooks[i].Prepare(0x1000, good, sizeof good, &Noop));
+            entries[i] = hooks[i].Entry();
+        }
+    }
+
+    // Earlier tests may have filled the current arena, so the first two hooks can sit in different arenas. Three
+    // small hooks start at most one new arena, so one neighbouring pair shares an arena.
+    const bool firstPair = entries[1] > entries[0] && entries[1] - entries[0] < 256;
+    const uintptr_t first = firstPair ? entries[0] : entries[1];
+    const uintptr_t second = firstPair ? entries[1] : entries[2];
+    MEMORY_BASIC_INFORMATION one{}, two{};
+
+    CHECK(VirtualQuery(reinterpret_cast<void*>(first), &one, sizeof one) == sizeof one);
+    CHECK(VirtualQuery(reinterpret_cast<void*>(second), &two, sizeof two) == sizeof two);
+    CHECK(second > first && second - first < 256);  // packed, not one allocation each
+    CHECK(one.AllocationBase == two.AllocationBase);
+    CHECK(one.State == MEM_COMMIT);  // still there after both Hooks are gone
+    CHECK_EQ(one.Protect, static_cast<DWORD>(PAGE_EXECUTE_READ));
+}
+
 TEST(midhook_native_preserves_x87_sse_state) {
     auto* page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
 
@@ -294,15 +322,6 @@ TEST(midhook_compare16_and_compare8_match_hardware_cmp) {
             CHECK_EQ(context.eflags & 0x8d5, flags8 & 0x8d5);
             CHECK_EQ(context.eflags & ~0x8d5u, 0x202u & ~0x8d5u);
         }
-    }
-}
-
-TEST(midhook_pilot_registration) {
-    for (const char* id : {"SE1", "SE2", "SE3"}) {
-        const auto* hook = Rsxr_FindHook(id);
-
-        CHECK(hook && hook->callback && !hook->stub && !hook->resume);
-        CHECK(hook && !hook->diagOnly && !hook->privateOnly);
     }
 }
 

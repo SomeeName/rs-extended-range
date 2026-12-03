@@ -80,6 +80,15 @@ void WriteSeeds(const rsxrfuzz::Target& t, const char* dir) {
 }  // namespace
 
 extern "C" int LLVMFuzzerInitialize(int*, char***) {
+    // scripts/fuzz.ps1 reads the target names from here, so the list exists only once.
+    if (std::getenv("RSXR_FUZZ_LIST")) {
+        for (size_t i = 0; i < rsxrfuzz::kTargetCount; ++i) {
+            std::printf("%s\n", rsxrfuzz::kTargets[i].name);
+        }
+
+        std::exit(0);
+    }
+
     const char* name = std::getenv("RSXR_FUZZ_TARGET");
 
     for (size_t i = 0; name && i < rsxrfuzz::kTargetCount; ++i) {

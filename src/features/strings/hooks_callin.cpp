@@ -6,8 +6,8 @@
 // through LoadSt0); full where a callback reaches float or game code.
 #include "features/colours/colours.h"
 #include "features/nslot/nslot.h"
-#include "features/string7/string7.h"
 #include "features/strings/hooks.h"
+#include "model/stringcolour.h"
 #include "platform/log.h"
 
 using RsxrMid::Byte;

@@ -5,6 +5,7 @@
 #include "platform/uilayout.h"
 #include <cstdio>
 #include <intrin.h>
+#include <iterator>
 
 namespace {
 using T = RsxrSetType;
@@ -55,7 +56,7 @@ const RsxrSetDef kDefs[] = {
 };
 }  // namespace
 
-const RsxrSetTable kRsxrTunerSettings = {kDefs, int(sizeof kDefs / sizeof kDefs[0]), Read};
+const RsxrSetTable kRsxrTunerSettings = {kDefs, int(std::size(kDefs)), Read};
 
 namespace {
 bool LiveTuner(char* buf, size_t n) {
@@ -95,7 +96,7 @@ const RsxrUiItem kUi[] = {
 };
 }  // namespace
 
-const RsxrUiTable kRsxrTunerUi = {kUi, int(sizeof kUi / sizeof kUi[0])};
+const RsxrUiTable kRsxrTunerUi = {kUi, int(std::size(kUi))};
 
 const RsxrTunerConfig& RsxrTuner_Config() {
     return g_config;

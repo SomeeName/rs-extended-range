@@ -1,4 +1,5 @@
 #pragma once
+#include "features/tuner/tuner.h"
 #include "model/instrument.h"
 #include "platform/field.h"
 #include "platform/midhook.h"
@@ -12,7 +13,7 @@
 //    MP/pre-song tuner menu 0x742D50 (both players) and 0x5B76C0): reads the manifest keys (RsxrString6, never
 //    "string6": the song-list reader 0x56D0B0 overflows on it; RsxrString7 for the 8th string) from the target tuning
 //    JSON (the game's own JSON vtable, as 0x5B84DC) and keeps them for that offset array (menu+1B8h / +1D0h). The
-//    tuning names (TN) use them too (RsxrTuner_SevenFor).
+//    tuning names (TN) use them too (RsxrTuner_KeyFor).
 //  - TS (Play_TunerSession_ApplyTuning 0x5AF200 entry, session + that offset array): hands the session's target
 //    (6, 7 or 8 strings) to the native session (RsxrTuner8_Apply); without the native tuner, stock.
 //  - W (UI_PlayerTuner_CheckWrongInstrument): the low-range threshold below.
@@ -82,9 +83,6 @@ __declspec(dllexport) void __cdecl Rsxr_Mid_TUT(RsxrMid::Context&);
 
 __declspec(dllexport) int __cdecl RsxrTuner8_Use(uint32_t kind, uint8_t* reg);
 __declspec(dllexport) uintptr_t __cdecl RsxrTuner8_Target(uint32_t kind, uint8_t* reg);
-__declspec(dllexport) void Rsxr_Stub_TU8H();
-__declspec(dllexport) void Rsxr_Stub_TU8C();
-__declspec(dllexport) void Rsxr_Stub_TU8A();
 // The entry dispatch of a copied method: spec index, the PUSHAD frame of the stub (regs[0] = EDI ... regs[7] = EAX,
 // regs[8] = the stub's slot, regs[9] = the caller's return address, regs[10] = arg 1).
 __declspec(dllexport) uintptr_t __cdecl RsxrTuner8_SessTarget(uint32_t index, const uint32_t* regs);
@@ -94,8 +92,6 @@ __declspec(dllexport) uintptr_t __cdecl RsxrTuner8_SessTarget(uint32_t index, co
 __declspec(dllexport) void __cdecl RsxrTuner8_InitSession(uint8_t* session);
 __declspec(dllexport) int __cdecl RsxrTuner8_HasSession(const uint8_t* session);
 __declspec(dllexport) uint32_t __cdecl RsxrTuner8_FreeSessionSize(uint8_t* session);
-__declspec(dllexport) void Rsxr_Stub_TU8INIT();
-__declspec(dllexport) void Rsxr_Stub_TU8FREE();
 __declspec(dllexport) extern uintptr_t g_rsxr_resume_TU8FREE;
 // 1 = `session` is a registered grown session in native mode (its tail holds the arrays).
 __declspec(dllexport) int __cdecl RsxrTuner8_IsNative(const uint8_t* session);
@@ -149,6 +145,10 @@ __declspec(dllexport) void __cdecl Rsxr_TnUuidPost(uint32_t handle);
 // Rsxr_TnArrayPost after the original (mark an unknown tuning's stock name).
 __declspec(dllexport) uint32_t __cdecl Rsxr_TnArrayPre(void* out, const int* offs, uint32_t* post);
 __declspec(dllexport) void __cdecl Rsxr_TnArrayPost(void* out, uint32_t post);
+// TSUM / TFLT: the sort classification of a Tuning object (tuningsort.h, 0 = stock or names off), and the row's sum
+// and key moved for it after 0x56D0B0 wrote the stock ones.
+__declspec(dllexport) uint32_t __cdecl Rsxr_TnSortKind(void* json);
+__declspec(dllexport) void __cdecl Rsxr_TnSortPost(uint32_t packed, int* sum, void* key);
 
 // The Wrap mid-hooks of the three resolvers (hooks_wrap.cpp): before and after callbacks.
 __declspec(dllexport) void __cdecl Rsxr_Mid_TJBefore(RsxrMid::Context& c);
@@ -157,6 +157,10 @@ __declspec(dllexport) void __cdecl Rsxr_Mid_TUBefore(RsxrMid::Context& c);
 __declspec(dllexport) void __cdecl Rsxr_Mid_TU(RsxrMid::Context& c);
 __declspec(dllexport) void __cdecl Rsxr_Mid_TNBefore(RsxrMid::Context& c);
 __declspec(dllexport) void __cdecl Rsxr_Mid_TN(RsxrMid::Context& c);
+__declspec(dllexport) void __cdecl Rsxr_Mid_TSUMBefore(RsxrMid::Context& c);
+__declspec(dllexport) void __cdecl Rsxr_Mid_TSUM(RsxrMid::Context& c);
+__declspec(dllexport) void __cdecl Rsxr_Mid_TFLT(RsxrMid::Context& c);
+__declspec(dllexport) extern uintptr_t g_rsxr_target_TFLT;
 }
 
 // The session copies' stdcall calls (hooks_callin.cpp).
@@ -166,6 +170,8 @@ extern RsxrMid::CallIn g_rsxr_callin_Tu8Advance, g_rsxr_callin_Tu8First;
 inline constexpr RsxrMid::Wrap kRsxrWrapTJ{2, RsxrMid::Conv::Cdecl};
 inline constexpr RsxrMid::Wrap kRsxrWrapTU{0, RsxrMid::Conv::Cdecl};
 inline constexpr RsxrMid::Wrap kRsxrWrapTN{2, RsxrMid::Conv::Cdecl};
+// TSUM: the row sum writer 0x56D0B0 (Tuning JSON, int* sum, key string; cdecl).
+inline constexpr RsxrMid::Wrap kRsxrWrapTSUM{3, RsxrMid::Conv::Cdecl};
 
 // ---- shared tuner hooks (hooks.cpp)
 
@@ -173,15 +179,16 @@ namespace rsxrtn {
 struct Config;
 }
 
+namespace rsxrtuner {
+struct Key;
+}
+
 // Rebuilds the wrong-instrument table and the stubs' fast-path flag from the native sessions.
 void RsxrTuner_Refresh();
-// Tuning names (TN): whether `offs` is an offset array TK read RsxrString6 for (the tuner menus' +1B8h / +1D0h,
-// 0x5B76C0's stack array); *t6 = the 7th string's offset.
-bool RsxrTuner_SevenFor(const int* offs, int* t6);
-// The 8th string's offset (RsxrString7) next to it: false when the arrangement has none.
-bool RsxrTuner_EighthFor(const int* offs, int* t7);
-// TK's extended-bass count for that array: 5 / 6 (RsxrString4 / + RsxrString5), 0 = none.
-int RsxrTuner_BassFor(const int* offs);
+// Tuning names (TN): the manifest keys TK read for the offset array `offs` (the tuner menus' +1B8h / +1D0h,
+// 0x5B76C0's stack array). False and an empty key when TK has not read it. found7 is set only together with found
+// (RsxrString7 next to RsxrString6), and bass (5 / 6: RsxrString4 / + RsxrString5) only without found.
+bool RsxrTuner_KeyFor(const int* offs, rsxrtuner::Key* out);
 
 // ---- tuning names (hooks_names.cpp)
 
@@ -244,7 +251,7 @@ constexpr uint32_t kMode = 0x18;          // current tuner mode (active string t
 constexpr uint32_t kDetectorId = 0x0C;    // u32 the session's pitch detector id (GetDetector)
 constexpr uint32_t kReversePass = 0x22D;  // u8 non-zero = mode 3's reverse pass (5B02A7: the last string first)
 // The session's Rnd_Guitar (+2Ch; the play session's is rsxr::kSessionGuitar), its InstrumentInfo and string count.
-constexpr uint32_t kGuitar = 0x2C;
+constexpr uint32_t kGuitar = kTunerSessionGuitar;
 using rsxr::kGuitarInfo;
 using rsxr::kInfoStrings;
 }  // namespace rsxrtu

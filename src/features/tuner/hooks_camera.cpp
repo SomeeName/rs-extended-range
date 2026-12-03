@@ -10,6 +10,7 @@
 // its own `cmp bl,6; dec bl`; no continuation reads them (contract "free").
 #include "features/tuner/hooks.h"
 #include "model/instrument.h"
+#include "platform/build.h"
 #include "platform/midhook.h"
 #include <cstdint>
 
@@ -36,18 +37,20 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_TF1(RsxrMid::Context& c) 
 
 // TF2 - 0x5B297F in the same pose, on the overview offset table's path (table 0x12EFC68; the other table 0x12EFDE8 is
 // left alone), after the camera position's world y ([EBP-24h], along the neck) took its offset. ESI = the tuner
-// component (+2Ch the guitar). The stock framing fits six pegs; a right-handed guitar built with 7/8 strings has a
-// longer in-line headstock whose outer pegs and letters fell off the left edge (CONFIRMED in game 2026-10-29), so
-// the camera pans kPan units towards the tip. The same for a 5/6-string bass on its in-line model (the 6-string's high
-// C peg was cut off, CONFIRMED in game 2026-10-31). Left-handed views have the room (mirrored framing). Full mode
-// (x87). The displaced FLD is replayed after the callback.
+// component (+2Ch the guitar); Learn & Play keeps it in EDI (the pose swaps ESI and EDI, CONFIRMED in both images). The
+// stock framing fits six pegs; a right-handed guitar built with 7/8 strings has a longer in-line headstock whose outer
+// pegs and letters fell off the left edge (CONFIRMED in game 2026-10-29), so the camera pans kPan units towards the
+// tip. The same for a 5/6-string bass on its in-line model (the 6-string's high C peg was cut off, CONFIRMED in game
+// 2026-10-31). Left-handed views have the room (mirrored framing). Full mode (x87). The displaced FLD is replayed after
+// the callback.
 namespace {
 constexpr uint32_t kInfoLefty = 0x09;  // InstrumentInfo: u8 non-zero = left-handed (the pose's own read)
 constexpr float kPan = 6.0f;           // tested 2026-10-29: 6 shows the 8th peg and the high e letter with a margin
 }  // namespace
 
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_TF2(RsxrMid::Context& c) {
-    const uint32_t guitar = Dword(c.esi + rsxrtu::kGuitar);
+    const uint32_t component = RsxrBuild_Current() == RsxrBuild::LearnAndPlay ? c.edi : c.esi;
+    const uint32_t guitar = Dword(component + rsxrtu::kGuitar);
     const uint32_t info = guitar ? Dword(guitar + rsxr::kGuitarInfo) : 0;
     if (!info) {
         return;

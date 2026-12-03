@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6.svg)](#requirements)
 [![Game: Rocksmith 2014 Remastered PC](https://img.shields.io/badge/game-Rocksmith%202014%20Remastered%20PC-orange.svg)](#requirements)
-[![Game build: September 2022](https://img.shields.io/badge/game%20build-Sept%202022-lightgrey.svg)](#requirements)
+[![Game build: September 2022 and Learn & Play](https://img.shields.io/badge/game%20build-Sept%202022%20%7C%20Learn%20%26%20Play-lightgrey.svg)](#requirements)
 [![Release](https://img.shields.io/github/v/release/SomeeName/rs-extended-range?include_prereleases&label=release)](https://github.com/SomeeName/rs-extended-range/releases)
 [![Docs](https://img.shields.io/badge/docs-someename.github.io%2Frs--extended--range-8A2BE2.svg)](https://someename.github.io/rs-extended-range/)
 
@@ -100,7 +100,7 @@ For the full list of changes, see the [changelog](docs/release/CHANGELOG.md).
 
 | You need | Details |
 |---|---|
-| Rocksmith 2014 Remastered for PC (Steam) | **September 2022 build only.** Learn & Play is not supported. RSXR checks the game build at startup. |
+| Rocksmith 2014 Remastered for PC (Steam) | **September 2022 build** or **Learn & Play** (the December 2024 update). The same `dinput8.dll` works on both. RSXR checks the game build at startup and patches nothing on any other build. |
 | A CDLC enabler for that build | A separate mod that lets Rocksmith load custom songs, called CDLC. For example, you can use [RSCDLCEnabler-TooManyCoresFix](https://github.com/Lovrom8/RSCDLCEnabler-TooManyCoresFix). RSXR does not replace it. |
 | A seven- or eight-string guitar, or a five- or six-string bass | You also need a working Rocksmith audio input. |
 | Extended-range charts | Charts must be made for RSXR. You can create them with [DotCharter](https://github.com/SomeeName/DotCharter). See [Making charts](#making-charts). |
@@ -118,7 +118,7 @@ Download the ZIP from the [latest release](https://github.com/SomeeName/rs-exten
 1. **Close Rocksmith.** In the folder that contains `Rocksmith2014.exe`, back up any existing `dinput8.dll`,
    `rsxr.ini`, and `chord-diagrams` folder. If `dinput8.dll` belongs to another mod, read the
    [compatibility notes](docs/release/INSTALL.md#compatibility) before you replace it.
-2. **Install a CDLC enabler** for the September 2022 game build. Follow the enabler's own instructions.
+2. **Install a CDLC enabler** for your game build. Follow the enabler's own instructions.
 3. **Extract the RSXR ZIP** somewhere outside your game folder. Open `bin\Release` and copy `dinput8.dll`,
    `rsxr.ini`, all four `rsxr_headstock*.bin` files, `rsxr_headstock.LICENSE.md`, and the `chord-diagrams` folder
    into your game folder.

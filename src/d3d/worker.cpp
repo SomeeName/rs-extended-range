@@ -8,6 +8,7 @@
 #include "model/groups.h"
 #include "platform/log.h"
 #include "platform/seh.h"
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -17,7 +18,6 @@ constexpr unsigned kMaxRejectLines = 64, kMaxOverlayTries = 5;
 constexpr int kLockTries = 20;
 constexpr DWORD kLockWaitMs = 5;
 const RsxrSehReader g_mem{};
-using rsxrd3d::FamilyName;
 
 const char* StateName(RsxrCandState s) {
     switch (s) {
@@ -118,11 +118,7 @@ struct Ctx {
 // Each reject reason once, at most kMaxRejectLines of them.
 void LogNewRejects(Ctx& x, const std::vector<std::string>& rejects) {
     for (const auto& r : rejects) {
-        bool seen = false;
-
-        for (const auto& l : x.loggedRejects) {
-            seen = seen || l == r;
-        }
+        const bool seen = std::find(x.loggedRejects.begin(), x.loggedRejects.end(), r) != x.loggedRejects.end();
 
         if (seen || x.loggedRejects.size() >= kMaxRejectLines) {
             continue;
@@ -173,7 +169,7 @@ void AddCandidates(Ctx& x) {
         const int idx = RsxrCand_Add(reinterpret_cast<void*>(f.d3d), f.family, f.path, f.obj);
 
         if (idx >= 0) {
-            RsxrLog("ramp: candidate %s d3d=%08X obj=%08X fmt=%u '%s'", FamilyName(f.family), unsigned(f.d3d),
+            RsxrLog("ramp: candidate %s d3d=%08X obj=%08X fmt=%u '%s'", RsxrTex_FamilyName(f.family), unsigned(f.d3d),
                     unsigned(f.obj), f.fmt, f.path);
         } else if (!x.fullLogged) {
             x.fullLogged = true;
@@ -271,11 +267,9 @@ void RsxrRamp_Reconcile(const RsxrTexWalk& w) {
             continue;
         }
 
-        bool listed = false;
-
-        for (const auto& f : w.found) {
-            listed = listed || (reinterpret_cast<void*>(f.d3d) == d3d && f.family == c->family && f.obj == c->obj);
-        }
+        const bool listed = std::any_of(w.found.begin(), w.found.end(), [&](const auto& f) {
+            return reinterpret_cast<void*>(f.d3d) == d3d && f.family == c->family && f.obj == c->obj;
+        });
 
         if (listed) {
             InterlockedExchange(&c->gone, 0);
@@ -289,8 +283,8 @@ void RsxrRamp_Reconcile(const RsxrTexWalk& w) {
                 request = true;
             }
         } else if (RsxrCand_Retire(c, d3d, false)) {
-            RsxrLog("ramp: candidate gone: %s d3d=%p '%s' (%s), slot freed", FamilyName(c->family), d3d, c->path,
-                    StateName(s));
+            RsxrLog("ramp: candidate gone: %s d3d=%p '%s' (%s), slot freed", RsxrTex_FamilyName(c->family), d3d,
+                    c->path, StateName(s));
             retired = true;
         }
     }
@@ -323,7 +317,6 @@ void RsxrRamp_RunWorker(const RsxrSwapCfg& cfg, DWORD d3d9SeenTick, const RsxrWo
             return;
         }
 
-        RsxrSwap_Configure(cfg);
         RsxrSwap_SetEngine(x.cs, x.lo, x.hi);
         RsxrTex_Prepare(&x.walk);
 

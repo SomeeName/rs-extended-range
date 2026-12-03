@@ -2,9 +2,11 @@
 // CMFALL), RSMods' glow correction (GLW, Rsxr_GlowFixPtr) and startup.
 #include "features/colours/state.h"
 #include "model/groups.h"
+#include "platform/build.h"
 #include "platform/freeze.h"
 #include "platform/log.h"
 #include "platform/safecopy.h"
+#include <cstring>
 
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_glow_fix = 0;
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_colormgr = 0;
@@ -57,6 +59,14 @@ void RsxrColour_CheckManager(uint32_t d3d9Tick) {
     } else {
         RsxrLog("colour: ColourManager not built yet (%.1f s after d3d9) - native 8-column layout from its creation",
                 (GetTickCount() - d3d9Tick) / 1000.0);
+    }
+}
+
+void RsxrColour_NoteFreezeAnchor(const char* siteId, uintptr_t addr, uintptr_t* ctorSite, uintptr_t* allocSite) {
+    if (!std::strcmp(siteId, "CM5184F6")) {
+        *ctorSite = addr;
+    } else if (!std::strcmp(siteId, "CM518AC4")) {
+        *allocSite = addr;
     }
 }
 
@@ -130,7 +140,7 @@ void __cdecl RsxrColour_CMUV(RsxrMid::Context& c) {
         rsxrcolour::PutBits(mgr, rsxrcolour::kUV + 4 * (c.eax + slot), bits);
     }
 
-    c.jump = 0x518BC7;
+    c.jump = Rsxr_GameVA(0x518BC7);
 }
 
 void __cdecl RsxrColour_CMIX(RsxrMid::Context& c) {
@@ -143,11 +153,12 @@ void __cdecl RsxrColour_CMIX(RsxrMid::Context& c) {
         rsxrcolour::PutBits(mgr, rsxrcolour::kUV + 4 * (c.eax + slot), bits);
     }
 
-    c.jump = 0x518CA9;
+    c.jump = Rsxr_GameVA(0x518CA9);
 }
 
 void __cdecl RsxrColour_CMFALL(RsxrMid::Context& c) {
-    // 75835A: bounded fallback before the guard; no six-slot stack OOB.
+    // 75835A: bounded fallback before the guard; no six-slot stack OOB. The function (0x758320, the chord diagram's
+    // string colour) takes only the string index in EDX and reads colorMode[0] itself, so player 0's mode is right.
     if (c.edx < 6) {
         c.eax = *reinterpret_cast<const uint32_t*>(c.ebp + c.edx * 4 - 0x1C);
     } else if (c.edx == 6) {
@@ -157,7 +168,7 @@ void __cdecl RsxrColour_CMFALL(RsxrMid::Context& c) {
     }
     c.esp -= 4;
     *reinterpret_cast<uint32_t*>(c.esp) = c.esi;  // replay PUSH ESI
-    c.jump = 0x75835F;
+    c.jump = Rsxr_GameVA(0x75835F);
 }
 
 // ---- RSMods' glow (GLW)
@@ -169,7 +180,7 @@ extern "C" const float* __cdecl Rsxr_GlowFixPtr(const float* glow, const uint8_t
 
     // The glow's own colour mode (UpdateGlow reads [mgr+348h], state 3); RSMods writes Enabled (state 1)
     // as the user's colour and derives the glow from it.
-    const uint32_t mode = *reinterpret_cast<const uint32_t*>(mgr + 0x348);
+    const uint32_t mode = rsxrcolour::ModeOf(mgr, 0);
     const float* enabled = rsxrcolour::GetRGB(mgr, mode, 1, s);
     if (!enabled) {
         return glow;

@@ -1,6 +1,6 @@
 // dinput8.dll proxy: every export forwards to the system dinput8.dll (SysWOW64 for this
 // 32-bit process). The game only imports DirectInput8Create; the rest exist for completeness.
-#include "dinput_wrap.h"
+#include "rsxr_api.h"
 #include <windows.h>
 #include <unknwn.h>
 
@@ -36,7 +36,7 @@ extern "C" HRESULT WINAPI Proxy_DirectInput8Create(HINSTANCE inst, DWORD ver, RE
     const HRESULT hr = f ? f(inst, ver, riid, out, outer) : E_FAIL;
 
     if (SUCCEEDED(hr) && out && !outer) {
-        RsxrDinput_Wrap(*out);
+        RsxrApi_OnDirectInput8(*out);
     }
 
     return hr;

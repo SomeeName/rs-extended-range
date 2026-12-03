@@ -1,5 +1,5 @@
-#include "features/allocstats/allocstats.h"
 #include "features/colours/colours.h"
+#include "features/extras/extras.h"
 #include "features/headstock/assetload_head.h"
 #include "features/headstock/assetload_scene.h"
 #include "features/headstock/state.h"
@@ -13,7 +13,8 @@
 #include <cstdio>
 #include <cstring>
 
-// The six headstock string segments of the edited model and the 7th: shader params, colour, draw layer.
+// The six headstock string segments of the edited model and the extra ones (string_size_7 and _8): shader params,
+// colour, draw layer.
 
 extern "C" {
 __declspec(dllexport) uintptr_t g_rsxr_fn_strparams = 0;
@@ -32,7 +33,7 @@ constexpr uint32_t kStrColour = 0x38;
 // mesh once, so it is AddRef'd first, as 0x58E2BB..0x58E2C1 does): sets the segment's shader extra
 // data and points the param object at it, so the game's per-frame segment colour reaches it.
 bool BindSegment(void* params, uint8_t* mesh, uint32_t slot, bool bass = false) {
-    if (!g_rsxr_fn_strparams || !mesh || !rsxrs7d::IsKindOf(mesh, "NiMesh")) {
+    if (!g_rsxr_fn_strparams || !mesh || !rsxrscene::IsKindOf(mesh, "NiMesh")) {
         return false;
     }
 
@@ -235,7 +236,7 @@ void FindSegments(Head& h) {
     uint8_t* stock = nullptr;
 
     EachChild(Rsxr_SafeRead<uint8_t*>(h.alt, kParent), [&](uint8_t* c) {
-        if (c != h.alt && rsxrs7d::IsKindOf(c, "NiNode")) {
+        if (c != h.alt && rsxrscene::IsKindOf(c, "NiNode")) {
             stock = c;
         }
 
@@ -285,7 +286,7 @@ void ColourExtra(Head& h, int e) {
         return;
     }
 
-    uint8_t* s7 = e == 0 ? RsxrS7_ObjectOf(h.guitar) : nullptr;
+    uint8_t* s7 = e == 0 ? RsxrString7_ObjectOf(h.guitar) : nullptr;
     uint8_t* src =
         (s7 && Rsxr_SafeRead<uint8_t>(s7, kStrShapeFound)) ? Rsxr_SafeRead<uint8_t*>(s7, kStrColour) : nullptr;
     uint8_t rgba[16];

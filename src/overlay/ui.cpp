@@ -1,13 +1,14 @@
 #include "overlay/ui.h"
 #include "d3d/present.h"
 #include "features/colours/colours.h"
-#include "features/window/window.h"
+#include "features/extras/extras.h"
 #include "imgui.h"
 #include "model/status.h"
 #include "model/tuning.h"
 #include "platform/log.h"
 #include "platform/settings.h"
 #include "platform/uilayout.h"
+#include "platform/xinputmodule.h"
 #include "version.h"
 #include <algorithm>
 #include <cctype>
@@ -26,7 +27,7 @@ struct Tab {
 
 constexpr Tab kTabs[] = {{"status", "Status"}, {"colour", "Colour"}, {"neck", "Neck"}, {"tuner", "Tuner"},
                          {"debug", "Debug"},   {"window", "Window"}, {"log", "Log"}};
-constexpr int kTabCount = int(sizeof kTabs / sizeof kTabs[0]);
+constexpr int kTabCount = int(std::size(kTabs));
 constexpr int kLogTab = int(RsxrUiTab::Window) + 1;
 constexpr unsigned kLogLines = 200;     // lines the log tab shows
 constexpr float kRowNameWidth = 11.0f;  // status rows: value column, in font sizes
@@ -419,7 +420,7 @@ void TabStatus(const RsxrOverlayUi& ui) {
         GetForegroundWindow() == ui.hwnd ? "game window is foreground (mouse input on)"
                                          : "game window not in foreground");
     Row("background mode", "%s", RsxrWindow_Background() ? "on (pipe commands)" : "off");
-    Row("RSMods", "%s", GetModuleHandleW(L"xinput1_3.dll") ? "loaded (xinput1_3.dll)" : "not loaded");
+    Row("RSMods", "%s", Rsxr_XinputModuleLoaded() ? "loaded (xinput1_3.dll)" : "not loaded");
     Row("ini", "%ls", ui.iniPath);
 }
 
@@ -462,17 +463,15 @@ void SaveBar(RsxrOverlayUi& ui) {
     std::snprintf(save, sizeof save, "Save to rsxr.ini (%d changed)", dirty);
 
     if (ImGui::Button(save)) {
-        const int n = RsxrSet_Save(ui.iniPath);
+        const int n = RsxrOverlayUi_SaveSettings(ui.iniPath, "ui");
 
         if (n < 0) {
             ui.saveResult = "Could not save rsxr.ini. Is it write-protected? See rsxr.log.";
-            RsxrLog("overlay: ui save -> write error, %ls not fully saved", ui.iniPath);
         } else {
             char r[32];
 
             std::snprintf(r, sizeof r, "%d key(s) saved", n);
             ui.saveResult = r;
-            RsxrLog("overlay: ui save -> %d keys written to %ls", n, ui.iniPath);
         }
     }
 
@@ -590,6 +589,18 @@ float DefaultHeight(const RsxrUiPlayerTab* tabs, int n) {
            ImGui::GetTextLineHeightWithSpacing() + tallest;
 }
 }  // namespace
+
+int RsxrOverlayUi_SaveSettings(const wchar_t* iniPath, const char* source) {
+    const int n = RsxrSet_Save(iniPath);
+
+    if (n < 0) {
+        RsxrLog("overlay: %s save -> write error, %ls not fully saved", source, iniPath);
+    } else {
+        RsxrLog("overlay: %s save -> %d keys written to %ls", source, n, iniPath);
+    }
+
+    return n;
+}
 
 bool RsxrOverlayUi_RequestTab(RsxrOverlayUi& ui, const char* name) {
     if (!name) {

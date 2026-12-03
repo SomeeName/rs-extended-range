@@ -4,6 +4,48 @@
 
 [README](../../README.md) · [Install](INSTALL.md) · [Settings](SETTINGS.md) · [Charting](CHARTING.md) · **Changelog**
 
+## 1.0.0-beta.7
+
+The biggest change is that the mod now works with **Rocksmith 2014 Learn & Play**.
+
+### Learn & Play support
+
+- The mod now runs on Learn & Play, the new version of the game from December 2024. It still runs on the
+  September 2022 version too.
+- The download is the same for both versions. The mod sees by itself which version you have.
+- Seven- and eight-string guitar, five- and six-string bass, chords, headstocks, the tuner and two players
+  were all tested on it.
+- If you use RS ASIO on Learn & Play, the mod helps it start properly. Without that, the game can say
+  that the cable is removed, and the sound can drop out.
+- You still need a CDLC enabler made for Learn & Play.
+- Lessons, Guitarcade games and RSMods haven't been tested much on Learn & Play yet. Please report anything that
+  looks wrong.
+
+### New
+
+- **More tones per song.** A chart can now use up to 26 tone slots (A to Z) plus the base tone. The game itself only
+  has four (A to D) plus the base tone. This works for normal six-string charts too, but players need the mod to hear
+  the extra tones.
+- **High C color on six-string bass.** You can choose between the B string color (green) and the high e color
+  (purple). It is in the F9 menu, or set `bass_high_c_b=0` under `[color]` for purple.
+
+### Changed
+
+- The high C on a six-string bass is now green by default, like the B string of a guitar. It was purple before. If
+  RSMods changes your string colors, the high C uses the B string color from there.
+- The `headstock7` setting is now called `headstocks`, because it turns all of the mod's headstocks on or off. Your
+  old setting still works as long as `headstocks` isn't in your `rsxr.ini`.
+
+### Fixed
+
+- Sorting songs by tuning now puts seven- and eight-string guitar songs and five- and six-string bass songs in their
+  own groups. Before, some were mixed in with six-string tunings.
+- The tuning filter no longer shows these songs under six-string tunings. Choose Any Tuning to see them.
+- If you play a five- or six-string bass chart on a guitar (Emulated Bass), the low B now has the right color, the
+  grey of the bass. The extra bass strings are still only scored on a real bass.
+- The Remove Headstock option in RSMods works again. To keep the mod's headstocks anyway, set
+  `follow_rsmods_headstock=0` under `[assets]`.
+
 ## 1.0.0-beta.6
 
 A bug-fix release for the finger markers (the "hand shape" markers on the neck) and a rare crash. Everything
@@ -21,21 +63,52 @@ else works as in 1.0.0-beta.5.
 
 ## 1.0.0-beta.5
 
+**rs7string is now RS Extended Range (RSXR), and extended-range charts have one format for every instrument.
+Playing works the same as in 1.0.0-beta.4. If you update from an older version, follow the
+[update steps](INSTALL.md#updating-from-100-beta4-or-earlier) to rename a few files and convert your charts once.**
+
 ### Changed
 
 - **New name: RS Extended Range (RSXR).** The mod started with seven-string guitars and now also covers eight-string
-  guitars and five- and six-string basses, so rs7string no longer fits. The files in the game folder are named
-  `rsxr.ini`, `rsxr.log`, `rsxr_headstock*.bin` and `rsxr\headstock`, and the release zip `rsxr-<version>.zip`.
-  The old file names are no longer read. Rename your settings file and move your own models as described in
-  [updating from 1.0.0-beta.4 or earlier](INSTALL.md#updating-from-100-beta4-or-earlier).
-- **One chart format.** Extended-range charts are now ordinary charts made N strings wide, with one string numbering
-  everywhere (thickest string first), in packages named `<name>_rsxr_p.psarc`. Charts made for 1.0.0-beta.4 or
-  earlier are no longer read: convert them once with `tools\rsxr-convert.exe` from the zip (drag your `dlc` folder
-  onto it), see [updating](INSTALL.md#updating-from-100-beta4-or-earlier). Six-string guitar and four-string bass
-  charts are not affected.
-- Rewrote the charting guide, chart tools guide and diagram for the native format, with a separate public specification.
-- Rewrote the README and guides in plainer English, and the charting guide now explains Charter's seven- and
-  eight-string XML.
+  guitars and five- and six-string basses, so rs7string no longer fits. The files in the game folder are now
+  `rsxr.ini`, `rsxr.log`, `rsxr_headstock*.bin`, the `rsxr\headstock` folder and the `*.rsxrda` files in
+  `chord-diagrams`. The release zip is `rsxr-<version>.zip`. The mod no longer reads the old file names.
+- **New address.** The project moved to [github.com/SomeeName/rs-extended-range](https://github.com/SomeeName/rs-extended-range),
+  and the guides are at [someename.github.io/rs-extended-range](https://someename.github.io/rs-extended-range/).
+  Links to the old repository still work. The old guide site address doesn't.
+- **One chart format.** Extended-range charts are now ordinary charts made N strings wide, in packages named
+  `<name>_rsxr_p.psarc`. Strings are numbered the same way everywhere, starting with the thickest string. Charts
+  made for 1.0.0-beta.4 or earlier no longer load. Six-string guitar and four-string bass charts are not affected.
+- **Chart converter in the zip.** Drag your `dlc` folder onto `tools\rsxr-convert.exe` to convert your old
+  extended-range charts once. It writes a new `<name>_rsxr_p.psarc` next to each old chart and moves the old file
+  into an `old-format` folder, where the game doesn't load it. It leaves official DLC and ordinary customs alone and
+  deletes nothing.
+
+### For chart authors
+
+- The chart format has a public specification, [NATIVE-FORMAT.md](NATIVE-FORMAT.md). It covers the arrangement XML,
+  the manifest, the chart and the package.
+- An extended arrangement's XML is marked with `extendedRange="1"` and `strings="N"` on `<tuning>`. Seven- and
+  eight-string guitar XML from Charter 0.23.3 or newer uses the same string order and only needs that marker. See
+  [Charter XML](CHARTING.md#charter-xml).
+- The charting guide, the chart tools guide and the format diagram were rewritten for the new format.
+
+### Other changes
+
+- The README and all guides were rewritten in plainer English and checked against the code. The charting guide
+  now explains the `Tuning` keys for each instrument, and the known limits are up to date.
+
+<details>
+<summary>Under the hood</summary>
+
+- The code, the files inside the headstock packages and the markers the mod writes into game memory use the RSXR
+  name throughout.
+- The readers for the old chart format were removed, including the old way of storing chord shapes for the extra
+  strings in the chord name. This removes code that only old charts used.
+- The headstock packages contain the same models as before. Only the names inside them changed, so the mod builds
+  the headstock again on the first start.
+
+</details>
 
 ## 1.0.0-beta.4
 

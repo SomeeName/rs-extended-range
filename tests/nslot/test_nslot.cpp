@@ -3,6 +3,7 @@
 #include "test.h"
 #include "testutil.h"
 #include <cstring>
+#include <iterator>
 
 using namespace rsxrns;
 
@@ -107,7 +108,7 @@ TEST(t8_ignores_columns_beyond_the_tuning_and_applies_the_capo_rule) {
 TEST(nslot_without_a_block_keeps_extended_columns_empty) {
     uint8_t song[0x120] = {}, t[kTplSize];
     int16_t tuning[8] = {};
-    const uintptr_t templates[2] = {reinterpret_cast<uintptr_t>(t), reinterpret_cast<uintptr_t>(t + sizeof t)};
+    const uintptr_t templates[2] = {reinterpret_cast<uintptr_t>(t), reinterpret_cast<uintptr_t>(std::end(t))};
 
     std::memcpy(song + 0x94, templates, sizeof templates);
     StockTemplate(t);

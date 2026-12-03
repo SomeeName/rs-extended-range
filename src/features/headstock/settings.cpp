@@ -1,26 +1,37 @@
-// The headstock's settings: [debug] head_cull (developer key, file only) and [assets] (overlay and template). [assets]
-// is read by assetload_config.cpp, head_cull by hooks_debug.cpp.
+// The headstock's settings: [assets] (overlay and template), read by assetload_config.cpp.
 #include "platform/settings.h"
+#include "features/headstock/assetload.h"
 #include "features/headstock/headstock.h"
 #include "platform/uilayout.h"
 #include <cstdio>
+#include <iterator>
 
 namespace {
 using T = RsxrSetType;
 using W = RsxrSetWhen;
 
-void ApplyHead(const RsxrSetValue&) {
-    RsxrHead_SetLive(RsxrSet_Text("debug.head_cull"));
+// [assets] headstocks as the startup read found it (the old name headstock7 counts too), for the overlay.
+int g_switchIni = 1;
+
+void ReadSwitch(const wchar_t* iniPath) {
+    g_switchIni = iniPath ? RsxrAsset_ReadSwitch(iniPath) : 1;
+}
+
+void StartupSwitch(RsxrSetValue& v) {
+    v.i = g_switchIni;
 }
 
 const RsxrSetDef kDefs[] = {
-    // [debug]
-    {"debug.head_cull", L"debug", L"head_cull", T::Text, W::Live, "", 0, 0, "Headstock cull node",
-     "Keep this headstock frame node culled on the 7-string guitar (empty = off).", ApplyHead},
     // [assets]
-    {"assets.headstock7", L"assets", L"headstock7", T::Bool, W::Restart, "1", 0, 1, "Extended headstock models",
+    // Called headstock7 until 1.0.0-beta.7, which is still read when headstocks is not set (RsxrAsset_ReadSwitch).
+    {"assets.headstocks", L"assets", L"headstocks", T::Bool, W::Restart, "1", 0, 1, "Extended headstock models",
      "Extended guitars and basses show the mod's headstock: the file below, else the one in dir. "
      "Applies after a restart.",
+     nullptr, StartupSwitch},
+    {"assets.follow_rsmods_headstock", L"assets", L"follow_rsmods_headstock", T::Bool, W::Restart, "1", 0, 1,
+     "Follow RSMods' Remove Headstock",
+     "When RSMods is installed and its Remove Headstock option is on, every instrument gets the stock headstock, "
+     "which RSMods then hides. Applies after a restart.",
      nullptr},
     {"assets.headstock7_file", L"assets", L"headstock7_file", T::Text, W::Restart, "rsxr_inline7.nif", 0, 0,
      "7-string model file",
@@ -55,15 +66,15 @@ const RsxrSetDef kDefs[] = {
 };
 }  // namespace
 
-const RsxrSetTable kRsxrHeadstockSettings = {kDefs, int(sizeof kDefs / sizeof kDefs[0]), nullptr};
+const RsxrSetTable kRsxrHeadstockSettings = {kDefs, int(std::size(kDefs)), ReadSwitch};
 
 namespace {
 bool LivePeg(char* buf, size_t n) {
     RsxrHeadStats hs{};
 
     RsxrHead_Stats(&hs);
-    std::snprintf(buf, n, "native PegSet: %d built, %d loaded with 7 or 8 pegs, %d with the extra pegs active%s",
-                  hs.pegsets, hs.loaded7, hs.active7, hs.liveOwned ? ", head_cull from the overlay" : "");
+    std::snprintf(buf, n, "native PegSet: %d built, %d loaded with 7 or 8 pegs, %d with the extra pegs active",
+                  hs.pegsets, hs.loaded7, hs.active7);
 
     return g_rsxr_head_on != 0;
 }
@@ -73,8 +84,10 @@ using K = RsxrUiKind;
 
 // clang-format off: one item per line, as the tab shows them
 const RsxrUiItem kUi[] = {
-    RsxrUiPlayer("assets.headstock7", "Extended headstock",
+    RsxrUiPlayer("assets.headstocks", "Extended headstock",
                 "One tuning peg per string on 7- and 8-string guitars and 5- and 6-string basses. Needs a restart."),
+    RsxrUiPlayer("assets.follow_rsmods_headstock", "Follow RSMods' Remove Headstock",
+                "When RSMods' Remove Headstock is on, use the stock headstock so RSMods can hide it. Needs a restart."),
     RsxrUiPlayer("assets.headstock7_wood", "Headstock wood brightness",
                 "Brightness of the extended headstock's wood, 1 = brightest. Applies after a restart."),
     {U::Status, K::OnOff, "extra tuning pegs", LivePeg},
@@ -87,4 +100,4 @@ const RsxrUiItem kUi[] = {
 // clang-format on
 }  // namespace
 
-const RsxrUiTable kRsxrHeadstockUi = {kUi, int(sizeof kUi / sizeof kUi[0])};
+const RsxrUiTable kRsxrHeadstockUi = {kUi, int(std::size(kUi))};

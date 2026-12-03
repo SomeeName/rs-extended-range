@@ -1,4 +1,5 @@
 #include "features/clite/clite.h"
+#include "features/clite/hooks.h"
 #include "features/headstock/headstock.h"
 #include "features/publish/publish.h"
 #include "features/strings/strings.h"
@@ -8,9 +9,6 @@
 #include "test.h"
 #include "testutil.h"
 #include <cstring>
-
-extern "C" void __cdecl Rsxr_Mid_GKC(RsxrMid::Context& c);
-extern "C" void __cdecl Rsxr_Mid_GKM(RsxrMid::Context& c);
 
 TEST(clite_desired_count_follows_the_manifest_keys) {
     CHECK_EQ(rsxrclite::Desired(false, false), 6u);
@@ -117,7 +115,7 @@ TEST(clite_tuner_menu_rebuilds_to_the_picked_tuning_before_the_tuner) {
 
 TEST(clite_needs_the_native_tuner) {
     // The stock tuner session has six slots per string array; a 7-built guitar must not meet it.
-    const uintptr_t sC = g_rsxr_clite, sT = g_rsxr_native_tuner, sP = g_rsxr_publish_ports, sN = g_rsxr_native_publish;
+    rsxrtest::Restore sC(g_rsxr_clite), sT(g_rsxr_native_tuner), sP(g_rsxr_publish_ports), sN(g_rsxr_native_publish);
 
     Rsxr_ResetFeatureFailures();
     g_rsxr_clite = 1;
@@ -131,18 +129,14 @@ TEST(clite_needs_the_native_tuner) {
     CHECK(Rsxr_FeatureDisabled(RsxrFeature::Clite));
     CHECK(!Rsxr_ShouldPatch(*Rsxr_FindHook("GKT"), true, true, true, true));
     Rsxr_ResetFeatureFailures();
-    g_rsxr_clite = sC;
-    g_rsxr_native_tuner = sT;
-    g_rsxr_publish_ports = sP;
-    g_rsxr_native_publish = sN;
 }
 
 TEST(clite_and_publish_go_when_native_pegs_are_lost_at_runtime) {
     // Review F1: a Pegs group failure after the initial configuration (a native PS* hook that fails to prepare/write)
     // must take clite and the ports with it: GKC would write peg request 7/8 while the next round omits the native
     // PegSet.
-    const uintptr_t sC = g_rsxr_clite, sP = g_rsxr_publish_ports, sN = g_rsxr_native_publish, sG = g_rsxr_native_pegset,
-                    sT = g_rsxr_native_tuner;
+    rsxrtest::Restore sC(g_rsxr_clite), sP(g_rsxr_publish_ports), sN(g_rsxr_native_publish), sG(g_rsxr_native_pegset),
+        sT(g_rsxr_native_tuner);
 
     Rsxr_ResetFeatureFailures();
     g_rsxr_clite = 1;
@@ -172,11 +166,6 @@ TEST(clite_and_publish_go_when_native_pegs_are_lost_at_runtime) {
     }
 
     Rsxr_ResetFeatureFailures();
-    g_rsxr_clite = sC;
-    g_rsxr_publish_ports = sP;
-    g_rsxr_native_publish = sN;
-    g_rsxr_native_pegset = sG;
-    g_rsxr_native_tuner = sT;
 }
 
 TEST(clite_sites_follow_the_switch_and_replace_psq1) {

@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
+#include <iterator>
 #include <new>
 static int failAfter = -1;
 void* operator new(size_t n) {
@@ -54,7 +55,7 @@ int main() {
     if (!accepted || !rejected) return 6;
     // Fail in Parse's first vector allocation after the loader cleared a recycled song's store.
     uint8_t song[0x120] = {}, stream[0x1c] = {}, templates[2 * rsxrns::kTplSize] = {}, tuning[14] = {}, cn[0x948] = {};
-    uintptr_t vectors[2] = {reinterpret_cast<uintptr_t>(templates), reinterpret_cast<uintptr_t>(templates + sizeof templates)};
+    uintptr_t vectors[2] = {reinterpret_cast<uintptr_t>(templates), reinterpret_cast<uintptr_t>(std::end(templates))};
     std::memcpy(song + 0x94, vectors, 8);
     vectors[0] = reinterpret_cast<uintptr_t>(tuning); vectors[1] = vectors[0] + sizeof tuning;
     std::memcpy(song + 0x110, vectors, 8);

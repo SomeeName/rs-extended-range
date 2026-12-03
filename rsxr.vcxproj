@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- dinput8.dll: the proxy shell (src/dllmain.cpp, src/proxy.cpp, src/proxy.def) around the mod library
+     (rsxr_core.vcxproj). The shell starts the mod through the host interface (include/rsxr_api.h). -->
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Release|Win32">
@@ -19,30 +21,16 @@
     <WholeProgramOptimization>false</WholeProgramOptimization>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <!-- MASM (ml.exe) for the shared mid-hook thunks and the protect syscall (src/platform/*.asm). -->
-  <ImportGroup Label="ExtensionSettings">
-    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.props" />
-  </ImportGroup>
   <PropertyGroup>
     <TargetName>dinput8</TargetName>
     <!-- No ILT: exports point at the stubs themselves (tools/tests/test_emu.py relies on it). -->
     <LinkIncremental>false</LinkIncremental>
     <OutDir>$(MSBuildThisFileDirectory)bin\$(Configuration)\</OutDir>
     <IntDir>$(MSBuildThisFileDirectory)obj\$(ProjectName)\$(Configuration)\</IntDir>
+    <RsxrCoreLib>$(MSBuildThisFileDirectory)obj\lib\$(Configuration)\rsxr_core.lib</RsxrCoreLib>
   </PropertyGroup>
+  <Import Project="$(MSBuildThisFileDirectory)rsxr.common.props" />
   <ItemDefinitionGroup>
-    <ClCompile>
-      <WarningLevel>Level4</WarningLevel>
-      <!-- /W4 /WX: a new warning fails the build (AGENTS.md "Build and gates"); third_party has warnings off. -->
-      <TreatWarningAsError>true</TreatWarningAsError>
-      <!-- C4405: an inline-asm operand named like a register/mnemonic (`push gs`, `push out`) is not the C variable. -->
-      <TreatSpecificWarningsAsErrors>4405;%(TreatSpecificWarningsAsErrors)</TreatSpecificWarningsAsErrors>
-      <LanguageStandard>stdcpp17</LanguageStandard>
-      <Optimization>MaxSpeed</Optimization>
-      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
-      <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;WIN32_LEAN_AND_MEAN;NOMINMAX;IMGUI_USER_CONFIG="overlay/imconfig_rsxr.h";%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)src;$(MSBuildThisFileDirectory)third_party\imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
@@ -52,28 +40,22 @@
       <BaseAddress>0x5E000000</BaseAddress>
       <RandomizedBaseAddress>false</RandomizedBaseAddress>
       <ImageHasSafeExceptionHandlers>false</ImageHasSafeExceptionHandlers>
+      <!-- /WHOLEARCHIVE: keep every object of the library. Many hook objects are reached only through their
+           dllexport (the emulator tests and check_exports.py need them), not through a reference. -->
+      <AdditionalDependencies>$(RsxrCoreLib);%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalOptions>/WHOLEARCHIVE:$(RsxrCoreLib) %(AdditionalOptions)</AdditionalOptions>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="src\**\*.cpp" />
-    <!-- Every feature has a hooks.cpp / registration.cpp: one object folder per source folder. -->
-    <ClCompile Update="src\features\**\*.cpp" ObjectFileName="$(IntDir)%(RelativeDir)" />
-  </ItemGroup>
-  <!-- Dear ImGui v1.92.9b (MIT, third_party/imgui, unmodified) for the overlay (src/overlay). /Gy so the
-       linker drops what the overlay never calls (and with it the imports it would bring). -->
-  <ItemGroup>
-    <ClCompile Include="third_party\imgui\imgui.cpp;third_party\imgui\imgui_draw.cpp;third_party\imgui\imgui_tables.cpp;third_party\imgui\imgui_widgets.cpp;third_party\imgui\backends\imgui_impl_dx9.cpp;third_party\imgui\backends\imgui_impl_win32.cpp">
-      <WarningLevel>TurnOffAllWarnings</WarningLevel>
-      <FunctionLevelLinking>true</FunctionLevelLinking>
-    </ClCompile>
+    <ClCompile Include="src\dllmain.cpp;src\proxy.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <MASM Include="src\platform\*.asm" />
+    <ProjectReference Include="rsxr_core.vcxproj">
+      <Project>{6F2B7C1E-7A1D-4C55-9B7E-5A1C0D7E7002}</Project>
+      <!-- Linked explicitly above, with /WHOLEARCHIVE. -->
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
   </ItemGroup>
-  <Import Project="$(MSBuildThisFileDirectory)private.props" Condition="Exists('$(MSBuildThisFileDirectory)private.props')" />
   <Import Project="$(MSBuildThisFileDirectory)analyze.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <ImportGroup Label="ExtensionTargets">
-    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.targets" />
-  </ImportGroup>
 </Project>

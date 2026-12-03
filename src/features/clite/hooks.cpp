@@ -75,7 +75,7 @@ extern "C" void __cdecl Rsxr_Mid_GKC(RsxrMid::Context& c) {
     // Peg pool request (+3Ah): PSQ1's 7 with the native PegSet (GKC replaces PSQ1), the count when larger.
     const uint32_t peg = PegWord(PegCount(n, g_rsxr_native_pegset != 0));
 
-    *reinterpret_cast<uint32_t*>(c.esi + 0x3A) = peg;
+    *reinterpret_cast<uint32_t*>(c.esi + kProfilePegWord) = peg;
     c.jump = kGKCResume;
     static unsigned lastLogged = 0;
 
@@ -146,7 +146,7 @@ extern "C" void __cdecl Rsxr_Mid_GKB(RsxrMid::Context& c) {
     *reinterpret_cast<uint8_t*>(c.esi + kProfileCount) = uint8_t(n);
     rsxrcolour::SetBassShift(g_loadPlayer & 1, n > 4);  // the low B's own colour slot for this player (#170)
     // One peg per string; peg 5 / 6 sit on the edited model's Locator_Peg_5 / 6 (rsxr_alt, features/headstock).
-    *reinterpret_cast<uint32_t*>(c.esi + 0x3A) = PegWord(n);
+    *reinterpret_cast<uint32_t*>(c.esi + kProfilePegWord) = PegWord(n);
     c.jump = kGKBResume;
     static unsigned lastLogged = 4;
 
@@ -165,9 +165,7 @@ extern "C" void __cdecl Rsxr_Mid_GKE(RsxrMid::Context& c) {
     }
 
     c.jump = kGKENotEqual;
-    if (RsxrLog_Upto(&g_lines, kLogCap)) {
-        RsxrLog("clite: profiles differ in the string count (%u vs %u) -> guitar rebuild", a, b);
-    }
+    CliteLog("clite: profiles differ in the string count (%u vs %u) -> guitar rebuild", a, b);
 }
 
 // GKL 0x77CE9F in GuitarBindings::GetGuitarStringCount 0x77CE50 (the Lua binding; no native caller): ESI = the
@@ -195,9 +193,7 @@ extern "C" void __cdecl Rsxr_Mid_GKM(RsxrMid::Context& c) {
     _InterlockedExchange(&g_gkmFresh, 1);
 
     if (g_rsxr_clite_mgr != c.ebx) {
-        if (RsxrLog_Upto(&g_lines, kLogCap)) {
-            RsxrLog("clite: guitar manager %08X (was %08X)", c.ebx, unsigned(g_rsxr_clite_mgr));
-        }
+        CliteLog("clite: guitar manager %08X (was %08X)", c.ebx, unsigned(g_rsxr_clite_mgr));
         g_rsxr_clite_mgr = c.ebx;
     }
 }
@@ -217,7 +213,7 @@ static void RebuildPlayer(unsigned player, uintptr_t mgr, unsigned want) {
         before[i] = Read(mgr, i).guitar;
     }
 
-    const int r = reinterpret_cast<EnsureFn>(kEnsureForPlayer)(player, mgr);
+    const int r = reinterpret_cast<EnsureFn>(uintptr_t(kEnsureForPlayer))(player, mgr);
 
     if (r == 1) {
         for (unsigned i = 0; i < 2; ++i) {
@@ -227,9 +223,10 @@ static void RebuildPlayer(unsigned player, uintptr_t mgr, unsigned want) {
         }
 
         _InterlockedIncrement(&g_rebuilds[player & 1]);
-        // Every per-guitar state of a guitar that is gone now (Rsxr_S7Free from the native GuitarStrings free normally
-        // did it while the game released it; this also covers a release that did not pass it). A rebuilt guitar at the
-        // SAME address keeps its fresh state: the free ran for the old object before the new one was built there.
+        // Every per-guitar state of a guitar that is gone now (Rsxr_GuitarStringsFreed from the native GuitarStrings
+        // free normally did it while the game released it; this also covers a release that did not pass it). A rebuilt
+        // guitar at the SAME address keeps its fresh state: the free ran for the old object before the new one was
+        // built there.
         uintptr_t after[2] = {};
 
         for (unsigned i = 0; i < 2; ++i) {
@@ -243,13 +240,11 @@ static void RebuildPlayer(unsigned player, uintptr_t mgr, unsigned want) {
         }
     }
 
-    if (RsxrLog_Upto(&g_lines, kLogCap)) {
-        RsxrLog("clite: EnsureForPlayer(%u) for %u strings -> %d (%s) in %.2f ms on the game thread", player, want, r,
-                r == 1   ? "rebuilt"
-                : r == 0 ? "kept"
-                         : "?",
-                MsSince(t0));
-    }
+    CliteLog("clite: EnsureForPlayer(%u) for %u strings -> %d (%s) in %.2f ms on the game thread", player, want, r,
+             r == 1   ? "rebuilt"
+             : r == 0 ? "kept"
+                      : "?",
+             MsSince(t0));
 }
 
 // RebuildPlayer from the GKT mid-hook (full mode): the game's rebuild runs with the game's x87 control word. A function
@@ -273,9 +268,7 @@ static void StoreBass(const RsxrMid::Context& c, void* obj, uint32_t ret, uint32
         return;
     }
 
-    if (RsxrLog_Upto(&g_lines, kLogCap)) {
-        RsxrLog("clite: bass count %u -> %u (RsxrString4 %d)%s", was, target, has4, mgr ? "" : " - pending");
-    }
+    CliteLog("clite: bass count %u -> %u (RsxrString4 %d)%s", was, target, has4, mgr ? "" : " - pending");
 
     g_rsxr_clite_bass[player & 1] = target;
 
@@ -290,7 +283,7 @@ namespace {
 // What GKT saw for one target tuning store (log only).
 struct GktStore {
     uint32_t player, ret, ret2;
-    const void* obj;
+    void* obj;
     bool has6, has7, menu, songSelect;
     unsigned want, was, tuners;
     const char* mode;
@@ -301,17 +294,16 @@ struct GktStore {
 // GKT's log of a store: what was stored, and why it does not rebuild when a loaded song or a live tuner holds back a
 // rebuild the store would otherwise do.
 void LogStore(const GktStore& s, unsigned target) {
-    if (!target && !s.tuners && s.songs > 0 && RebuildTarget(s.ret, s.player, s.want, s.was, false, false) &&
-        RsxrLog_Upto(&g_lines, kLogCap)) {
-        RsxrLog("clite: tuner menu store while %d song(s) are loaded - NO rebuild under a song; %u strings stay built",
-                s.songs, s.was);
+    if (!target && !s.tuners && s.songs > 0 && RebuildTarget(s.ret, s.player, s.want, s.was, false, false)) {
+        CliteLog("clite: tuner menu store while %d song(s) are loaded - NO rebuild under a song; %u strings stay built",
+                 s.songs, s.was);
     }
 
-    if (!target && s.tuners && RebuildTarget(s.ret, s.player, s.want, s.was, false, s.songs > 0) &&
-        RsxrLog_Upto(&g_lines, kLogCap)) {
-        RsxrLog("clite: %u live tuner(s) of manager %08X hold guitar %08X - NO rebuild while a tuner is open (it would "
-                "update the freed guitar); %u strings stay built, the next listed store decides again",
-                s.tuners, unsigned(s.tunerMgr), unsigned(s.tunerGuitar), s.was);
+    if (!target && s.tuners && RebuildTarget(s.ret, s.player, s.want, s.was, false, s.songs > 0)) {
+        CliteLog(
+            "clite: %u live tuner(s) of manager %08X hold guitar %08X - NO rebuild while a tuner is open (it would "
+            "update the freed guitar); %u strings stay built, the next listed store decides again",
+            s.tuners, unsigned(s.tunerMgr), unsigned(s.tunerGuitar), s.was);
     }
 
     const char* why = s.songSelect   ? ""
@@ -321,22 +313,14 @@ void LogStore(const GktStore& s, unsigned target) {
                                      : " - not the song-select path / a mode entry: no rebuild";
     const bool named = s.mode && !s.songSelect;
 
-    if (RsxrLog_Upto(&g_lines, kLogCap)) {
-        RsxrLog(
-            "clite: target tuning stored (player %u, caller %08X / %08X, tuning %p): RsxrString6 %d RsxrString7 %d -> "
-            "%u strings (current %u)%s%s%s",
-            s.player, s.ret, s.ret2, s.obj, s.has6, s.has7, s.want, s.was, why, named ? ": " : "", named ? s.mode : "");
-    }
+    CliteLog("clite: target tuning stored (player %u, caller %08X / %08X, tuning %p): RsxrString6 %d RsxrString7 %d -> "
+             "%u strings (current %u)%s%s%s",
+             s.player, s.ret, s.ret2, s.obj, s.has6, s.has7, s.want, s.was, why, named ? ": " : "",
+             named ? s.mode : "");
 }
-}  // namespace
 
-// GKT 0x5B6098: after Play_TargetTuningStore_Set in Play_Tuning_SetPlayerTargetTuning (ESI player,
-// [EBP+8] the Tuning JSON object, [EBP+4] the caller).
-extern "C" void __cdecl Rsxr_Mid_GKT(RsxrMid::Context& c) {
-    if (!g_rsxr_clite) {
-        return;
-    }
-
+// What GKT sees at a target tuning store (ESI player, [EBP+8] the Tuning JSON object, [EBP+4] the caller).
+GktStore GatherStore(const RsxrMid::Context& c) {
     GktStore s{};
 
     s.player = c.esi;
@@ -348,20 +332,61 @@ extern "C" void __cdecl Rsxr_Mid_GKT(RsxrMid::Context& c) {
         s.ret2 = 0;
     }
 
-    void* obj = *reinterpret_cast<void**>(c.ebp + 8);
-
-    s.obj = obj;
-    s.has6 = rsxr::HasOffset(obj, "RsxrString6");
-    s.has7 = s.has6 && rsxr::HasOffset(obj, "RsxrString7");
+    s.obj = *reinterpret_cast<void**>(c.ebp + 8);
+    s.has6 = rsxr::HasOffset(s.obj, "RsxrString6");
+    s.has7 = s.has6 && rsxr::HasOffset(s.obj, "RsxrString7");
     s.want = Desired(s.has6, s.has7);
     s.was = unsigned(g_rsxr_clite_desired[s.player & 1]);
     s.mode = ModeEntry(s.ret);
-    s.tunerMgr = *reinterpret_cast<const uintptr_t*>(kTunerMgrGlobal);
+    s.tunerMgr = *reinterpret_cast<const uintptr_t*>(uintptr_t(kTunerMgrGlobal));
     s.tuners = TunersHolding(s.tunerMgr, &s.tunerGuitar);
     s.menu = TunerMenu(s.ret);
     s.songs = s.menu ? RsxrNs_LiveSongs() : 0;
     s.songSelect = AllowedCaller(s.ret) && s.player <= 1;
 
+    return s;
+}
+
+// GKT's guitar part: stores the new build count `target` of the storing player and rebuilds that player's guitar.
+void RebuildGuitar(const RsxrMid::Context& c, const GktStore& s, unsigned target, uintptr_t mgr) {
+    if (s.menu && RsxrLog_Upto(&g_lines, kLogCap)) {
+        RsxrLog("clite: tuner menu tuning with %u strings on a guitar built with %u -> rebuild before the tuner opens",
+                target, s.was);
+    } else if (!s.songSelect && RsxrLog_Upto(&g_lines, kLogCap)) {
+        RsxrLog("clite: leaving song play for %s with a guitar built with %u strings -> rebuild with 6", s.mode, s.was);
+    }
+
+    g_rsxr_clite_desired[s.player & 1] = target;
+
+    if (!mgr) {
+        CliteLog("clite: no guitar manager seen yet - %u strings stay pending", target);
+    } else {
+        RebuildPlayerFcw(c, s.player, mgr, target);
+    }
+}
+
+// GKT's mode-entry part: player 1's guitar goes back to 6 strings and the bass to 4.
+void NormalisePlayer1(const RsxrMid::Context& c, const GktStore& s, uintptr_t mgr) {
+    if (RsxrLog_Upto(&g_lines, kLogCap)) {
+        RsxrLog("clite: leaving song play for %s with player 1's guitar built with %u / bass with %u strings -> "
+                "rebuild with 6 / 4",
+                s.mode, BuildCountOf(mgr, 1), unsigned(g_rsxr_clite_bass[1]));
+    }
+
+    g_rsxr_clite_desired[1] = 6;
+    g_rsxr_clite_bass[1] = 4;
+    RebuildPlayerFcw(c, 1, mgr, 6);
+}
+}  // namespace
+
+// GKT 0x5B6098: after Play_TargetTuningStore_Set in Play_Tuning_SetPlayerTargetTuning (ESI player,
+// [EBP+8] the Tuning JSON object, [EBP+4] the caller).
+extern "C" void __cdecl Rsxr_Mid_GKT(RsxrMid::Context& c) {
+    if (!g_rsxr_clite) {
+        return;
+    }
+
+    const GktStore s = GatherStore(c);
     const uint32_t player = s.player;
     const unsigned target = RebuildTarget(s.ret, player, s.want, s.was, s.tuners != 0, s.songs > 0);
 
@@ -375,48 +400,19 @@ extern "C" void __cdecl Rsxr_Mid_GKT(RsxrMid::Context& c) {
         mgr && s.mode && player == 0 && (NormaliseSlot1(s.ret, BuildCountOf(mgr, 1)) || g_rsxr_clite_bass[1] != 4);
     const bool norm1 = slot1Wide && !s.tuners && s.songs == 0;
 
-    if (slot1Wide && !norm1 && RsxrLog_Upto(&g_lines, kLogCap)) {
-        RsxrLog("clite: player 1's wide guitar / bass NOT normalised on the %s entry (%u live tuner(s), %d song(s))",
-                s.mode, s.tuners, s.songs);
+    if (slot1Wide && !norm1) {
+        CliteLog("clite: player 1's wide guitar / bass NOT normalised on the %s entry (%u live tuner(s), %d song(s))",
+                 s.mode, s.tuners, s.songs);
     }
 
-    StoreBass(c, obj, s.ret, player, mgr, s.tuners != 0, s.songs > 0, target != 0);
-
-    if (!target && !norm1) {
-        return;
-    }
+    StoreBass(c, s.obj, s.ret, player, mgr, s.tuners != 0, s.songs > 0, target != 0);
 
     if (target) {
-        if (s.menu && RsxrLog_Upto(&g_lines, kLogCap)) {
-            RsxrLog(
-                "clite: tuner menu tuning with %u strings on a guitar built with %u -> rebuild before the tuner opens",
-                target, s.was);
-        } else if (!s.songSelect && RsxrLog_Upto(&g_lines, kLogCap)) {
-            RsxrLog("clite: leaving song play for %s with a guitar built with %u strings -> rebuild with 6", s.mode,
-                    s.was);
-        }
-
-        g_rsxr_clite_desired[player & 1] = target;
-
-        if (!mgr) {
-            if (RsxrLog_Upto(&g_lines, kLogCap)) {
-                RsxrLog("clite: no guitar manager seen yet - %u strings stay pending", target);
-            }
-        } else {
-            RebuildPlayerFcw(c, player, mgr, target);
-        }
+        RebuildGuitar(c, s, target, mgr);
     }
 
     if (norm1) {
-        if (RsxrLog_Upto(&g_lines, kLogCap)) {
-            RsxrLog("clite: leaving song play for %s with player 1's guitar built with %u / bass with %u strings -> "
-                    "rebuild with 6 / 4",
-                    s.mode, BuildCountOf(mgr, 1), unsigned(g_rsxr_clite_bass[1]));
-        }
-
-        g_rsxr_clite_desired[1] = 6;
-        g_rsxr_clite_bass[1] = 4;
-        RebuildPlayerFcw(c, 1, mgr, 6);
+        NormalisePlayer1(c, s, mgr);
     }
 }
 
@@ -430,30 +426,6 @@ extern "C" void __cdecl Rsxr_Mid_GKH1(RsxrMid::Context& c) {
     c.eax = (c.eax & ~0xFFu) | use;
     c.ecx &= ~0xFFu;
     c.jump = kGKH1Resume;
-
-    if (use != n) {
-        static volatile long lines = 0;
-
-        if (RsxrLog_Upto(&lines, 12)) {
-            uintptr_t head = 0, past = 0;
-            int flag6 = -1;
-
-            __try {  // log only: what the stock loop would have used for slot 6 (past the 0x38-byte Headstock)
-                head = *reinterpret_cast<const uintptr_t*>(c.ebp - 0x24);
-
-                if (head) {
-                    flag6 = *reinterpret_cast<const uint8_t*>(head + 0x1E);
-                    past = *reinterpret_cast<const uintptr_t*>(head + 0x38);
-                }
-            } __except (Rsxr_FaultFilter(GetExceptionCode())) {
-            }
-
-            RsxrLog(
-                "clite: headstock %08X string segments: info %08X count %u -> loop over %u (stock slot 6 would have "
-                "read loaded[6]=%d at +1Eh and params[6]=%08X at +38h, past the object)",
-                unsigned(head), c.ebx, n, use, flag6, unsigned(past));
-        }
-    }
 }
 
 extern "C" void __cdecl Rsxr_Mid_GKH2(RsxrMid::Context& c) {

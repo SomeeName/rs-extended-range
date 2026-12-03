@@ -3,6 +3,7 @@
 // it reads is there.
 #include "features/frets/hooks.h"
 #include "features/frets/state.h"
+#include "features/scene/scene.h"
 #include "model/instrument.h"
 #include "platform/log.h"
 #include "platform/seh.h"
@@ -126,7 +127,7 @@ void GlowBarRaw(uint8_t* obj) {
 
         // The glow's two bar effects and its box (FRG1).
         if (entity && (hash == 0xAF25DCE0u || hash == 0x68058637u || hash == 0xFA400094u)) {
-            GameSetScale(entity, k);
+            rsxrscene::SetEntityScale(entity, k);
             if (RsxrLog_Once(&g_state.logGlowBar)) {
                 RsxrLog("frets FRG2: fret range glow piece %p (effect %08X) scaled x%.3f", obj, hash, double(k));
             }
@@ -142,8 +143,8 @@ void GlowBarRaw(uint8_t* obj) {
 // +0Ch its effect hash, +10h the entity, created by now. A fret range glow bar FRG1 recorded gets the uniform scale
 // that makes it span all strings (Entity_SetScale; the effect's own scale at +14h does not change its size). The thunks
 // replay `mov eax, [ebx+10h]` / `push 1`.
-extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_FRG2(RsxrMid::Context& c) {
-    uint8_t* obj = reinterpret_cast<uint8_t*>(c.ebx);
+static void GlowBarGuarded(uint32_t reg) {
+    uint8_t* obj = reinterpret_cast<uint8_t*>(reg);
     if (!g_rsxr_frets_on || !obj) {
         return;
     }
@@ -154,20 +155,16 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_FRG2(RsxrMid::Context& c)
     }
 }
 
+extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_FRG2(RsxrMid::Context& c) {
+    GlowBarGuarded(c.ebx);
+}
+
 // FRG3 - 0x40C5E7 in the fret range box's update 0x40C590, right after its entity was first placed (EDI = the box
 // object, hash FA400094, +10h the entity). The box FRG1 recorded gets the same uniform scale as the bars: its bones sit
 // on the two fret centres, its height is the stock model's (#283). The thunk replays `movzx eax, byte [edi+18h]` /
 // `push eax`.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_FRG3(RsxrMid::Context& c) {
-    uint8_t* obj = reinterpret_cast<uint8_t*>(c.edi);
-    if (!g_rsxr_frets_on || !obj) {
-        return;
-    }
-
-    __try {
-        GlowBarRaw(obj);
-    } __except (Rsxr_FaultFilter(GetExceptionCode())) {
-    }
+    GlowBarGuarded(c.edi);
 }
 
 void rsxrfretglue::ResetGlow() {

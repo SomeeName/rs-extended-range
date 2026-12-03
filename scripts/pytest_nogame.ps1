@@ -1,6 +1,6 @@
 <#
     Run pytest as CI does: with RSXR_GAME_FILES pointing at an empty folder, so every test that needs the user's
-    game files (tools/game_files.py) must skip cleanly. The variable is set for this call only.
+    game files (tools/rsxrlib/game_files.py) must skip cleanly. The variable is set for this call only.
       .\scripts\pytest_nogame.ps1                 pytest tools\tests -q -rs
       .\scripts\pytest_nogame.ps1 -k colournative  extra arguments go to pytest
 #>

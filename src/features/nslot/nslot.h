@@ -43,6 +43,8 @@ constexpr uint32_t kTplSize = rsxrext::kTemplateSize;
 constexpr uint32_t kTplFrets = 0x04, kTplFingers = 0x0A, kTplMidi = 0x10, kTplName = 0x28;  // stock template
 constexpr uint32_t kT8Size = 0x80;
 constexpr uint32_t kT8Frets = 0x48, kT8Fingers = 0x50, kT8Midi = 0x58, kT8Slots = 0x78, kT8Used = 0x79;
+constexpr uint8_t kT8UsedExtra = 0xC0;  // the used-string mask bits of slots 6 and 7
+constexpr int kExtraSlot = 6;           // the first slot past the stock six (the 7th string)
 constexpr uint32_t kCnSize = 0x948;
 constexpr uint32_t kCnMask = 0, kCnBends = 0x18, kCnSlideTo = 0x930, kCnSlideUnp = 0x936, kCnVib = 0x93C;  // stock
 constexpr uint32_t kBendSize = 0x184;  // BendData32: 32 x 12-byte values + u32 usedCount (+0x180)
@@ -122,6 +124,11 @@ const uint8_t* RsxrNs_AsC8(const void* cn);
 // Registered T8 lookup, or 0 on a miss. TP13 keeps the stock pointer on a miss; DGS validates membership
 // before reading widened fields. Gameplay readers must use RsxrNs_TplRecord's empty widened fallback instead.
 uint32_t RsxrNs_FindTplRecord(uint32_t begin, uint32_t id);
+// The T8 record for a pointer into a registered stock template vector (a caller that bypassed TP13), or nullptr.
+const uint8_t* RsxrNs_T8ForStockTpl(const void* tpl);
+// The T8 record for template `id` of a registered song, or nullptr when the song has no T8 array or the id is out of
+// range.
+const uint8_t* RsxrNs_T8ForSong(const void* song, uint32_t id);
 // The gameplay TP* / CP* stride redirects (lock-free, integer only: light mid-hooks call them): the song's T8 / C8
 // record for template / ChordNotes `id` of the stock vector `begin`, or an immutable, allocation-free empty T8 / C8
 // when the vector is not registered or the id is out of range. Widened readers must never receive a stock-sized record.
@@ -188,3 +195,7 @@ int RsxrExt_StoredBlocks();
 // always the newest entry, so it is never the one dropped.
 void RsxrExt_Store(const void* song, std::shared_ptr<const rsxrext::Block> b);
 constexpr int kRsxrExtKeep = 8;
+
+// Called first when a song is freed (RsxrNs_OnSongFree), so that other features drop what they keep for it. The
+// pointer is set in src/registry.cpp, so this feature does not include theirs.
+extern void (*const kRsxrNsSongFreed)(void* song);

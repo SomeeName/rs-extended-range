@@ -1,2 +1,2 @@
 #pragma once
-#define RSXR_VERSION "1.0.0-beta.6"
+#define RSXR_VERSION "1.0.0-beta.7"

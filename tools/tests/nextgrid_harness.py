@@ -20,10 +20,10 @@ from unicorn.x86_const import (
     UC_X86_REG_ESP,
 )
 
-import gen_fncopy
+from rsxrlib.pe import load_text
 import gen_nextgrid as ng
 import sitecheck
-import sitetable
+from rsxrlib import sitetable
 from emu_common import CRT_MEMSET, SITES, crt_memset, exe_sections, load_dll, stub_security_cookie, run_checked
 from emu_harness import MID_CALLBACKS, build_mid_entry, install_teb
 
@@ -58,7 +58,7 @@ def note(k: int) -> int:
 
 @lru_cache(maxsize=1)
 def game_text():
-    return gen_fncopy.load_text()
+    return load_text()
 
 
 @lru_cache(maxsize=1)

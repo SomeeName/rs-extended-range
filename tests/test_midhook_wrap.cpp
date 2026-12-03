@@ -3,6 +3,7 @@
 // counts its runs, returns A0 + A1 + ECX (flags from the ADD) in EAX and 5150h in EDX, scribbles over its first
 // argument slot and cleans up with `ret 8` (stdcall) or `ret` (cdecl). A function-entry wrap runs a copy of a small
 // framed function whose prologue is replayed.
+#include "executable.h"
 #include "midhook_run.h"
 #include "platform/midhook.h"
 #include "test.h"
@@ -19,15 +20,11 @@ RsxrMid::Wrap g_wrap;  // the frame the callbacks read (set with the entry)
 // page + 0: stock caller, + 32: hooked caller (its call at + 42), + 64: callee, + 128: the entry, + 448 / + 480: a
 // framed function (stock / hooked copy whose first five bytes jump to the entry).
 struct Page {
-    uint8_t* p = nullptr;
+    rsxrtest::CodePage code;
+    uint8_t* p = code.p;
     bool cdeclConv = false;
 
     explicit Page(bool cdeclCallee) : cdeclConv(cdeclCallee) {
-        p = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
-        if (!p) {
-            return;
-        }
-
         Caller(0, Callee());
         Caller(32, Callee());
         const uint8_t callee[] = {0xff, 0x05, 0,    0,    0,    0,                  // inc [g_calleeRuns]
@@ -51,12 +48,6 @@ struct Page {
         std::memcpy(p + 480, framed, sizeof framed);
         if (cdeclConv) {
             p[448 + sizeof framed - 3] = p[480 + sizeof framed - 3] = 0xc3;
-        }
-    }
-
-    ~Page() {
-        if (p) {
-            VirtualFree(p, 0, MEM_RELEASE);
         }
     }
 

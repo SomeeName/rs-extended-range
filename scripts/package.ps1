@@ -33,7 +33,6 @@ $sectionOrder = 'overlay', 'debug', 'color', 'neck', 'assets', 'chords', 'tuner'
 $extraRows = @(
     [pscustomobject]@{ sec = 'chords'; key = 'diagrams7'; def = '1'; desc = 'Chord diagrams with rows for the seventh and eighth string: 1 (default) writes the native chord-diagram data and swaps in the movies from chord-diagrams, hash-checked against the September 2022 build (any other build keeps the stock diagrams); 0 writes none.' }
     [pscustomobject]@{ sec = 'debug'; key = 'veh_log'; def = '0'; desc = 'Diagnostic: logs the first 40 exceptions through a vectored exception handler. Read at startup.' }
-    [pscustomobject]@{ sec = 'debug'; key = 'alloc_stats'; def = '0'; desc = 'Diagnostic: logs the DLL live/total allocation counts at song start and end. Read at startup.' }
     [pscustomobject]@{ sec = 'debug'; key = 'diagrams_trace'; def = '0'; desc = 'Diagnostic: logs chord-diagram recipe loading and movie swaps. Only used with [chords] diagrams7=1. Read at startup.' }
     [pscustomobject]@{ sec = 'debug'; key = 'spin_probe'; def = '0'; desc = 'Diagnostic: starts a watchdog that samples busy threads (suspends and resumes them briefly). Read at startup.' }
     [pscustomobject]@{ sec = 'debug'; key = 'plain_delay_ms'; def = '0'; desc = 'Test only: starts the plain-PSARC patches this many ms late (at most 30000), so an enabler with its own plain-PSARC support patches first. Read at startup.' }
@@ -41,18 +40,13 @@ $extraRows = @(
     [pscustomobject]@{ sec = 'debug'; key = 'publish_trace'; def = '0'; desc = 'Diagnostic: logs the GridBuild readiness waits of the native layouts (a guitar built with 7/8 strings). Read at startup.' }
     [pscustomobject]@{ sec = 'debug'; key = 'skip_sites'; def = ''; desc = 'Test bisection: comma-separated site IDs that are resolved but not written at startup. Leave empty.' }
     [pscustomobject]@{ sec = 'assets'; key = 'selfbuild'; def = '1'; desc = '1 = build the 7-string headstock model from your own game files at the first guitar load (once; cached in dir). Stock headstock on any failure.' }
-    [pscustomobject]@{ sec = 'test'; key = 'fast'; def = '0'; desc = 'Test only: a song ends on its song page (no results screen).' }
-    [pscustomobject]@{ sec = 'test'; key = 'force_colourblind'; def = '0'; desc = 'Test only: colourblind mode for this session; the profile keeps its setting.' }
-    [pscustomobject]@{ sec = 'test'; key = 'force_lefty'; def = '0'; desc = 'Test only: left-handed guitar for this session; the profile keeps its setting.' }
-    [pscustomobject]@{ sec = 'test'; key = 'force_headstock'; def = ''; desc = 'Test only: headstock type for this session, 33 (3+3) or 6 (6 in-line); empty: the profile''s.' }
 )
 
 # Developer keys: they still work, but the public template leaves them out (docs/DEVELOPMENT.md lists them).
 $devOnly = @(
-    'debug.tuner_autotune', 'debug.head_cull', 'debug.veh_log',
-    'debug.skip_sites', 'debug.alloc_stats', 'debug.diagrams_trace', 'debug.spin_probe', 'debug.plain_delay_ms',
-    'debug.publish_trace', 'window.background', 'test.fast', 'test.force_colourblind', 'test.force_lefty',
-    'test.force_headstock'
+    'debug.tuner_autotune', 'debug.veh_log',
+    'debug.skip_sites', 'debug.diagrams_trace', 'debug.spin_probe', 'debug.plain_delay_ms',
+    'debug.publish_trace'
 )
 
 function Get-CStringValue([string]$raw) {
@@ -263,6 +257,8 @@ function Test-ZipContents([string]$zipPath) {
 
 Push-Location $root
 try {
+    # Loaded here rather than at the top, so the functions above still load on their own (tools\tests\test_package_contents.py).
+    . "$PSScriptRoot\common.ps1"
     $commit = (git -C $root rev-parse --short HEAD).Trim()
     if ($LASTEXITCODE -or -not $commit) { throw 'git rev-parse failed' }
     $template = New-IniTemplate $commit   # fails early, before the long build, if the table moved
@@ -274,13 +270,13 @@ try {
     }
 
     $chordDiagrams = @(Get-ChordDiagramFiles)   # reject stray inputs before building or creating an archive
-    & "$root\build.ps1" -Public   # the shipped DLL leaves out the private extras (src/features/extras/extras.h)
-    if ($LASTEXITCODE) { throw 'build.ps1 failed' }
+    # The shipped DLL leaves out the private extras (src/features/extras/extras.h).
+    Invoke-Checked { & "$root\build.ps1" -Public } 'build.ps1 failed'
 
     $dll = Join-Path $root 'bin\Release\dinput8.dll'
     if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { throw "missing $dll after the build" }
-    & uv run python "$root\tools\check_public_dll.py" $dll   # release guard: no private-only strings in the shipped DLL
-    if ($LASTEXITCODE) { throw 'check_public_dll.py failed: the DLL contains private code' }
+    # This release guard checks that the shipped DLL has no private-only strings.
+    Invoke-Checked { & uv run python "$root\tools\check_public_dll.py" $dll } 'check_public_dll.py failed: the DLL contains private code'
     $headstock = 'rsxr_headstock.bin', 'rsxr_headstock_lh.bin', 'rsxr_headstock_bass.bin',
         'rsxr_headstock_bass_lh.bin', 'rsxr_headstock.LICENSE.md'
     foreach ($h in $headstock) {

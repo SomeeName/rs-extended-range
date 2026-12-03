@@ -9,8 +9,9 @@
 //
 // The keys are not listed here: each feature owns a settings table (RsxrSetTable, features/<name>/settings.cpp) with
 // its keys, defaults, overlay labels and help, and its typed startup read. kRsxrSettingTables (src/settings_tables.cpp)
-// lists every table once; its order is the order of the keys (RsxrSet_Def, Save) and, per ini section, of the release
-// template (scripts/package.ps1 -TemplateOnly, docs/release/SETTINGS.md).
+// lists every table once and hands the list over with RsxrSet_Register; its order is the order of the keys
+// (RsxrSet_Def, Save) and, per ini section, of the release template (scripts/package.ps1 -TemplateOnly,
+// docs/release/SETTINGS.md).
 //
 //  Live         the change reaches the game at once (a global the hooks read every call/frame, or a
 //               setter that hands it to the render/game thread safely).
@@ -61,16 +62,19 @@ struct RsxrSetTable {
     void (*read)(const wchar_t* iniPath);
 };
 
-// Every table, in order (src/settings_tables.cpp).
-extern const RsxrSetTable* const kRsxrSettingTables[];
-extern const int kRsxrSettingTableCount;
+// Hands the platform the list of every table, in order. The app's list (kRsxrSettingTables, src/settings_tables.cpp)
+// registers itself during static initialization, before any other RsxrSet_ function runs. The rows are collected at
+// the first use, so a later call does not change the keys.
+void RsxrSet_Register(const RsxrSetTable* const* tables, int count);
 
 // Runs every table's read in table order (RsxrSet_InitFromIni, once at startup). Returns whether the file
 // exists. An invalid path is logged and every table gets its defaults.
 bool RsxrSet_ReadIni(const wchar_t* iniPath);
 
-// Reads the Bool / Int key of row `id` of `t` with that row's default and upper bound (RsxrConfig_ReadInt: invalid or
-// out of range = 0), so a feature's startup read does not repeat the table's default. A missing row logs and returns 0.
+// Reads the Bool / Int key of row `id` of `t` with that row's default and range, using the same parser as the settings
+// model, so a feature's startup read does not repeat the table's default. A missing key gives the default. A value that
+// is not a whole number or is out of range is logged and gives 0, or the default when 0 is out of the row's range. A
+// missing row logs and returns 0.
 int RsxrSet_ReadTableInt(const RsxrSetTable& t, const char* id, const wchar_t* iniPath);
 // Parses the ini text of the Float row `id` of `t` with the overlay's rules (the whole text a number, within the row's
 // range). True: *out = the number. False (empty, invalid, out of range or no such row): *out = the row's default.
@@ -93,8 +97,13 @@ int RsxrSet_Find(const char* id);
 // startup read): runs every table's read (RsxrSet_ReadIni), then running = value = saved. Applies nothing: Rsxr_Startup
 // sets the globals from the store and the features' reads afterwards. Returns whether the file exists.
 bool RsxrSet_InitFromIni(const wchar_t* iniPath);
-// Back to the built-in defaults (tests), nothing applied.
-void RsxrSet_ResetForTests();
+// Back to the built-in defaults, nothing applied (RsxrSet_InitFromIni starts with it).
+void RsxrSet_ResetToDefaults();
+
+// The same reset under the name the fuzz targets use.
+inline void RsxrSet_ResetForTests() {
+    RsxrSet_ResetToDefaults();
+}
 
 enum class RsxrSetResult : uint8_t { Live, NextSession, Restart, Unchanged, Invalid, Unknown };
 const char* RsxrSet_ResultName(RsxrSetResult r);

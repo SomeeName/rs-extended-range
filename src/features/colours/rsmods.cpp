@@ -1,6 +1,7 @@
 // RSMods found as resource data of the installed XInput proxy (its version resource, or Audio Bridge's export), and
 // the colour settings of its RSMods.ini.
 #include "features/colours/state.h"
+#include "platform/peimage.h"
 #include <windows.h>
 #include <cstring>
 #include <cwchar>
@@ -50,13 +51,8 @@ bool HasExport(HMODULE module, const char* name) {
 
     // A data-file handle is the image base with its low bits set.
     const auto base = reinterpret_cast<const unsigned char*>(reinterpret_cast<uintptr_t>(module) & ~uintptr_t(3));
-    const auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-    if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
-        return false;
-    }
-
-    const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
-    if (nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_EXPORT) {
+    const IMAGE_NT_HEADERS32* nt = RsxrPe_CheckedNt(base);
+    if (!nt || nt->OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_EXPORT) {
         return false;
     }
 

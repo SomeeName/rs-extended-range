@@ -2,6 +2,7 @@
 #include "platform/safecopy.h"
 #include <windows.h>
 #include <algorithm>
+#include <iterator>
 
 namespace {
 bool Refuse(RsxrFrozenRefusal& refusal, RsxrFrozenReason reason, uintptr_t address, uintptr_t value = 0) {
@@ -70,7 +71,7 @@ bool ScanStack(const RsxrFrozenContext& context, const RsxrRange& range, RsxrFro
         }
 
         while (bytes >= sizeof(uintptr_t)) {
-            const size_t count = std::min(bytes / sizeof(uintptr_t), sizeof words / sizeof words[0]);
+            const size_t count = std::min(bytes / sizeof(uintptr_t), std::size(words));
             const size_t copied = count * sizeof(uintptr_t);
             if (!Rsxr_SafeCopy(words, reinterpret_cast<const void*>(cursor), copied)) {
                 return Refuse(refusal, RsxrFrozenReason::CopyFailed, cursor, copied);

@@ -17,12 +17,12 @@ import struct
 import pytest
 from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EBX, UC_X86_REG_ECX, UC_X86_REG_EDI, UC_X86_REG_EDX
 
-from emu_harness import needs_emu
-from emu_harness import DATA, DLL, SNAPSHOT
+from emu_harness import DATA, DLL, HAVE_DIAG, SNAPSHOT
+from game_requirements import requires_emu
 from midhook_oracle import Case, Helper, Spec, oracle_tests
 from midhook_stock import RET_AT, Ref, W, ruled, stock_tests
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 D = DATA + 0x2000  # scratch objects
 ROW = D + 0x100  # a lane cell row: string s's cell at ROW + s * 4Ch
@@ -68,7 +68,7 @@ def r2_case(string: int, v: int, diag: int, carry: bool) -> Case:
         regs={UC_X86_REG_EBX: string * CELL, UC_X86_REG_EDX: edx},
         mem={ROW: lane_row(0x44, *LANES[v])},
         ebp={0x1C: (ROW - edx) & 0xFFFFFFFF, 0x10: 0xAB01, 0x14: 0xCD00 | string, 0x18: 0xEF07, -0x30: 0xC09FAE14},
-        words={"g_rsxr_diag": diag},
+        words={"g_rsxr_diag": diag} if HAVE_DIAG else {},
     )
 
 
@@ -76,7 +76,7 @@ register(
     Spec(
         "R2",
         7,
-        helpers={"Rsxr_DiagNoteHead": Helper(7, deref=((3, 0x94),))},
+        helpers={"Rsxr_DiagNoteHead": Helper(7, deref=((3, 0x94),))} if HAVE_DIAG else {},
         exits=(("resume", 6),),  # after `mov ebx,[ebp-10h]; fstp dword [ebp-24h]`
         fsw="sticky",
     ),
@@ -84,7 +84,7 @@ register(
         r2_case(s, v, d, c)
         for s in (0, 1, 5, 6, 7)
         for v in range(len(LANES))
-        for d in (0, 1, 0x80000000)
+        for d in ((0, 1, 0x80000000) if HAVE_DIAG else (0,))
         for c in (False, True)
         if c or v < 2
     ],

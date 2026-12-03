@@ -1,22 +1,18 @@
+#include "bytes.h"
+#include "extblock_example.h"
 #include "model/extblock.h"
 #include "test.h"
 #include <cstring>
+#include <iterator>
 #include <vector>
 
 using namespace rsxrext;
 
 namespace {
-// docs/architecture/extension-block.md "Example" (rsxr-chart tests/test_extblock.py EXAMPLE_HEX): 7 strings, two
-// templates (string 6 fret 2 finger 1; none), one ChordNotes record (string 6 mask SUSTAIN).
-const uint8_t kExample[] = {
-    'R', 'S', 'X', 'R', 1, 0, 16, 0, 0x4E, 0,    0,    0,    3,    0,    0,    0,   'S', 'T', 'R', 'S',
-    1,   0,   1,   0,   5, 0, 0,  0, 0,    7,    1,    0,    6,    'C',  'H',  'D', 'T', 1,   0,   1,
-    0,   8,   0,   0,   0, 2, 0,  0, 0,    2,    1,    0xFF, 0xFF, 'C',  'H',  'N', 'T', 1,   0,   0,
-    0,   13,  0,   0,   0, 1, 0,  0, 0,    0x00, 0x20, 0,    0,    0xFF, 0xFF, 0,   0,   0,
-};
+constexpr const auto& kExample = rsxrtest::kExtblockExample;
 
 std::vector<uint8_t> Ex() {
-    return std::vector<uint8_t>(kExample, kExample + sizeof kExample);
+    return std::vector<uint8_t>(kExample, std::end(kExample));
 }
 
 Status P(const std::vector<uint8_t>& b, Block* out, uint32_t tpl = 2, uint32_t cn = 1, uint32_t tuning = 7) {
@@ -25,9 +21,7 @@ Status P(const std::vector<uint8_t>& b, Block* out, uint32_t tpl = 2, uint32_t c
     return Parse(b.data(), b.size(), tpl, cn, tuning, out, why, sizeof why);
 }
 
-void PutU32(std::vector<uint8_t>& b, size_t at, uint32_t v) {
-    std::memcpy(b.data() + at, &v, 4);
-}
+using rsxrtest::Put;
 }  // namespace
 
 TEST(extblock_example_parses) {
@@ -120,6 +114,6 @@ TEST(extblock_unknown_sections) {
     std::memcpy(e.data() + 16, "CHDT", 4);  // first section is not STRS
     CHECK(P(e, &b) == Status::Invalid);
     e = Ex();
-    PutU32(e, 12, 4);  // section count past the end
+    Put(e, 12, uint32_t(4));  // section count past the end
     CHECK(P(e, &b) == Status::Invalid);
 }

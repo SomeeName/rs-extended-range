@@ -18,14 +18,15 @@ from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_EDI, UC
 
 import test_midhook_features as feat
 import test_midhook_nslot as ns
-from emu_harness import needs_emu
+from emu_common import dll_image
 from emu_harness import DLL, SNAPSHOT, site_va
+from game_requirements import requires_emu
 from midhook_oracle import EBP, ESP, Case, Sym
 import private_features
 from midhook_stock import RET_AT, Ref, W, assert_want, returning_elsewhere, ruled, stock_tests
-from test_midhook_stock import EXPORTS, NATIVE_PEGSET, STRING6, dword, h, v, with_mem
+from test_midhook_stock import STRING6, dword, h, v, with_mem
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 SPECS = {**feat.SPECS, **ns.SPECS}
 T8_RECORD = "template / ChordNotes lookups return T8 / C8 records, with an empty widened fallback on failure"
@@ -122,16 +123,6 @@ def empty_record(differences, machine, reg: str, size: int, offset: int = 0):
         expected[0x930:0x93C] = b"\xff" * 12
         expected[0x968:0x978] = b"\xff" * 16
     assert raw == bytes(expected)
-
-
-def slot_bound(sid: str, exit_):
-    """PSU1 / PSU2 / PSM1: a native PegSet's slot bound is 8, not its active count."""
-    return Ref(
-        **ruled(
-            lambda c: W("eip", eip=exit_) if "native1" in c.id and int(v(c, "n")) <= h(c, "slot") < 8 else None,
-            NATIVE_PEGSET,
-        )
-    )
 
 
 def whole_function(spec, cases):
@@ -340,7 +331,6 @@ REFS: dict[str, Ref] = {
     ),
     "PUBEDGE": Ref(),
     "PUBGF": Ref(variant=whole_function),
-    **{sid: slot_bound(sid, e) for sid, e in (("PSU1", 6), ("PSU2", "target"), ("PSM1", 0x0A))},
     "LT1": Ref(),
     "AL1": Ref(
         **ruled(
@@ -352,7 +342,7 @@ REFS: dict[str, Ref] = {
                     "final_esp",
                     "regs",
                     "stack",
-                    eip=("abs", EXPORTS["Rsxr_NifHandler"]),
+                    eip=("abs", dll_image()[3]["Rsxr_NifHandler"]),
                     esp=4,
                     regs={"eax": 0x12345678, "ebp": EBP, "esp": ESP},
                 )

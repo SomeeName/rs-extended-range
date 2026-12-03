@@ -26,7 +26,7 @@ flowchart LR
 
 | Piece | What it does | Read more |
 |---|---|---|
-| **Startup** | The DLL forwards the real `dinput8` calls to Windows. A worker thread waits until the game is unpacked in memory, checks that it is the September 2022 build, and then patches it. | [Patch mechanism](architecture/02-patch-mechanism.md) |
+| **Startup** | The DLL forwards the real `dinput8` calls to Windows. A worker thread waits until the game is unpacked in memory, checks which build it is (September 2022 or Learn & Play, by the PE checksum), and then patches it with that build's site table. | [Patch mechanism](architecture/02-patch-mechanism.md) |
 | **Sites** | `sites.json` lists the places the mod changes, with byte patterns and expected stock bytes. If a core site fails, the main patch batch stops. A failure in another feature group can be kept to that group. | [Patch mechanism](architecture/02-patch-mechanism.md), [hook sites](agents/hook-sites.md) |
 | **Hooks** | Each site jumps into a small piece of mod code. That is either a mid-hook, which is plain C++ that sees the CPU registers, or an older assembly stub. Both are checked against the game's own code in an emulator. | [Mid-hook contract](architecture/14-mid-hook-contract-and-cold-site-conversion.md) |
 | **String count** | One model says how many strings the current instrument has. The highway, detection, tuner, chords and headstock all ask it instead of assuming six. | [String-count model](architecture/03-the-string-count-model.md), [eight strings](architecture/12-eight-strings.md) |
@@ -38,7 +38,7 @@ flowchart LR
 You need Windows, Visual Studio Build Tools (toolset v145, Win32), PowerShell and [uv](https://docs.astral.sh/uv/).
 
 ```powershell
-.\build.ps1                     # the DLL and the native unit tests
+.\build.ps1                     # format check, DLL, unit tests, static analysis
 uv run pytest tools\tests -q    # site table and emulator tests
 ```
 

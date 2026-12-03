@@ -8,10 +8,11 @@ import pytest
 from unicorn import UcError
 from unicorn.x86_const import UC_X86_REG_EFLAGS, UC_X86_REG_ESP
 
-from emu_harness import ALL_REGS, CODE, DATA, RET_MAGIC, STACK, Emu, needs_emu
+from emu_harness import ALL_REGS, CODE, DATA, RET_MAGIC, STACK, Emu
+from game_requirements import requires_emu
 from test_midhook_emu import _fp_state, _set_ts
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 STOCK, HOOKED, CALLEE, CALLBACK, ENTRY = CODE + 0x1100, CODE + 0x1000, CODE + 0x4000, CODE + 0x3000, CODE + 0x2000
 SITE = HOOKED + 5

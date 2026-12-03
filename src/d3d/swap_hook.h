@@ -1,4 +1,5 @@
 #pragma once
+#include "d3d/hookutil.h"
 #include "d3d/sehread.h"
 #include <windows.h>
 #include <d3d9.h>
@@ -18,11 +19,7 @@ struct Bound {
 };
 
 struct HookState {
-    SetTex origSet;
-    GetTex origGet;
-    IDirect3DDevice9* dev;  // the device we hooked
-    void** vt;              // its vtable
-    volatile bool installed;
+    rsxrd3d::VtHook vt;             // the device we hooked, its vtable and d3d9's GetTexture (lo) / SetTexture (hi)
     volatile bool deviceOk = true;  // false (sticky) once a candidate is bound on another device
     Bound bound[kStages];           // render thread only
     bool overlayDrawing;            // temporary binds must not change bound[]

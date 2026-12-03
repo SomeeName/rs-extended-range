@@ -3,6 +3,7 @@
 #include "features/frets/frets.h"
 #include "platform/uilayout.h"
 #include <cstdio>
+#include <iterator>
 
 namespace {
 bool LiveFrets(char* buf, size_t n) {
@@ -22,4 +23,4 @@ const RsxrUiItem kUi[] = {
 };
 }  // namespace
 
-const RsxrUiTable kRsxrFretUi = {kUi, int(sizeof kUi / sizeof kUi[0])};
+const RsxrUiTable kRsxrFretUi = {kUi, int(std::size(kUi))};

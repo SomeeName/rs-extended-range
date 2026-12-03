@@ -1,3 +1,4 @@
+#include "executable.h"
 #include "platform/patch.h"
 #include "platform/protect.h"
 #include "test.h"
@@ -5,34 +6,11 @@
 #include <cstring>
 
 namespace {
-// mov eax, imm32; ret
-void EmitReturn(uint8_t* at, uint32_t value) {
-    at[0] = 0xB8;
-    std::memcpy(at + 1, &value, 4);
-    at[5] = 0xC3;
-}
+using rsxrtest::EmitReturn;
 
-struct ExecPage {
-    uint8_t* p;
-
-    ExecPage() {
-        p = static_cast<uint8_t*>(
-            rsxrtest::Must(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE), "VirtualAlloc"));
-        std::memset(p, 0xCC, 4096);
-    }
-
-    ~ExecPage() {
-        Rsxr_ProtectInjectFailure(0, 0);
-        VirtualFree(p, 0, MEM_RELEASE);
-    }
-
-    void Seal() {
-        DWORD old;
-
-        VirtualProtect(p, 4096, PAGE_EXECUTE_READ, &old);
-    }
-
-    int Call(size_t off) { return reinterpret_cast<int(__cdecl*)()>(p + off)(); }
+// The shared page, which also clears an injected VirtualProtect failure before it is freed.
+struct ExecPage : rsxrtest::ExecPage {
+    ~ExecPage() { Rsxr_ProtectInjectFailure(0, 0); }
 
     DWORD Prot() {
         MEMORY_BASIC_INFORMATION mbi{};

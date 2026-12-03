@@ -15,11 +15,12 @@ from unicorn.x86_const import UC_X86_REG_EFLAGS, UC_X86_REG_EIP, UC_X86_REG_ESP
 
 import midhook_survey
 import sitecheck
-from emu_common import DLL, EXE, SITES, needs_exe_and_dll
+from emu_common import DLL, EXE, SITES
 from emu_harness import ALL_REGS, install_teb
-from sitetable import load
+from game_requirements import requires_exe_and_dll
+from rsxrlib.sitetable import load
 
-pytestmark = needs_exe_and_dll
+pytestmark = requires_exe_and_dll
 
 # Sites the encodings above made relocatable (survey: rejected before), one or more per new form.
 SITES_NEW = {
@@ -30,15 +31,12 @@ SITES_NEW = {
     "UP1": "inc al; jb out",
     "PD3": "inc bl; jb out",
     "PD5": "inc bl; inc esi; jb out",
-    "V2": "imul r,r,imm32",
     "CP1": "imul r,r,imm32",
     "CLBA": "imul r,r,imm32; lea",
     "NG1": "imul r,r,imm8",
     "CC3": "test r/m32,imm32 (SIB)",
     "CLBM": "test r/m32,imm32 (SIB)",
     "CS1": "66 mov word [r+disp32]",
-    "PSU1": "66 cmp; jae out",
-    "PSM1": "66 cmp; jae out",
 }
 # Still rejected on purpose (survey reason): none since FCOMP m32 (W) is accepted.
 KNOWN_REJECTED: dict[str, str] = {}

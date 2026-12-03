@@ -5,6 +5,7 @@
 #include "platform/config.h"
 #include "platform/log.h"
 #include "platform/uilayout.h"
+#include <iterator>
 #include <string>
 
 float g_rsxr_spacing[4] = {};
@@ -77,7 +78,7 @@ const RsxrSetDef kDefs[] = {
 };
 }  // namespace
 
-const RsxrSetTable kRsxrSpacingSettings = {kDefs, int(sizeof kDefs / sizeof kDefs[0]), Read};
+const RsxrSetTable kRsxrSpacingSettings = {kDefs, int(std::size(kDefs)), Read};
 
 namespace {
 using U = RsxrUiTab;
@@ -90,4 +91,4 @@ const RsxrUiItem kUi[] = {
 };
 }  // namespace
 
-const RsxrUiTable kRsxrSpacingUi = {kUi, int(sizeof kUi / sizeof kUi[0])};
+const RsxrUiTable kRsxrSpacingUi = {kUi, int(std::size(kUi))};

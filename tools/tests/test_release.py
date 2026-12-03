@@ -23,6 +23,7 @@ def repo(tmp_path):
     root = tmp_path / "release fixture"
     (root / "scripts").mkdir(parents=True)
     shutil.copyfile(SCRIPT, root / "scripts/release.ps1")
+    shutil.copyfile(SCRIPT.with_name("common.ps1"), root / "scripts/common.ps1")
     (root / "docs/release").mkdir(parents=True)
     (root / "docs/release/CHANGELOG.md").write_text(
         "# Changes\n\n## 1.0.0\n\nFirst release: café.\n### Fixes\n- A fix.\n\n## 0.9.0\nOld.\n", encoding="utf-8"

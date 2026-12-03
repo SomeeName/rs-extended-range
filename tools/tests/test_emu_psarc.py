@@ -9,6 +9,8 @@ Nothing is decrypted: the SNG decrypt the stub falls through to is replaced by a
 from __future__ import annotations
 
 import struct
+from functools import lru_cache
+from types import SimpleNamespace
 
 import pytest
 from unicorn import UC_HOOK_CODE
@@ -25,12 +27,29 @@ from unicorn.x86_const import (
 )
 
 from emu_harness import CODE, DATA, STACK, Emu, site_va
+from game_requirements import requires_emu
 
-TOC = site_va("PP_TOC")  # 0x8A3643, mov ecx,10h
-SNGF = site_va("PP_SNGF")  # 0x558C1A, cmp [esp+68h],3
-SNGD = site_va("PP_SNGD")  # 0x558CD4, call SNG decrypt
-TOC_BLOCK, TOC_AFTER = TOC - 3, TOC + 0x4D
-SNGF_OK, SNGF_REJECT = SNGF + 0xB, SNGF + 0xB + 0x636  # jne rel32 0x636 (sites.json expect)
+pytestmark = requires_emu
+
+
+@lru_cache(maxsize=1)
+def va() -> SimpleNamespace:
+    """The PP_* site addresses and the addresses derived from them. They are resolved in the game image on first use,
+    not while pytest imports this module."""
+    toc = site_va("PP_TOC")  # 0x8A3643, mov ecx,10h
+    sngf = site_va("PP_SNGF")  # 0x558C1A, cmp [esp+68h],3
+    sngd = site_va("PP_SNGD")  # 0x558CD4, call SNG decrypt
+    return SimpleNamespace(
+        toc=toc,
+        sngf=sngf,
+        sngd=sngd,
+        toc_block=toc - 3,
+        toc_after=toc + 0x4D,
+        sngf_ok=sngf + 0xB,
+        sngf_reject=sngf + 0xB + 0x636,  # jne rel32 0x636 (sites.json expect)
+    )
+
+
 FRAME = STACK + 0x80000
 REGS = (
     UC_X86_REG_EAX,
@@ -45,17 +64,15 @@ REGS = (
 MARKER = CODE + 0x3000  # the "game decrypt": mov al,5Ah; ret
 
 
-@pytest.fixture(scope="module")
-def emus():
-    stock, patched = Emu(patched=False), Emu(patched=True)
-    patched.uc.mem_write(patched.exports["g_rsxr_skip_PP_TOC"], struct.pack("<I", TOC_AFTER))
+def setup_emus(stock: Emu, patched: Emu):
+    """The extra writes of this module's pair (conftest.emus)."""
+    patched.uc.mem_write(patched.exports["g_rsxr_skip_PP_TOC"], struct.pack("<I", va().toc_after))
     patched.uc.mem_write(MARKER, bytes.fromhex("B0 5A C3"))
     patched.uc.mem_write(patched.exports["g_rsxr_target_PP_SNGD"], struct.pack("<I", MARKER))
-    return stock, patched
 
 
 def test_sites_are_the_known_addresses():
-    assert (TOC, SNGF, SNGD) == (0x8A3643, 0x558C1A, 0x558CD4)
+    assert (va().toc, va().sngf, va().sngd) == (0x8A3643, 0x558C1A, 0x558CD4)
 
 
 def toc_setup(emu: Emu, archive_flags: int):
@@ -83,7 +100,7 @@ def test_toc_encrypted_takes_the_stock_decrypt_path(emus, flags):
     out = []
     for emu in emus:
         _, _, regs = toc_setup(emu, flags)
-        emu.run(TOC_BLOCK, TOC + 5, regs)
+        emu.run(va().toc_block, va().toc + 5, regs)
         out.append(emu.regs(*REGS))
     assert out[0] == out[1]
     assert out[1][2] == 0x10
@@ -95,7 +112,7 @@ def test_toc_plain_skips_the_decrypt_block(emus, flags):
     the stack unchanged (the skipped pushes are what add esp,28h balanced)."""
     _, patched = emus
     toc_ptr, toc, regs = toc_setup(patched, flags)
-    patched.run(TOC_BLOCK, TOC_AFTER, regs)
+    patched.run(va().toc_block, va().toc_after, regs)
     eax, ebx, ecx, edx, esi, edi, ebp, esp = patched.regs(*REGS)
     assert (eax, edx, edi) == (toc_ptr, toc_ptr, toc)
     assert (ebx, ebp, esp) == (0x2222, FRAME, FRAME - 0x200)
@@ -104,10 +121,11 @@ def test_toc_plain_skips_the_decrypt_block(emus, flags):
 def run_sngf(emu: Emu, flags: int) -> int:
     esp = FRAME - 0x400
     emu.uc.mem_write(esp + 0x68, struct.pack("<I", flags))
-    stop = emu.uc.hook_add(UC_HOOK_CODE, lambda uc, a, s, u: uc.emu_stop(), begin=SNGF_REJECT, end=SNGF_REJECT)
+    reject = va().sngf_reject
+    stop = emu.uc.hook_add(UC_HOOK_CODE, lambda uc, a, s, u: uc.emu_stop(), begin=reject, end=reject)
     try:
         emu.uc.reg_write(UC_X86_REG_ESP, esp)
-        emu.uc.emu_start(SNGF, SNGF_OK, count=2000)  # the mid-hook thunk runs a few hundred
+        emu.uc.emu_start(va().sngf, va().sngf_ok, count=2000)  # the mid-hook thunk runs a few hundred
     finally:
         emu.uc.hook_del(stop)
     assert emu.uc.reg_read(UC_X86_REG_ESP) == esp
@@ -117,8 +135,9 @@ def run_sngf(emu: Emu, flags: int) -> int:
 @pytest.mark.parametrize("flags", [0, 1, 2, 3, 4, 0x101, 0xFFFFFFFF])
 def test_sng_flags_accepts_1_and_3(emus, flags):
     stock, patched = emus
-    assert run_sngf(stock, flags) == (SNGF_OK if flags == 3 else SNGF_REJECT)
-    assert run_sngf(patched, flags) == (SNGF_OK if flags in (1, 3) else SNGF_REJECT)
+    ok, reject = va().sngf_ok, va().sngf_reject
+    assert run_sngf(stock, flags) == (ok if flags == 3 else reject)
+    assert run_sngf(patched, flags) == (ok if flags in (1, 3) else reject)
 
 
 def run_sngd(emu: Emu, flags: int, payload: bytes, out_len: int) -> tuple[int, bytes]:
@@ -129,7 +148,7 @@ def run_sngd(emu: Emu, flags: int, payload: bytes, out_len: int) -> tuple[int, b
     esp = FRAME - 0x800
     args = struct.pack("<IIIIII", sng + 8, 16 + len(payload), key, 0x40, out, out_len)
     emu.uc.mem_write(esp, args)
-    emu.run(SNGD, SNGD + 5, {UC_X86_REG_ESP: esp, UC_X86_REG_EAX: 0})
+    emu.run(va().sngd, va().sngd + 5, {UC_X86_REG_ESP: esp, UC_X86_REG_EAX: 0})
     assert emu.uc.reg_read(UC_X86_REG_ESP) == esp
     return emu.uc.reg_read(UC_X86_REG_EAX) & 0xFF, emu.read(out, 64)
 

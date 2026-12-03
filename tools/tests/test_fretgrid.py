@@ -15,13 +15,14 @@ import pytest
 from unicorn import UC_ARCH_X86, UC_HOOK_CODE, UC_MODE_32, UC_PROT_ALL, Uc
 from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_EAX, UC_X86_REG_EIP, UC_X86_REG_ESP
 
-import game_files
-import gen_fncopy
+from rsxrlib import game_files
+from rsxrlib.pe import load_text
 import gen_fretgrid as fg
-from emu_common import CRT_MEMSET, crt_memset, exe_sections, needs_exe, run_checked
+from emu_common import CRT_MEMSET, crt_memset, exe_sections, run_checked
 from emu_harness import install_teb
+from game_requirements import requires_exe
 
-pytestmark = needs_exe
+pytestmark = requires_exe
 
 ROW_S, ROW_N = fg.CELL, fg.CELL_N
 WIRE_S, WIRE_N = fg.WIRE, fg.WIRE_N
@@ -32,7 +33,7 @@ CELL = 0x4C
 
 
 def patched_edits():
-    text, base = gen_fncopy.load_text()
+    text, base = load_text()
     return fg.all_edits(text, base)
 
 
@@ -78,11 +79,11 @@ def test_generated_sites_are_current():
 
 
 def test_no_stock_layout_constant_is_left_in_the_fretgrid_code():
-    """Every 1CC / 1C0 / 2EC0 / 72A0 operand of the listed functions is edited, except V2's (the stub)."""
+    """Every 1CC / 1C0 / 2EC0 / 72A0 operand of the listed functions is edited."""
     ledger = game_files.RESEARCH / "7-string/nslot/evidence/fretgrid-tables/functions.tsv"
     if not ledger.exists():
         pytest.skip("needs the maintainer's local function ledger (not in this repository)")
-    text, base = gen_fncopy.load_text()
+    text, base = load_text()
     edited = {va for va, *_ in fg.all_edits(text, base)}
     md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
     md.detail = True
@@ -108,7 +109,7 @@ def test_no_stock_layout_constant_is_left_in_the_fretgrid_code():
                     off = i.imm_offset if op.type == capstone.x86.X86_OP_IMM else i.disp_offset
                     if i.address + off not in edited:
                         left.append(i.address)
-    assert left == [0x7A69C1]
+    assert left == []
 
 
 def make_guitar(uc, strings, frets):
@@ -264,7 +265,7 @@ def test_constructor_and_reverse_destructor_cover_every_record():
 def test_fgr_sites_are_independent_of_the_other_sites():
     """The early pass (startup.cpp EarlyFretgrid) writes the FGR sites before the rest and keeps the resolve
     result of the unpatched code, so no FGR write may touch bytes another site writes."""
-    text, base = gen_fncopy.load_text()
+    text, base = load_text()
     sites = json.loads((fg.REPO / "sites.json").read_text(encoding="utf-8"))["sites"]
     spans = {"fgr": [], "other": []}
     for s in sites:

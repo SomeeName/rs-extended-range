@@ -13,7 +13,7 @@ constexpr uint32_t kRsxrGatePublish = 1u << 5;   // verified preparation ports: 
 constexpr uint32_t kRsxrGateTuner = 1u << 6;     // the native 8-slot tuner and its prerequisites
 constexpr uint32_t kRsxrGateClite = 1u << 7;
 constexpr uint32_t kRsxrGateNoClite = 1u << 8;
-constexpr uint32_t kRsxrGatePublishTrace = 1u << 9;
+constexpr uint32_t kRsxrGateString7Line = 1u << 9;  // [neck] string7_line (string7/settings.cpp)
 constexpr uint32_t kRsxrGateNoPublish = 1u << 10;
 constexpr uint32_t kRsxrGateChordloops = 1u << 11;
 constexpr uint32_t kRsxrGateColours = 1u << 12;
@@ -21,3 +21,7 @@ constexpr uint32_t kRsxrGateTestVariant = 1u << 13;
 constexpr uint32_t kRsxrGateGlow = 1u << 14;
 constexpr uint32_t kRsxrGateDiagrams = 1u << 15;
 constexpr uint32_t kRsxrGateMenuLoad = 1u << 16;
+// A FretGrid site that startup leaves out of the main batch and writes later on the game thread. It is a marker on
+// top of kRsxrGateFretgrid and switches nothing by itself.
+constexpr uint32_t kRsxrGateFgDeferred = 1u << 17;
+constexpr uint32_t kRsxrGateTones = 1u << 18;

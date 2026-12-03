@@ -15,14 +15,9 @@ param(
     [switch]$Publish
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\common.ps1"
 $root = Split-Path -Parent $PSScriptRoot
 $tag = "v$Version"
-
-function Invoke-Checked([string]$Command, [string[]]$Arguments) {
-    $global:LASTEXITCODE = 0
-    & $Command @Arguments | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "$Command failed (exit $LASTEXITCODE)" }
-}
 
 function Assert-Clean {
     $status = @(git status --porcelain --untracked-files=all)
@@ -59,17 +54,19 @@ try {
 
     Write-Host "Preparing $tag from $commit (static gates)"
     # build.ps1 pins v145 and disables post-build events; package.ps1 builds with it too (-Public).
-    Invoke-Checked (Join-Path $root 'build.ps1') @()
+    $build = Join-Path $root 'build.ps1'
+    Invoke-Checked { & $build | Out-Host } "$build failed (exit {exit})"
     # Unicorn's first-chance exceptions make the faulthandler dump stacks into the log (AGENTS.md "Build and gates").
     if (-not $env:PYTEST_ADDOPTS) { $env:PYTEST_ADDOPTS = '-p no:faulthandler' }
-    Invoke-Checked 'uv' @('run', 'pytest', 'tools\tests', '-q')
-    Invoke-Checked 'uv' @('run', 'python', 'tools\sitecheck.py')
-    Invoke-Checked 'uv' @('run', 'python', 'tools\check_exports.py', 'bin\Release\dinput8.dll')
+    Invoke-Checked { uv run pytest tools\tests -q | Out-Host } 'uv failed (exit {exit})'
+    Invoke-Checked { uv run python tools\sitecheck.py | Out-Host } 'uv failed (exit {exit})'
+    Invoke-Checked { uv run python tools\check_exports.py bin\Release\dinput8.dll | Out-Host } 'uv failed (exit {exit})'
     Assert-Clean
-    Invoke-Checked (Join-Path $PSScriptRoot 'package.ps1') @()
+    $package = Join-Path $PSScriptRoot 'package.ps1'
+    Invoke-Checked { & $package | Out-Host } "$package failed (exit {exit})"
     Assert-Clean
     # package.ps1 rebuilds with -Public: check the exports of the DLL that ships, not only the full build's.
-    Invoke-Checked 'uv' @('run', 'python', 'tools\check_exports.py', 'bin\Release\dinput8.dll')
+    Invoke-Checked { uv run python tools\check_exports.py bin\Release\dinput8.dll | Out-Host } 'uv failed (exit {exit})'
 
     # package.ps1 names its zip after the commit; the release asset carries the version.
     $built = Join-Path $root "dist\rsxr-$short.zip"
@@ -103,11 +100,11 @@ try {
         $remoteExit = $LASTEXITCODE
         if ($remoteExit -eq 0) { throw "Tag $tag already exists on origin." }
         if ($remoteExit -ne 2) { throw "Cannot check origin tag (exit $remoteExit)." }
-        Invoke-Checked 'gh' @('auth', 'status')
+        Invoke-Checked { gh auth status | Out-Host } 'gh failed (exit {exit})'
         Assert-Clean
-        Invoke-Checked 'git' $tagArgs
+        Invoke-Checked { git @tagArgs | Out-Host } 'git failed (exit {exit})'
         try {
-            Invoke-Checked 'gh' $releaseArgs
+            Invoke-Checked { gh @releaseArgs | Out-Host } 'gh failed (exit {exit})'
         } catch {
             # No release was created: do not leave the local tag behind (a retry would stop at "tag already exists").
             git tag -d $tag | Out-Host

@@ -1,7 +1,9 @@
+#define RSXR_ALLOC_COUNTED  // this test supplies RsxrAlloc_Inc / _Dec (features/extras/extras.h)
 #include <windows.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <new>
 static int failArray = -1;
 static bool failHeap = false;
@@ -54,7 +56,7 @@ void RsxrAlloc_Dec(RsxrAllocKind) {
     --arrays;
 }
 
-void RsxrDiagram_Drop(void*) {}
+void (*const kRsxrNsSongFreed)(void* song) = [](void*) {};
 
 extern "C" void __cdecl RsxrDiagram_Bind(void*, void*) {}
 
@@ -175,8 +177,8 @@ int main(int argc, char** argv) {
     const char* mode = argv[1];
     uint8_t song[0x120] = {}, tpl[rsxrns::kTplSize] = {}, cn[rsxrns::kCnSize] = {};
     auto restore = [&]() {
-        Vector(song, 0x94, reinterpret_cast<uintptr_t>(tpl), reinterpret_cast<uintptr_t>(tpl + sizeof tpl));
-        Vector(song, 0xAC, reinterpret_cast<uintptr_t>(cn), reinterpret_cast<uintptr_t>(cn + sizeof cn));
+        Vector(song, 0x94, reinterpret_cast<uintptr_t>(tpl), reinterpret_cast<uintptr_t>(std::end(tpl)));
+        Vector(song, 0xAC, reinterpret_cast<uintptr_t>(cn), reinterpret_cast<uintptr_t>(std::end(cn)));
     };
 
     restore();
@@ -193,7 +195,7 @@ int main(int argc, char** argv) {
     bool reload = !std::strcmp(mode, "reload");
 
     if (reload || !std::strcmp(mode, "partial")) {
-        Vector(song, 0x94, reinterpret_cast<uintptr_t>(tpl), reinterpret_cast<uintptr_t>(tpl + sizeof tpl - 1));
+        Vector(song, 0x94, reinterpret_cast<uintptr_t>(tpl), reinterpret_cast<uintptr_t>(std::end(tpl) - 1));
     } else if (!std::strcmp(mode, "template-copy")) {
         Vector(song, 0x94, 1, 1 + rsxrns::kTplSize);
     } else if (!std::strcmp(mode, "record-copy")) {

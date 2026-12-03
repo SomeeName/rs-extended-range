@@ -6,6 +6,7 @@
 #include "platform/log.h"
 #include "platform/safecopy.h"
 #include "platform/seh.h"
+#include "platform/vcall.h"
 #include <windows.h>
 #include <algorithm>
 
@@ -21,23 +22,26 @@ void RsxrDiagram_Configure(const wchar_t* ini) {
     RsxrDiagramMovie_Configure(ini);
 }
 
+void RsxrDiagram_Disable() {
+    g_rsxr_diagrams = 0;
+}
+
 namespace {
-using Method = void*(__thiscall*)(void*);
-using Find = void*(__thiscall*)(void*, const char*);
-using Ref = void(__thiscall*)(void*);
+// The filter of RefOp, which has always caught access violations only. It stays narrower than Rsxr_FaultFilter
+// because widening it would change which faults are swallowed, and that needs its own decision.
+int AccessViolationOnly(unsigned long code) {
+    return code == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH;
+}
 
 // AddRef (0) / Release (4) through the object's vtable. Guarded: RsxrDiagram_Bind / _Drop call it while holding
-// g_bindingLock, and a fault caught further up (RsxrMid_Guard) would leave the lock held.
-void RefOp(void* p, int offset) {
+// g_bindingLock, and a fault caught further up (RsxrMid_Guard) would leave the lock held. Returns false when the call
+// faulted, and true for a null object, which needs no reference.
+bool RefOp(void* p, int offset) {
     if (!p) {
-        return;
+        return true;
     }
 
-    __try {
-        reinterpret_cast<Ref>((*reinterpret_cast<uintptr_t**>(p))[offset / 4])(p);
-    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
-                                                                 : EXCEPTION_CONTINUE_SEARCH) {
-    }
+    return Rsxr_TryVCall<AccessViolationOnly>(p, offset);
 }
 
 struct Binding {
@@ -55,11 +59,7 @@ void* Dictionary(void* p) {
         return nullptr;
     }
 
-    __try {
-        return reinterpret_cast<Method>((*reinterpret_cast<uintptr_t**>(p))[0x5c / 4])(p);
-    } __except (Rsxr_FaultFilter(GetExceptionCode())) {
-        return nullptr;
-    }
+    return Rsxr_GuardedVCall<Rsxr_FaultFilter, void*>(p, 0x5c);
 }
 
 // A dictionary node's number object (node vtable +54h); null for a null node or a fault.
@@ -68,20 +68,12 @@ void* NodeNumberObject(void* node) {
         return nullptr;
     }
 
-    __try {
-        return reinterpret_cast<Method>((*reinterpret_cast<uintptr_t**>(node))[0x54 / 4])(node);
-    } __except (Rsxr_FaultFilter(GetExceptionCode())) {
-        return nullptr;
-    }
+    return Rsxr_GuardedVCall<Rsxr_FaultFilter, void*>(node, 0x54);
 }
 
 // The chord's "ChordId" node (chord vtable +18h); null for a fault.
 void* ChordIdNode(void* chord) {
-    __try {
-        return reinterpret_cast<Find>((*reinterpret_cast<uintptr_t**>(chord))[0x18 / 4])(chord, "ChordId");
-    } __except (Rsxr_FaultFilter(GetExceptionCode())) {
-        return nullptr;
-    }
+    return Rsxr_GuardedVCall<Rsxr_FaultFilter, void*>(chord, 0x18, "ChordId");
 }
 
 // A dictionary node's number (node vtable +54h, the double at +8) as an integer in [-1, max].
@@ -126,18 +118,14 @@ bool LoadedManifest(void* attributes, void* chord, rsxrdiagram::Shape* shape) {
             continue;
         }
 
-        for (const auto& e : g_rsxr_ns) {
-            if (e.song != reinterpret_cast<uintptr_t>(b.song) || !e.tplBegin || !e.t8 || uint32_t(id) >= e.tplCount) {
-                continue;
-            }
+        const uint8_t* t8 = RsxrNs_T8ForSong(b.song, uint32_t(id));
 
+        if (t8) {
             auto block = RsxrExt_Find(b.song);
-            if (!block || !block->hasTemplates || block->stringCount < 7 || block->stringCount > 8) {
-                continue;
-            }
 
-            ok = rsxrdiagram::MergeManifestT8(reinterpret_cast<const uint8_t*>(e.t8 + id * rsxrns::kT8Size), shape);
-            break;
+            if (block && block->hasTemplates && block->stringCount >= 7 && block->stringCount <= 8) {
+                ok = rsxrdiagram::MergeManifestT8(t8, shape);
+            }
         }
 
         break;
@@ -208,18 +196,9 @@ extern "C" void __cdecl RsxrDiagram_Loaded(void** holder, const uint8_t* tpl) {
     rsxrdiagram::Shape shape;
     const uint8_t* t8 = RsxrNs_AsT8(tpl);
 
-    // Some lesson callers pass a stock-vector pointer directly, bypassing TP13. This mirrors RsxrNs_TplRecord
-    // (features/nslot/hooks.cpp) in reverse: stock template address -> T8 record.
+    // Some lesson callers pass a stock-vector pointer directly, bypassing TP13.
     if (!t8) {
-        for (const auto& e : g_rsxr_ns) {
-            uintptr_t p = reinterpret_cast<uintptr_t>(tpl);
-
-            if (e.tplBegin && e.t8 && p >= e.tplBegin && p < e.tplBegin + e.tplCount * rsxrns::kTplSize &&
-                (p - e.tplBegin) % rsxrns::kTplSize == 0) {
-                t8 = reinterpret_cast<const uint8_t*>(e.t8 + (p - e.tplBegin) / rsxrns::kTplSize * rsxrns::kT8Size);
-                break;
-            }
-        }
+        t8 = RsxrNs_T8ForStockTpl(tpl);
     }
 
     if (rsxrdiagram::FromT8(t8, &shape)) {
@@ -284,8 +263,8 @@ extern "C" void __cdecl RsxrDiagram_Bind(void* song, void* attributes) {
         }
     }
 
-    if (slot) {
-        RefOp(dictionary, 0);
+    // A slot keeps only a dictionary whose AddRef went through, so a later Release always has a reference to drop.
+    if (slot && RefOp(dictionary, 0)) {
         RefOp(slot->dictionary, 4);
         *slot = {song, dictionary};
     }

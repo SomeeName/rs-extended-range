@@ -33,7 +33,7 @@ __declspec(dllexport) void __cdecl RsxrPublish_Configure(int requested);
 __declspec(dllexport) uintptr_t __cdecl RsxrPublish_Target(unsigned kind, uint8_t* reg);
 __declspec(dllexport) int __cdecl RsxrPublish_Classify(uint8_t* tracker, uint8_t* record, int midi, int initial);
 
-// ---- pitch readers (hooks_pitch.cpp, hooks_entries.cpp, hooks_stubs_pitch.cpp); PUBZ0-PUBZ6 (hooks_pitch.cpp)
+// ---- pitch readers (hooks_pitch.cpp, hooks_entries.cpp); PUBZ0-PUBZ6 (hooks_pitch.cpp)
 __declspec(dllexport) uintptr_t __cdecl RsxrPublishPitch_Target(unsigned kind, uint8_t* object);
 __declspec(dllexport) void __cdecl RsxrPublishPitch_ChordTail(int32_t* out8, const uint8_t* tpl,
                                                               const uint8_t* tracker);

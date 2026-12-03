@@ -18,11 +18,11 @@ from unicorn.x86_const import (
     UC_X86_REG_ESI,
 )
 
-from emu_harness import needs_emu
 from emu_harness import DATA, DLL, SNAPSHOT, site_va
+from game_requirements import requires_emu
 from midhook_oracle import Case, Helper, Spec, oracle_tests
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 D = DATA + 0x2000  # scratch objects
 JUNK = 0x5A5A5A00

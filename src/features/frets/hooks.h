@@ -41,8 +41,6 @@ bool Attach(uint8_t* guitar, const float** a0, const float** a1, const float** w
 int ExtraLanes(const uint8_t* guitar);
 int StockFar(const uint8_t* guitar);
 int FarLanes(const uint8_t* guitar);
-// Entity_SetScale 0x7AE2C0.
-void GameSetScale(uint8_t* entity, float k);
 // The glow bars FRG2 has not scaled yet and the glow logs, per song (hooks_glow.cpp).
 void ResetGlow();
 

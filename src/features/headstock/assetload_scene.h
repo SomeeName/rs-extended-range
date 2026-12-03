@@ -48,7 +48,7 @@ inline void DropRef(void* obj) {
 
 // Whether obj is a scene node or mesh (the kinds the headstock culling treats; effects stay).
 inline bool IsNodeOrMesh(const uint8_t* obj) {
-    return rsxrs7d::IsKindOf(obj, "NiNode") || rsxrs7d::IsKindOf(obj, "NiMesh");
+    return rsxrscene::IsKindOf(obj, "NiNode") || rsxrscene::IsKindOf(obj, "NiMesh");
 }
 
 // Calls fn(child) for every non-null child in the first 32 slots of an NiNode, until fn returns false.

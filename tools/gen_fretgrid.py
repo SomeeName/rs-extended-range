@@ -27,9 +27,9 @@ from pathlib import Path
 
 import capstone
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import gen_fncopy  # noqa: E402
-from sitetable import append_missing  # noqa: E402
+from rsxrlib.pe import load_text
+from rsxrlib.gen_common import bytes_sites, run
+from rsxrlib.patterns import hexbytes, unique_pattern
 
 REPO = Path(__file__).resolve().parents[1]
 SITES = REPO / "sites.json"
@@ -102,7 +102,7 @@ READERS = {
     "5B2680 tuner helper": (0x5B2786, 0x5B283D),
     "79E470 note head": (0x79E720,),
     "7A52C0 sustain": (0x7A5520, 0x7A5591),
-    "7A6720 slide": (0x7A697A,),
+    "7A6720 slide": (0x7A697A, 0x7A69C1),
     "7A6FE0 feedback": (0x7A7013, 0x7A7048, 0x7A707B),
     "7A8B10 lane offset": (0x7A8C21,),
 }
@@ -110,7 +110,6 @@ for _fn, _vas in READERS.items():
     for _va in _vas:
         EDITS.append((_va, CELL, CELL_N, _fn, "cell row stride"))
 APPLY = (0x58FD2F, 0x58FDDA)  # ApplyOffset: [eax + disp32] after `add eax, stride`
-EXCLUDED = {0x7A69C1: "inside the V2 site (0x7A69BE, 15 bytes): the V2 stub carries the stride"}
 
 
 def decode(text: bytes, base: int, va: int):
@@ -164,45 +163,14 @@ def all_edits(text: bytes, base: int):
     return out
 
 
-def unique_pattern(text: bytes, base: int, va: int, n: int):
-    """Shortest context window around [va, va+n) that occurs once in .text (exact bytes)."""
-    for pre in (4, 6, 8, 10, 12, 16, 24):
-        for post in (4, 6, 8, 10, 12, 16, 24):
-            a = va - base - pre
-            b = va - base + n + post
-            win = text[a:b]
-            if gen_fncopy.occurs_once(text, win):
-                return a + base, win
-    raise SystemExit(f"{va:08X}: no unique pattern")
-
-
-def site_id(va: int) -> str:
-    return f"FGR{va:06X}"
-
-
 def build_sites():
-    text, base = gen_fncopy.load_text()
-    sites = []
-    for va, exp, wr, fn, role in all_edits(text, base):
-        start, win = unique_pattern(text, base, va, len(exp))
-        sites.append(
-            {
-                "id": site_id(va),
-                "kind": "bytes",
-                "pattern": win.hex(" ").upper(),
-                "offset": f"0x{va - start:X}",
-                "expect": exp.hex(" ").upper(),
-                "write": wr.hex().upper(),
-                "note": f"0x{va:06X} in {fn}: native FretGrid, {role}",
-                "fretgrid": "native",
-            }
-        )
-    return sites
+    text, base = load_text()
+    return bytes_sites(all_edits(text, base), text, base, "FGR", "native FretGrid", "fretgrid")
 
 
 def build_stub_sites():
     """FGRB: the build's "complete" exit (mov eax,2) -> Rsxr_Stub_FGRB fills the local points of cells 6/7."""
-    text, base = gen_fncopy.load_text()
+    text, base = load_text()
     va = 0x58FA25
     exp = bytes.fromhex("B802000000")
     assert text[va - base : va - base + 5] == exp
@@ -235,9 +203,9 @@ def build_stub_sites():
             "id": "FGRB",
             "kind": "jmp",
             "length": 5,
-            "pattern": win.hex(" ").upper(),
+            "pattern": hexbytes(win),
             "offset": f"0x{va - start:X}",
-            "expect": exp.hex(" ").upper(),
+            "expect": hexbytes(exp),
             "note": "0x58FA25 in Rnd_FretGrid_Build 0x58F8A0, the complete exit `mov eax,2` (EBP frame: [ebp+8] grid, "
             "[ebp+0Ch] guitar): native FretGrid, local points of cells 6/7 from cells 0/1",
             "fretgrid": "native",
@@ -256,22 +224,7 @@ def render_inc(sites) -> str:
 
 
 def main(argv):
-    sites = build_sites()
-    extra = build_stub_sites()
-    if "--list" in argv:
-        for s in sites:
-            print(f"{s['id']} {s['expect']:12} -> {s['write']:10} {s['note']}")
-        print(
-            len(sites), "bytes sites +", len(extra), "stub site; excluded:", {f"{k:X}": v for k, v in EXCLUDED.items()}
-        )
-        return 0
-    if "--write" in argv:
-        added = append_missing(SITES, sites + extra)
-        INC.write_text(render_inc(sites), encoding="utf-8", newline="\n")
-        print(f"{added} sites appended ({len(sites)} total), {INC}")
-        return 0
-    print(__doc__)
-    return 0
+    return run(argv, __doc__, build_sites(), build_stub_sites(), SITES, INC, render_inc, widths=(12, 10))
 
 
 if __name__ == "__main__":

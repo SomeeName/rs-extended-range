@@ -215,7 +215,7 @@ above the top string than below the lowest).
 
 ## Headstock model
 
-The code is in `src/features/headstock/assetload*` and `hsbuild.*` (`[assets] headstock7`). The guitar and
+The code is in `src/features/headstock/assetload*` and `hsbuild.*` (`[assets] headstocks`). The guitar and
 its frame entity load once at boot. So the 7-string model (brandless "Facet", authored for this project) is
 merged next to the stock one. When the game's nif handler (AL1 `0x4A8560`) loads a guitar frame, the mod
 loads the model with the same handler under the same resource name. It renames the model `rsxr_alt`, culls

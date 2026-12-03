@@ -1,11 +1,12 @@
 // Chord-diagram movie glue: loads the recipes from chord-diagrams\ and hooks Scaleform's FileOpener::OpenFile, which
 // swaps the three owner movies for an in-memory IFile holding the patched bytes (movie.cpp).
-#include "features/allocstats/allocstats.h"
 #include "features/diagrams/diagrams.h"
+#include "features/extras/extras.h"
 #include "model/memoryfile.h"
+#include "platform/build.h"
 #include "platform/config.h"
 #include "platform/log.h"
-#include "platform/protect.h"
+#include "platform/patch.h"
 #include "platform/safecopy.h"
 #include <windows.h>
 #include <algorithm>
@@ -120,8 +121,8 @@ using FRelease = LONG(__thiscall*)(void*);
 // thiscall, 4 stack args, callee pops 16.
 using OpenFn = void*(__thiscall*)(void*, const char*, void*, int, int);
 OpenFn g_open = nullptr;
-uintptr_t* g_slot = reinterpret_cast<uintptr_t*>(0x121F2D0);
-constexpr uintptr_t kOpenFile = 0xC30330;
+constexpr RsxrVA kSlot{0x121F2D0};
+constexpr RsxrVA kOpenFile{0xC30330};
 
 // Reads all n bytes of the game's IFile into *bytes and seeks back to 0 (the caller only swaps unread
 // streams). May throw (allocation).
@@ -273,14 +274,14 @@ void* __fastcall OpenHook(void* self, void*, const char* url, void* heap, int fl
 DWORD WINAPI InstallThread(void*) {
     // The slot may not hold the stock opener yet (unpack); poll, never write blindly.
     for (int i = 0; i < 60000 / 10; ++i) {
-        if (rsxrdiagram::InstallOpenHook(g_slot, kOpenFile)) {
+        if (rsxrdiagram::InstallOpenHook(reinterpret_cast<uintptr_t*>(uintptr_t(kSlot)), kOpenFile)) {
             return 0;
         }
 
         Sleep(10);
     }
 
-    RsxrLog("diagrams: FileOpener slot never reached 0x%X; movie swap disabled", unsigned(kOpenFile));
+    RsxrLog("diagrams: FileOpener slot never reached 0x%X; movie swap disabled", unsigned(uintptr_t(kOpenFile)));
 
     return 0;
 }
@@ -299,18 +300,17 @@ bool InstallOpenHook(uintptr_t* slot, uintptr_t expect) {
         return false;
     }
 
-    DWORD old;
+    // The original is stored before the slot changes, so a call that comes in right after the write finds it. A write
+    // whose page protection could not be restored still counts, as it did with the old local code.
+    g_open = reinterpret_cast<OpenFn>(expect);
 
-    if (!Rsxr_Protect(slot, 4, PAGE_READWRITE, &old)) {
+    if (!Rsxr_WritePtrAtomic(reinterpret_cast<uintptr_t>(slot), reinterpret_cast<uintptr_t>(&OpenHook), nullptr)
+             .written) {
+        g_open = nullptr;
         RsxrLog("diagrams: cannot unprotect FileOpener slot");
         return false;
     }
 
-    g_open = reinterpret_cast<OpenFn>(*slot);
-    *slot = reinterpret_cast<uintptr_t>(&OpenHook);
-    DWORD tmp;
-
-    Rsxr_Protect(slot, 4, old, &tmp);
     RsxrLog("diagrams: FileOpener::OpenFile hooked (slot %p, original 0x%X)", static_cast<void*>(slot),
             unsigned(expect));
 

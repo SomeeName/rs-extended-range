@@ -3,10 +3,10 @@
 import struct
 import pytest
 from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_EFLAGS, UC_X86_REG_ESP
-from emu_harness import needs_emu
 from emu_harness import (
     ALL_REGS,
     CODE,
+    HAVE_DIAG,
     CS,
     DATA,
     DLL,
@@ -21,8 +21,9 @@ from emu_harness import (
     game_text,
     site_va,
 )
+from game_requirements import requires_emu
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 
 BUILDERS = ["RsxrMid_Build", "RsxrMid_BuildLight", "RsxrMid_BuildSse"]
@@ -44,6 +45,7 @@ def build(emu, raw, source=CODE + 0x1000, callback=CODE + 0x3000, builder="RsxrM
 @pytest.mark.parametrize("sid", ["D2", "D3"])
 @pytest.mark.parametrize("flags", [0x202, 0x2D7, 0xED7])
 @pytest.mark.parametrize("builder", BUILDERS)
+@pytest.mark.skipif(not HAVE_DIAG, reason="needs the diagnostics hooks (private extras)")
 def test_noop_real_site_all_registers_flags_stack(sid, flags, builder):
     emu = Emu(False)
     va = site_va(sid)

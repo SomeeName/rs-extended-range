@@ -22,12 +22,12 @@ from unicorn.x86_const import (
     UC_X86_REG_ESI,
 )
 
-from emu_harness import needs_emu
 from emu_harness import DATA, DLL, SNAPSHOT
+from game_requirements import requires_emu
 from midhook_oracle import EBP, Case, Helper, Spec, oracle_tests
 from midhook_stock import RET_AT, Ref, W, ruled, stock_tests
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 D = DATA + 0x2000  # scratch objects
 SPECS: dict[str, tuple[Spec, list[Case]]] = {}

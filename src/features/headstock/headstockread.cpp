@@ -1,5 +1,7 @@
 #include "features/headstock/headstockread.h"
+#include "platform/build.h"
 #include "platform/log.h"
+#include "platform/peimage.h"
 #include "platform/seh.h"
 #include <windows.h>
 #include <cstdint>
@@ -7,9 +9,8 @@
 
 namespace {
 // September 2022 only: fixed headstock templates read through the game VFS.
-constexpr uint32_t kChecksum = 0x00B13D7C;
-constexpr uintptr_t kFsFrontend = 0x13657C4;  // *: VFS frontend, vtbl +0x10 = Open(path, &file)
-constexpr uintptr_t kPsarcCreate = 0x8A33A0;  // ECX = stream, 6 cdecl args, returns archive
+constexpr RsxrVA kFsFrontend{0x13657C4};  // *: VFS frontend, vtbl +0x10 = Open(path, &file)
+RSXR_GAME_VAR(g_psarcCreate, 0x8A33A0);   // ECX = stream, 6 cdecl args, returns archive
 
 using Open_t = bool(__thiscall*)(void* self, const char* path, void** out);
 using Ref_t = long(__thiscall*)(void* self);
@@ -51,7 +52,7 @@ __declspec(naked) void* __stdcall CallPsarcCreate(void* /*stream*/) {
         push 1
         push 0
         mov ecx, [ebp + 8]
-        mov eax, kPsarcCreate
+        mov eax, dword ptr g_psarcCreate
         call eax
         add esp, 0x18
         pop ebp
@@ -59,6 +60,8 @@ __declspec(naked) void* __stdcall CallPsarcCreate(void* /*stream*/) {
     }
 }
 
+// Catches every exception after logging it, not only the Rsxr_FaultFilter set; narrowing it would change which faults
+// are swallowed, so that needs its own decision.
 int SehFilter(const char* what, const char* name) {
     RsxrLog("headstock: exception in %s (%s) - skipped", what, name ? name : "?");
 
@@ -108,18 +111,14 @@ uint32_t SafeSize(void* file) {
 // SEH kept separate from vector-owning functions (MSVC C2712).
 void* HeadstockFrontend() {
     __try {
-        const auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(GetModuleHandleW(nullptr));
-        if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
+        const IMAGE_NT_HEADERS32* nt = RsxrPe_CheckedNt(GetModuleHandleW(nullptr));
+        const RsxrBuild build = nt ? RsxrBuild_FromChecksum(nt->OptionalHeader.CheckSum) : RsxrBuild::Unknown;
+        // Unknown never matches: in a process that is not the game the address below holds anything.
+        if (build == RsxrBuild::Unknown || build != RsxrBuild_Current()) {
             return nullptr;
         }
 
-        const auto nt =
-            reinterpret_cast<const IMAGE_NT_HEADERS32*>(reinterpret_cast<const uint8_t*>(dos) + dos->e_lfanew);
-        if (nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.CheckSum != kChecksum) {
-            return nullptr;
-        }
-
-        return *reinterpret_cast<void**>(kFsFrontend);
+        return *reinterpret_cast<void**>(uintptr_t(kFsFrontend));
     } __except (Rsxr_FaultFilter(GetExceptionCode())) {
         return nullptr;
     }
@@ -133,7 +132,7 @@ bool ReadHeadstockEntry(void* archive, const char* name, std::vector<uint8_t>& b
 
     AddRef(file);
     const auto size = SafeSize(file);
-    bool ok = size > 0 && size <= (64u << 20);
+    bool ok = size > 0 && size <= kRsxrHeadstockMaxFile;
 
     try {
         if (ok) {

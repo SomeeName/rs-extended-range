@@ -8,11 +8,12 @@ reads strings 6 / 7 from the tail.
 import pytest
 
 import tuner8_harness as h
+from game_requirements import requires_exe_and_dll
 
-pytestmark = pytest.mark.skipif(
-    not (h.EXE.exists() and h.DLL.exists() and h.HEADER.exists()),
-    reason="needs the unpacked exe, the built DLL and the generated copies",
-)
+pytestmark = [
+    requires_exe_and_dll,
+    pytest.mark.skipif(not h.HEADER.exists(), reason="needs the generated copies"),
+]
 
 GUITAR_OPEN = [40, 45, 50, 55, 59, 64, 35, 30]
 OFFS = [0, 0, 0, 0, 0, 0, 0, 0]
@@ -175,10 +176,10 @@ def test_check_modes_walk_the_order(fid, n):
 def test_generated_copies_match_the_unpacked_image():
     """The tracked headers are what tools/gen_tuner8s.py emits (needs keystone: uv run --with keystone-engine)."""
     pytest.importorskip("keystone")
-    import gen_fncopy
+    from rsxrlib.pe import load_text
     import gen_tuner8s
 
-    text, base = gen_fncopy.load_text()
+    text, base = load_text()
     assert gen_tuner8s.render(text, base) == gen_tuner8s.OUT.read_text(encoding="utf-8")
     assert gen_tuner8s.render_ids() == gen_tuner8s.OUT_IDS.read_text(encoding="utf-8")
 

@@ -12,7 +12,7 @@ labels: bug
 
 **Environment**
 - RS Extended Range version:
-- Game build (Steam, September 2022?):
+- Game build (Steam, September 2022 or Learn & Play):
 - CDLC enabler:
 - Other mods (RSMods, RS_ASIO, others):
 - Song / chart and tuning:

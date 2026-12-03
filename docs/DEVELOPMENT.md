@@ -35,7 +35,7 @@ The path table is in [Code structure and repository layout](agents/code-structur
 You need Windows, Visual Studio Build Tools (toolset v145, Win32), PowerShell and [uv](https://docs.astral.sh/uv/).
 
 ```powershell
-.\build.ps1                                      # DLL + C++ unit tests (-NoTests: build only)
+.\build.ps1                                      # format check, DLL, unit tests, static analysis
 uv run pytest tools\tests -q                     # site table + emulator tests
 uv run python tools\sitecheck.py                 # every site resolves in the game image
 uv run python tools\check_exports.py bin\Release\dinput8.dll   # exports, image base, imports
@@ -105,13 +105,15 @@ with REF as fallback). They print `skip: no D3D9 device` only if no device can b
 > stubs against the real x86 code of the game. So they need an unpacked copy of **your own** September
 > 2022 executable at `original\Rocksmith2014.unpacked.exe` (and `Rocksmith2014.analysis.exe` for
 > `sitecheck.py`). The tools look in the nearest folder above the checkout that has an `original\` folder, or in
-> the folder that `RSXR_GAME_FILES` names (`tools/game_files.py`).
+> the folder that `RSXR_GAME_FILES` names (`tools/rsxrlib/game_files.py`).
 >
 > - The executable is VMProtect-packed on disk. The unpacked copy is made from a memory dump of the
 >   running game. That pipeline is not part of this repository.
 > - The image is Ubisoft's property: never commit or share it.
 > - Tests that need it skip when it is missing (`needs original/Rocksmith2014.unpacked.exe`). The
 >   native tests and the pure-Python tests (site table, PSARC reader, release scripts) run without it.
+>   Set `RSXR_REQUIRE_GAME_FILES=1` to make these tests fail when a file is missing, so that a run cannot skip
+>   them without you noticing.
 
 **Pytest notes:**
 
@@ -133,7 +135,7 @@ with REF as fallback). They print `skip: no D3D9 device` only if no device can b
 - `tools\check_exports.py`
 - `pytest tools\tests` with `RSXR_GAME_FILES` pointing at an empty folder
 
-`tools/game_files.py` looks in that folder for the user's own files. These are the unpacked and analysis exe in
+`tools/rsxrlib/game_files.py` looks in that folder for the user's own files. These are the unpacked and analysis exe in
 `original/`, the memory snapshot in `rskeys/snapshot`, and the research ledgers. By default, the folder is the one that contains
 the checkout. A test that needs one of these files skips without it (`emu_common.needs_exe`, the emulator's
 `needs_emu`). If a module reads the exe or snapshot while pytest imports it, the loaders skip the whole module.
@@ -212,12 +214,35 @@ code is unchanged, not that the optimized build is.
 copies, native layout patches, tuner session copies, publish ports).
 
 - They are deterministic, and tests check them (`test_fncopy.py`, `test_tuner8_sites.py`, ...).
+- The Learn & Play tables (`sites_lp.json`, `addrmap_lp.json`, `fncopy_lp.json`, `code_lp.json`) come from the
+  Learn & Play image. After changing a site, an address in the source or a generated copy, regenerate them
+  ([Learn & Play](architecture/learn-and-play.md#generating-the-tables)); `test_lp_tables.py` fails until you do.
 - Never edit generated headers (`src/generated/`, `*.generated.h`) by hand. Change the `tools/gen_*.py` input and regenerate.
 - Re-run a generator only after a deliberate change, then run the full gates.
 - `tools/audit_eight.py` writes `docs/eight-audit.tsv` (ignored by Git). This is a full text search
   for literal 7s and string-6 special cases in the sources.
 - `tools/audit_eight_sites.py [GITREF ...]` lists byte patches whose written bytes bound a string loop
   at 7 or 8.
+
+**Tool overview.** The table lists the tools that the sections above do not describe. Run each one with
+`uv run python tools\<name>.py`.
+
+| Tool | What it does |
+|---|---|
+| `gen_sites.py` | Writes `src/generated/sites.generated.h` from `sites.json`. `build.ps1` runs it on every build. |
+| `gen_fncopy.py` | Generates the relocated copies of the game's string functions for the native string layout. The other generators also import its helpers. |
+| `gen_fretgrid.py` | Generates the in-place patches for the fret grid with room for eight strings. |
+| `gen_nextgrid.py` | Generates the in-place patches for the next-note grid with room for eight strings. |
+| `gen_tuner8.py` | Generates the relocated copies of the tuner functions that read the strings. |
+| `gen_tuner8s.py` | Generates the relocated copies of the tuner session functions for eight strings. |
+| `gen_publish.py` | Generates the function copies and entry sites that publish the string count to the game. |
+| `freeze_stubs.py` | Saves the compiled stubs of a built DLL as a test fixture. The emulator tests compare a new mid-hook with the stub it replaced. |
+| `midhook_survey.py` | Lists the sites in `sites.json` that the mid-hook relocator cannot handle, with the reason for each. |
+| `native_chart.py` | Converts a plain chart package between the stock format and the native format. It is the reference converter for chart tools. |
+| `rsxr_convert.py` | Converts charts made for earlier versions of the mod into the current format. The release ships it as `rsxr-convert.exe`. |
+| `psarc_plain.py` | Reads and writes plain PSARC archives. The converters use it. |
+| `check_public_dll.py` | Checks that the public DLL contains none of the private code. `scripts\package.ps1` runs it. |
+| `mkdocs_hooks.py` | Copies the docs into `site-src/` when the documentation site is built. MkDocs runs it. |
 
 **Offline data pipelines.** These need your own extracted game files and are not shipped:
 
@@ -247,23 +272,17 @@ with `o set <section.key> <value>` over the pipe (`tools/rsoverlay.py`).
 
 | Key | Default | Use |
 |---|---|---|
-| `[debug] diagnostics=1` | `0` | Writes the diagnostic sites D2/D3/D5 and lets R2/R1 log D1/D4 (at most 8 lines per log point and string per song). With 0 they are still resolved (a moved pattern still patches nothing) but not written. A player key too. |
-| `[debug] alloc_stats=1` | `0` | One `allocstats` line per song setup and song end with process private bytes, working set, free address space (32-bit game), handle count and `kind=live/total` counters for every allocation type the DLL owns (`src/features/allocstats/allocstats.*`). Over several songs the "song start" lines must be flat in every `live` value; `merges`, `textures`, `bindalt`, `pegCtors` count objects the game keeps for the life of the process and may rise once per distinct headstock model. Startup-only. |
 | `[debug] tuner_autotune=N` | `0` | Reports each string tuned N seconds (1-30) after selection (test driving without a guitar). Live. |
-| `[debug] head_cull=<node>` | empty | Keeps the named headstock frame node hidden on 7/8-string guitars. Live. |
 | `[debug] veh_log=1` | `0` | Logs the first 40 exceptions, plus a separate budget of 40 in the game, through a vectored exception handler. Startup-only. |
 | `[debug] skip_sites=ID,...` | empty | Test bisection: the listed site IDs are resolved but not written. Startup-only. |
 | `[debug] diagrams_trace=1` | `0` | Logs chord-diagram recipe loading and movie swaps (with `[chords] diagrams7=1`). Startup-only. |
 | `[debug] spin_probe=1` | `0` | A watchdog that samples busy threads (suspends and resumes them briefly). Startup-only. |
 | `[debug] plain_delay_ms=N` | `0` | Starts the plain-PSARC patches N ms late (at most 30000), so an enabler with its own plain-PSARC support patches first; RS Extended Range then logs `provided by the CDLC enabler`. Startup-only. |
 | `[debug] publish_trace=1` | `0` | Logs the GridBuild readiness waits of the native layouts (a guitar built with 7/8 strings). Startup-only. |
-| `[window] background=1` | `0` | The game window never activates itself, and test keys can be sent through the `\\.\pipe\rsxr` pipe ([Overlay (F9)](#overlay-f9)). Startup-only. |
-| `[test] fast=1` | `0` | A song ends on its song page instead of the results screen. Startup-only. |
-| `[test] force_colourblind=1`, `force_lefty=1`, `force_headstock=33\|6` | `0`, `0`, empty | Test variants for the maintainer's in-game smoke runs (`visual7cb`, `visual7lefty`, `visual7hs33`, `visual7hs6`): runtime overrides of the profile's color mode, handedness and headstock type, never saved ([ARCHITECTURE.md section 11](architecture/11-window-input-overlay-logging.md#11-window-input-overlay-logging)). `-1` (or `off` / `rh`) forces the other way. Startup-only; each logs a `variant:` line when the game applies it. |
 
-Live versus startup-only: you can switch `diagnostics` (D1/D4 only), the color and spacing keys and
+Live versus startup-only: you can switch the color and spacing keys and
 `[chords] wide_misses` live in the overlay. Keys that decide which hooks exist, or that size pools at guitar load
-(`string7_line`, `background`, ...), are startup-only. Their label ends in ` *`, and a changed one shows "restart required".
+(`string7_line`, ...), are startup-only. Their label ends in ` *`, and a changed one shows "restart required".
 
 ## Overlay (F9)
 
@@ -283,7 +302,7 @@ The overlay is a Dear ImGui window with one tab bar below the save bar and the r
 - "Save to rsxr.ini" writes only the changed keys.
 
 The overlay renders while the window is unfocused. It takes commands over the `\\.\pipe\rsxr` named pipe, which also
-carries the test keys. This needs `[window] background=1`:
+carries the test keys in private builds:
 
 ```powershell
 uv run python tools\rsoverlay.py show | hide | toggle | save | status
@@ -309,20 +328,19 @@ you find your way:
 | Prefix | Area |
 |---|---|
 | S1-S4 | Detection: tuning at song setup, expected pitch. |
-| R*, BD*, V2, NG* | Lanes, gems, bends, neck targets (the native next-note grid). |
+| R*, BD*, NG* | Lanes, gems, bends, neck targets (the native next-note grid). |
 | N1-N21, GS*, GR*, PS*, PG*, PH* | Seventh string line, ghost, bends, native GuitarStrings and PegSet, peg tint. |
 | F1, B1/B2 | Fret bars, chord frames. |
 | AL1, X_DDSH, X_NF* | Headstock model merge, texture registration. |
 | T*, TS*, TS8*, TU8*, L1/L2, PK/PE | Tuner (legacy phases and the native session copies). |
 | TJ, TU/TUT, TN | Tuning names. |
+| TSUM, TFLT | Song list sort, group headers and tuning filter for extended charts. |
 | TP*, CP*, NR*, NS*, CT*, MD*, RQ*, AM*, EV*, BT1/CS1, AG*, UP*, PD*, XB1 | Native N-slot chords and extension block. |
 | PN1, JM1, XI1 | Native package format: package magic, manifest text, chart body ([NATIVE-FORMAT.md](NATIVE-FORMAT.md)). |
 | FGR*, PUB*, NG*, PA*, PM*, PC*, PE0 | Native FretGrid, publication, next-note grid, pitch. |
 | GK* | C-lite guitar build (count, equality, trigger, manager, Lua count, headstock loop clamps). |
 | DGM, DGS, DGB, TP13 | Chord diagram data. |
 | PP_* | Plain PSARC. |
-| SE1-SE3 | Song end log. |
-| TVCB, TVGP | Test variants (written only with a `[test] force_*` key on). |
 | `X_*` | References, never written: game globals and callees (`ref`, `callref`). |
 
 Counting rule: if a site does not resolve, its feature group is disabled before anything is written. If a core site,

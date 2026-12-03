@@ -3,6 +3,7 @@
 #include "model/tuning.h"
 #include <windows.h>
 #include <cstdio>
+#include <iterator>
 
 namespace {
 SRWLOCK g_lock = SRWLOCK_INIT;
@@ -34,7 +35,7 @@ void RsxrStatus_SetSong(int entries, int strings, bool bass, bool active, const 
     g_song.active = active;
     g_song.t6 = active && tuning && entries > 6 ? tuning[6] : 0;  // tuning holds `entries` values
 
-    for (int i = 0; i < int(sizeof g_song.tuning / sizeof g_song.tuning[0]); ++i) {
+    for (int i = 0; i < int(std::size(g_song.tuning)); ++i) {
         g_song.tuning[i] = tuning && i < entries ? tuning[i] : 0;
     }
 
@@ -77,7 +78,7 @@ int RsxrStatus_SongRows(const RsxrSongStatus& s, RsxrStatusRow* rows, int max) {
     char tun[64] = {};
     size_t len = 0;
 
-    for (int k = 0; k < s.entries && k < int(sizeof s.tuning / sizeof s.tuning[0]) && len + 8 < sizeof tun; ++k) {
+    for (int k = 0; k < s.entries && k < int(std::size(s.tuning)) && len + 8 < sizeof tun; ++k) {
         len += size_t(std::snprintf(tun + len, sizeof tun - len, "%s%d", k ? " " : "", int(s.tuning[k])));
     }
 

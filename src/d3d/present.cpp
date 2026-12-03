@@ -4,6 +4,7 @@
 #include "d3d/swap.h"
 #include "platform/seh.h"
 #include <cstdint>
+#include <intrin.h>
 
 extern "C" HRESULT __stdcall Rsxr_PresentHook(IDirect3DDevice9* dev, const RECT* src, const RECT* dst, HWND wnd,
                                               const RGNDATA* dirty);
@@ -37,11 +38,7 @@ constexpr unsigned kSlotReset = 16, kSlotPresent = 17;
 using Present_t = HRESULT(__stdcall*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
 using Reset_t = HRESULT(__stdcall*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
 
-Present_t g_origPresent;
-Reset_t g_origReset;
-IDirect3DDevice9* g_dev;
-void** g_vt;
-volatile bool g_installed;
+rsxrd3d::VtHook g_hook;
 volatile bool g_dead;  // a callback faulted: no callback any more
 RsxrPresentCallbacks g_cb;
 volatile LONG g_frames, g_faults;
@@ -52,9 +49,13 @@ const rsxrd3d::VtSlotPair kSlots{
     {reinterpret_cast<uintptr_t>(&Rsxr_Thunk_Reset), reinterpret_cast<uintptr_t>(&Rsxr_Thunk_Present)}};
 static_assert(kSlotPresent == kSlotReset + 1, "VtSlotPair hooks two neighbouring slots");
 
-// d3d9's entry points of slots 16/17.
-rsxrd3d::SlotValues Orig() {
-    return {reinterpret_cast<uintptr_t>(g_origReset), reinterpret_cast<uintptr_t>(g_origPresent)};
+// d3d9's entry points of slots 16 (Reset) and 17 (Present).
+Reset_t OrigReset() {
+    return reinterpret_cast<Reset_t>(g_hook.orig.lo);
+}
+
+Present_t OrigPresent() {
+    return reinterpret_cast<Present_t>(g_hook.orig.hi);
 }
 
 void Fault(const char* where) {
@@ -95,6 +96,29 @@ void CallBeforeReset(IDirect3DDevice9* dev) {
     }
 }
 
+// Issue #490: the game's own Reset failed with D3DERR_INVALIDCALL once and kept failing. Logs the parameters of the
+// first successful Reset and of the first failed ones, so the next occurrence shows whether they differ.
+void LogReset(HRESULT hr, const D3DPRESENT_PARAMETERS* pp, const void* caller) {
+    static volatile LONG s_ok = 0, s_failed = 0;
+    volatile LONG* const count = SUCCEEDED(hr) ? &s_ok : &s_failed;
+
+    if (InterlockedIncrement(count) > (SUCCEEDED(hr) ? 1 : 5)) {
+        return;
+    }
+
+    if (!pp) {
+        LogQuiet("overlay: Reset from %p -> %08lX without parameters", caller, hr);
+        return;
+    }
+
+    LogQuiet("overlay: Reset from %p -> %08lX: %ux%u fmt %u x%u windowed %d swap %u flags %08lX refresh %u interval "
+             "%08X depth %d/%u ms %u window %p",
+             caller, hr, pp->BackBufferWidth, pp->BackBufferHeight, unsigned(pp->BackBufferFormat), pp->BackBufferCount,
+             pp->Windowed, unsigned(pp->SwapEffect), pp->Flags, pp->FullScreen_RefreshRateInHz,
+             pp->PresentationInterval, pp->EnableAutoDepthStencil, unsigned(pp->AutoDepthStencilFormat),
+             unsigned(pp->MultiSampleType), static_cast<void*>(pp->hDeviceWindow));
+}
+
 void CallAfterReset(IDirect3DDevice9* dev, HRESULT hr) {
     __try {
         g_cb.afterReset(dev, hr);
@@ -107,22 +131,26 @@ void CallAfterReset(IDirect3DDevice9* dev, HRESULT hr) {
 extern "C" HRESULT __stdcall Rsxr_PresentHook(IDirect3DDevice9* dev, const RECT* src, const RECT* dst, HWND wnd,
                                               const RGNDATA* dirty) {
     InterlockedIncrement(&g_frames);
-    if (dev == g_dev && !g_dead && g_cb.onPresent) {
+    if (dev == g_hook.dev && !g_dead && g_cb.onPresent) {
         CallPresent(dev);
     }
 
-    return g_origPresent(dev, src, dst, wnd, dirty);
+    return OrigPresent()(dev, src, dst, wnd, dirty);
 }
 
 extern "C" HRESULT __stdcall Rsxr_ResetHook(IDirect3DDevice9* dev, D3DPRESENT_PARAMETERS* pp) {
     // beforeReset must run even after a fault elsewhere: our DEFAULT-pool objects would make the game's
     // Reset fail. Its own fault only stops the callbacks.
-    const bool ours = dev == g_dev;
+    const bool ours = dev == g_hook.dev;
 
     if (ours && g_cb.beforeReset) {
         CallBeforeReset(dev);
     }
-    const HRESULT hr = g_origReset(dev, pp);
+    const HRESULT hr = OrigReset()(dev, pp);
+
+    if (ours) {
+        LogReset(hr, pp, _ReturnAddress());
+    }
 
     if (ours && !g_dead && g_cb.afterReset) {
         CallAfterReset(dev, hr);
@@ -136,53 +164,34 @@ bool RsxrPresent_InstallOn(void* device, const RsxrPresentCallbacks& cb) {
         return false;
     }
 
-    void** vt = *static_cast<void***>(device);
-    if (kSlots.Ours(vt)) {
-        return true;  // idempotent
-    }
-
-    if (g_installed) {
-        LogQuiet("overlay: device %p has another vtable %p (hooked %p): not hooked", device, static_cast<void*>(vt),
-                 static_cast<void*>(g_vt));
-        return false;
+    const rsxrd3d::VtInstall start = g_hook.Begin(kSlots, device);
+    if (start != rsxrd3d::VtInstall::New) {
+        return start == rsxrd3d::VtInstall::Done;
     }
 
     char modPresent[MAX_PATH], modReset[MAX_PATH];
 
-    ModuleName(vt[kSlotPresent], modPresent, sizeof modPresent);
-    ModuleName(vt[kSlotReset], modReset, sizeof modReset);
-    g_origPresent = reinterpret_cast<Present_t>(vt[kSlotPresent]);
-    g_origReset = reinterpret_cast<Reset_t>(vt[kSlotReset]);
+    ModuleName(reinterpret_cast<void*>(g_hook.orig.hi), modPresent, sizeof modPresent);
+    ModuleName(reinterpret_cast<void*>(g_hook.orig.lo), modReset, sizeof modReset);
     g_cb = cb;
-    g_dev = static_cast<IDirect3DDevice9*>(device);
-    g_vt = vt;
     g_dead = false;
-
-    if (!kSlots.Write(device, vt, Orig())) {
-        g_dev = nullptr;
-        g_vt = nullptr;
+    if (!g_hook.Finish(kSlots)) {
         return false;
     }
 
-    g_installed = true;
     LogQuiet("overlay: device %p vtable %p: Present slot %p (%s) Reset slot %p (%s) -> hooked", device,
-             static_cast<void*>(vt), reinterpret_cast<void*>(g_origPresent), modPresent,
-             reinterpret_cast<void*>(g_origReset), modReset);
+             static_cast<void*>(g_hook.vt), reinterpret_cast<void*>(OrigPresent()), modPresent,
+             reinterpret_cast<void*>(OrigReset()), modReset);
 
     return true;
 }
 
 void RsxrPresent_Recheck() {
-    static bool foreignLogged = false;
-    if (!g_installed || !g_vt) {
-        return;
-    }
-
-    kSlots.Recheck(g_dev, g_vt, Orig(), g_mem, &foreignLogged);
+    g_hook.Recheck(kSlots, g_mem);
 }
 
 bool RsxrPresent_Installed() {
-    return g_installed;
+    return g_hook.installed;
 }
 
 unsigned long RsxrPresent_Frames() {
@@ -194,16 +203,8 @@ unsigned long RsxrPresent_Faults() {
 }
 
 void RsxrPresent_UninstallForTests() {
-    if (g_vt) {
-        kSlots.Restore(g_vt, Orig());
-    }
-
-    g_vt = nullptr;
-    g_dev = nullptr;
-    g_origPresent = nullptr;
-    g_origReset = nullptr;
+    g_hook.Uninstall(kSlots);
     g_cb = {};
-    g_installed = false;
     g_dead = false;
     g_frames = 0;
     g_faults = 0;

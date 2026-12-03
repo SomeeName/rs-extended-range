@@ -60,7 +60,7 @@ void RsxrHead_ForgetWidth(const uint8_t* guitar) {
 void RsxrHead_Width(uint8_t* guitar, bool extended) {
     uint8_t* head = Rsxr_SafeRead<uint8_t*>(guitar, kGuitarHead);
     uint8_t* frame = Rsxr_SafeRead<uint8_t*>(head, kHeadFrame);
-    uint8_t* root = frame ? rsxrs7d::EntityRoot(frame) : nullptr;
+    uint8_t* root = frame ? rsxrscene::EntityRoot(frame) : nullptr;
     const float k = extended ? RsxrSpacing_Factor(Rsxr_SafeRead<uint8_t*>(guitar, kGuitarInfo)) : 1.0f;
     Width* w = guitar ? Find(guitar) : nullptr;
 

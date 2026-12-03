@@ -9,6 +9,9 @@
 // internal form (string0-string5 in the game's slot order plus the RsxrString keys), so the text is rewritten before
 // the game's JSON parser sees it. Pure text in, text out; no game memory.
 namespace rsxrnative {
+// The longest manifest text RewriteManifest accepts, in bytes; the native hooks measure the game's buffer with it.
+constexpr size_t kMaxManifestText = 16u << 20;
+
 struct ManifestStats {
     int rewritten = 0;  // native arrangements rewritten
     int bad = 0;        // marked native but not valid: made harmless (a six-entry Tuning), see RewriteManifest

@@ -7,11 +7,13 @@
 #include "features/tuner/tuner.h"
 #include "features/tuner/tuner8_specs.generated.h"
 #include "model/instrument.h"
+#include "platform/build.h"
 #include "platform/fncopy.h"
 #include "platform/log.h"
 #include "platform/seh.h"
 #include <windows.h>
 #include <cstring>
+#include <iterator>
 
 // The native tuner session's code copies: three GuitarStrings readers (TU8H / TU8C / TU8A, tools/gen_tuner8.py) and
 // the UI_PlayerTuner methods (TS8*, tools/gen_tuner8s.py), built from the live code at startup, and the entry
@@ -32,8 +34,10 @@ struct Tu8Spec {
     const char* id;
     uintptr_t va;
     unsigned stockLen, hash, entry, sess;
-    const unsigned char* code;
-    unsigned len;
+    const RsxrCodePiece* pieces;  // the copy from the live stock function and our bytes (platform/fncopy.h)
+    unsigned nPieces;
+    const unsigned char* ours;
+    unsigned nOurs, len;
     const Tu8Rel* rels;
     unsigned nrels;
 };
@@ -179,12 +183,18 @@ extern "C" uintptr_t __cdecl RsxrTuner8_SessTarget(uint32_t index, const uint32_
 // ---- startup ----
 namespace {
 // Copies the code of every session spec (pass 1: the copies call each other, so all exist before any is relocated).
+// The stock function of each copy in the running build and its Learn & Play overlay (nullptr on September 2022).
+uintptr_t g_stock[kTu8SpecCount];
+const RsxrCodeLp* g_lp[kTu8SpecCount];
+
 bool AllocSessionCopies() {
     for (int k = 0; k < kTu8SpecCount; ++k) {
         const Tu8Spec& s = kTu8Specs[k];
 
-        if (RsxrFn_Fnv(reinterpret_cast<const uint8_t*>(s.va), s.stockLen) != s.hash) {
-            RsxrLog("tuner8: %s bytes at %08X differ from the generated copy - native_tuner off", s.id, unsigned(s.va));
+        g_stock[k] = RsxrCode_Stock(s.id, s.va, s.stockLen, s.hash, s.nrels, &g_lp[k]);
+
+        if (!g_stock[k]) {
+            RsxrLog("tuner8: %s bytes differ from the generated copy - native_tuner off", s.id);
             return false;
         }
 
@@ -194,7 +204,13 @@ bool AllocSessionCopies() {
             return false;
         }
 
-        std::memcpy(p, s.code, s.len);
+        if (!RsxrCode_Assemble(g_stock[k], s.stockLen, s.pieces, s.nPieces, s.ours, s.nOurs, p, s.len)) {
+            RsxrLog("tuner8: %s pieces do not fit - native_tuner off", s.id);
+            VirtualFree(p, 0, MEM_RELEASE);
+            return false;
+        }
+
+        RsxrCode_PatchLp(g_lp[k], p, s.len);
         g_state.sessCopy[k] = reinterpret_cast<uintptr_t>(p);
     }
 
@@ -208,7 +224,7 @@ bool LinkSessionCopy(int k) {
     auto* p = reinterpret_cast<unsigned char*>(g_state.sessCopy[k]);
 
     for (unsigned r = 0; r < s.nrels; ++r) {
-        uintptr_t t = s.rels[r].target;
+        uintptr_t t = RsxrCode_Target(g_lp[k], r, s.rels[r].target);
 
         if (t >= kTu8Sym && t < kTu8Sym + 0x100) {
             t = SymAddress(t);
@@ -231,9 +247,9 @@ bool LinkSessionCopy(int k) {
     if (s.entry) {
         unsigned char* t = p + s.len;
 
-        std::memcpy(t, reinterpret_cast<const void*>(s.va), s.entry);
+        std::memcpy(t, reinterpret_cast<const void*>(g_stock[k]), s.entry);
         t[s.entry] = 0xE9;
-        const int32_t back = int32_t(s.va + s.entry - reinterpret_cast<uintptr_t>(t + s.entry + 5));
+        const int32_t back = int32_t(g_stock[k] + s.entry - reinterpret_cast<uintptr_t>(t + s.entry + 5));
 
         std::memcpy(t + s.entry + 1, &back, 4);
         g_state.sessTramp[k] = reinterpret_cast<uintptr_t>(t);
@@ -287,7 +303,7 @@ bool RsxrTuner8_BuildCopies() {
 
     // Labels 0..5: the stock table 0x12E8644 (read, never written).
     __try {
-        const uintptr_t* stock = reinterpret_cast<const uintptr_t*>(0x12E8644);
+        const uintptr_t* stock = reinterpret_cast<const uintptr_t*>(Rsxr_GameVA(0x12E8644));
 
         for (int s = 0; s < 6; ++s) {
             g_rsxr_tu8_labels[s] = stock[s];

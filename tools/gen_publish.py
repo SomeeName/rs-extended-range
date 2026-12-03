@@ -7,6 +7,7 @@ No archive or game-folder access. The reviewed edits are local to this checkout.
 from pathlib import Path
 import struct
 import gen_fncopy as fc
+from rsxrlib.pe import load_text
 
 REPO = Path(__file__).resolve().parents[1]
 OUT = REPO / "src/features/publish/publish_specs.generated.h"
@@ -37,30 +38,16 @@ FNS = [
             0x4E58EE: ("bytes", "0F BF 4E 44", "0F BF 4E 58"),
         },
     ),
-    fc.Fn(
-        "PUBWU",
-        0x58E790,
-        0x58E820,
-        arrays=False,
-        edits={
-            0x58E7A2: ("call", "g_rsxr_callin_PubWireCount", 7),
-        },
-    ),
 ]
 
 
 def results():
-    text, base = fc.load_text()
+    text, base = load_text()
     return [(f, *fc.build(f, text, base)) for f in FNS]
 
 
 def render():
-    return (
-        fc.render(results())
-        .replace("tools/gen_fncopy.py", "tools/gen_publish.py")
-        .replace("kRsxrFnSpecs", "kRsxrPubSpecs")
-        .replace("kRsxrFnSpecCount", "kRsxrPubSpecCount")
-    )
+    return fc.render(results(), generator="tools/gen_publish.py", specs="kRsxrPubSpecs", count="kRsxrPubSpecCount")
 
 
 if __name__ == "__main__":

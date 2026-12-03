@@ -22,10 +22,6 @@ std::wstring Read(const wchar_t* section, const wchar_t* key, const wchar_t* fal
     return std::wstring(buf, n);
 }
 
-bool Blank(wchar_t ch) {
-    return ch == L' ' || ch == L'\t';
-}
-
 int HexDigit(wchar_t ch) {  // ASCII only (iswxdigit would depend on the locale)
     if (ch >= L'0' && ch <= L'9') {
         return ch - L'0';
@@ -120,7 +116,7 @@ bool Rsxr_ParseRgb(const wchar_t* t, uint32_t* rgb) {
         return false;
     }
 
-    while (Blank(*t)) {
+    while (Rsxr_IsBlank(*t)) {
         ++t;
     }
 
@@ -130,7 +126,7 @@ bool Rsxr_ParseRgb(const wchar_t* t, uint32_t* rgb) {
     uint32_t v = 0;
     int n = 0;
 
-    for (; *t && !Blank(*t); ++t, ++n) {
+    for (; *t && !Rsxr_IsBlank(*t); ++t, ++n) {
         const int d = HexDigit(*t);
         if (d < 0 || n >= 6) {
             return false;
@@ -139,7 +135,7 @@ bool Rsxr_ParseRgb(const wchar_t* t, uint32_t* rgb) {
         v = v * 16 + static_cast<uint32_t>(d);
     }
 
-    while (Blank(*t)) {
+    while (Rsxr_IsBlank(*t)) {
         ++t;
     }
 
@@ -150,4 +146,18 @@ bool Rsxr_ParseRgb(const wchar_t* t, uint32_t* rgb) {
     *rgb = v;
 
     return true;
+}
+
+bool Rsxr_ParseRgb(const char* t, uint32_t* rgb) {
+    if (!t) {
+        return false;
+    }
+
+    std::wstring w;
+
+    for (; *t; ++t) {
+        w.push_back(wchar_t(static_cast<unsigned char>(*t)));
+    }
+
+    return Rsxr_ParseRgb(w.c_str(), rgb);
 }

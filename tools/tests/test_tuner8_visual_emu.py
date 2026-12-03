@@ -8,11 +8,12 @@ import struct
 import pytest
 
 import tuner8_harness as h
+from game_requirements import requires_exe_and_dll
 
-pytestmark = pytest.mark.skipif(
-    not (h.EXE.exists() and h.DLL.exists() and h.HEADER.exists()),
-    reason="needs the unpacked exe, the built DLL and the generated copies",
-)
+pytestmark = [
+    requires_exe_and_dll,
+    pytest.mark.skipif(not h.HEADER.exists(), reason="needs the generated copies"),
+]
 
 OPEN = [40, 45, 50, 55, 59, 64, 35, 30]
 OFFS = [0] * 8

@@ -1,3 +1,4 @@
+#include "bytes.h"
 #include "features/pitch/pitch.h"
 #include "features/tuner/tuner.h"
 #include "model/instrument.h"
@@ -29,19 +30,8 @@ struct MsizeScope {  // g_rsxr_fn_msize -> FakeMsize reporting `size`, restored 
     ~MsizeScope() { g_rsxr_fn_msize = saved; }
 };
 
-template <class T>
-T Get(const std::vector<uint8_t>& b, uint32_t off) {
-    T v;
-
-    std::memcpy(&v, &b[off], sizeof(T));
-
-    return v;
-}
-
-template <class T>
-void Put(std::vector<uint8_t>& b, uint32_t off, T v) {
-    std::memcpy(&b[off], &v, sizeof(T));
-}
+using rsxrtest::Get;
+using rsxrtest::Put;
 }  // namespace
 
 TEST(pitch_song_count_table_full_replaces_in_turn_and_keeps_the_newest) {

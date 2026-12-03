@@ -23,9 +23,11 @@ from unicorn.x86_const import (
 )
 
 import gen_fncopy
+from rsxrlib.pe import load_text
 from emu_harness import install_teb
+from game_requirements import requires_exe
 
-pytestmark = pytest.mark.skipif(not gen_fncopy.EXE.exists(), reason="needs unpacked exe")
+pytestmark = requires_exe
 SESSION, GUITAR, GS, OWNER, INFO = 0x10000, 0x11000, 0x12000, 0x13000, 0x14000
 KIDS, STACK, RET, COPY = 0x20000, 0x40000, 0x50000, 0x30000000
 
@@ -38,7 +40,7 @@ def port_module():
 
 def copy_bytes(fid):
     mod = port_module()
-    text, base = gen_fncopy.load_text()
+    text, base = load_text()
     fn = next(f for f in mod.FNS if f.id == fid)
     code, edits, rels, _, _ = gen_fncopy.build(fn, text, base)
     patched = bytearray(code)
@@ -63,7 +65,7 @@ def machine(fid, native, count):
     install_teb(uc)
     for a, n in ((SESSION, 0x5000), (KIDS, 0x4000), (STACK - 0x8000, 0x10000), (RET, 0x1000), (COPY, 0x1000)):
         uc.mem_map(a, n)
-    text, base = gen_fncopy.load_text()
+    text, base = load_text()
     fn, patched = copy_bytes(fid)
     uc.mem_map(fn.start & ~0xFFF, 0x3000)
     uc.mem_write(fn.start, text[fn.start - base : fn.end - base])
@@ -189,5 +191,5 @@ def test_stringaction_guard_accepts_exactly_active_slots(count, slot):
 
 def test_generated_header_matches_unpacked_image():
     mod = port_module()
-    text, base = gen_fncopy.load_text()
+    text, base = load_text()
     assert mod.render(text, base) == mod.OUT.read_text(encoding="utf-8")

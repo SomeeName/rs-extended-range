@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""Emit publication grid sites and registry fragments; never mutates shared registry/sites.
-Run from repo: uv run python tools/gen_publish_grid.py > docs/publish-grid-manifest.json
-CONFIRMED original bytes from September2022 unpacked PE. Hook patterns intentionally avoid
-existing native-layout changed operands. Parent must replace FGRB registry entry with PUBGB.
+"""Print the publication grid sites (PUBG*, PUBFA, PUBBC, PUBEDGE) and their registry lines as JSON. The registry
+lines still have the form of the naked stubs these sites first used; the DLL now registers them as mid-hooks.
+
+    uv run python tools/gen_publish_grid.py
+
+The script writes no file. The rows are taken from the unpacked September 2022 exe and are already in sites.json;
+tools/tests/test_publish_grid_sites.py checks that they still match. Each pattern masks the relative branch
+operands and absolute addresses, so it does not depend on the operands that the native layout patches change.
+PUBGB hooks the same exit (0x58FA25) as the FretGrid site FGRB, so FGRB is not written while the publication sites
+are on.
 """
 
 import json
-import gen_fncopy
+from rsxrlib.pe import load_text
+from rsxrlib.patterns import hexbytes
 
 SPECS = [
     ("PUBGS", 0x5903BD, 8, 0x59044E),
@@ -37,7 +44,7 @@ def guard_target(md, raw: bytes, va: int, target: int) -> dict:
 
 
 def manifest():
-    text, base = gen_fncopy.load_text()
+    text, base = load_text()
     sites = []
     registry = []
     for name, va, length, target in SPECS:
@@ -63,7 +70,7 @@ def manifest():
             "length": length,
             "pattern": " ".join(tokens),
             "offset": "0x0",
-            "expect": raw.hex(" ").upper(),
+            "expect": hexbytes(raw),
             "publish": "native",
             "note": f"0x{va:X} publication grid exact port",
         }

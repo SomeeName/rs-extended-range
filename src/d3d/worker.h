@@ -8,7 +8,8 @@
 // (RsxrRamp_Reconcile), and >= 15 s after d3d9.dll appeared get the game's device from a listed texture
 // (under the same lock) and hook its vtable. Once hooked, the slots are re-checked every second
 // between the rounds (d3d9 rewrites its vtable copy at times, e.g. at a song load). Never throws,
-// never leaves the game's lock held.
+// never leaves the game's lock held. The caller passes `cfg` to RsxrSwap_Configure before it starts the worker,
+// which only logs the colours from it.
 //
 // opts.onDevice (the overlay, may be nullptr): called with the game's device, on this thread, right after the
 // ramp hooks, and again on later rounds while RsxrPresent_Installed() is false (5 calls at most); opts.recheck

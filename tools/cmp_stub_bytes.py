@@ -28,6 +28,8 @@ from pathlib import Path
 import capstone
 import pefile
 
+from rsxrlib.pe import text_header
+
 _HEX = re.compile(r"0x[0-9a-fA-F]+")
 _END = {capstone.x86.X86_INS_RET, capstone.x86.X86_INS_JMP}
 
@@ -95,7 +97,7 @@ def images_identical(a: pefile.PE, b: pefile.PE) -> tuple[bool, list[str]]:
 
 def exported_functions(pe: pefile.PE) -> dict[str, tuple[int, int]]:
     """name -> (rva, max length): exports inside .text, the length is the distance to the next export."""
-    text = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".text")
+    text = text_header(pe)
     lo, hi = text.VirtualAddress, text.VirtualAddress + text.Misc_VirtualSize
     items = sorted(
         (e.address, e.name.decode()) for e in pe.DIRECTORY_ENTRY_EXPORT.symbols if e.name and lo <= e.address < hi

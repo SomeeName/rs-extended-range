@@ -6,10 +6,11 @@ import pefile
 import pytest
 from unicorn.x86_const import UC_X86_REG_EFLAGS
 
-from emu_common import EXE, SITES, needs_exe
-from emu_harness import needs_emu
+from emu_common import EXE, SITES
+from game_requirements import requires_emu, requires_exe
 import sitecheck
-from sitetable import load
+from rsxrlib.pe import text_section
+from rsxrlib.sitetable import load
 
 
 IDS = {
@@ -38,11 +39,11 @@ def test_menu_retry_sites_have_full_prologues_and_read_only_request():
     assert sites["MenuMovieRequest"].kind == "callref"
 
 
-@needs_exe
+@requires_exe
 @pytest.mark.parametrize("sid", IDS)
 def test_menu_retry_sites_resolve_and_reject_existing_detours(sid):
     pe = pefile.PE(str(EXE), fast_load=True)
-    text, va = sitecheck.text_section(pe)
+    text, va = text_section(pe)
     site = menu_sites()[sid]
     ok, msg, address, target = sitecheck.check_site(text, va, site)
     assert ok, msg
@@ -59,7 +60,7 @@ def test_menu_retry_sites_resolve_and_reject_existing_detours(sid):
     assert not sitecheck.check_site(bytes(patched), va, site)[0]
 
 
-@needs_emu
+@requires_emu
 @pytest.mark.parametrize("sid", ["MenuLoadUpdate", "MenuMovieSetup", "MenuMovieResult"])
 @pytest.mark.parametrize("flags", [0x202, 0x2D7, 0xED7])
 @pytest.mark.parametrize("alignment", [0, 4])

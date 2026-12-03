@@ -4,6 +4,7 @@
 #include "features/colours/colours.h"
 #include "features/fretgrid/fretgrid.h"
 #include "model/instrument.h"
+#include "platform/build.h"
 #include "platform/log.h"
 #include "platform/seh.h"
 #include <windows.h>
@@ -23,12 +24,19 @@ void ConfigureDeferred(bool native) {
     g_rsxr_native_fretgrid = native ? 1 : 0;
     g_rsxr_fg_row = kRowStock;
 }
+}  // namespace rsxrfg
+
+void RsxrFg_Configure() {
+    rsxrfg::ConfigureDeferred(true);
+}
+
+namespace rsxrfg {
 
 namespace {
 ApplyFn g_apply = nullptr;
 bool g_applied = false, g_failed = false;
 unsigned g_attempts = 0;  // deferred writes tried (ApplyResult::Retry: the freeze timed out)
-DWORD g_retryAt = 0;      // GetTickCount of the next try after a Retry
+DWORD g_retryAt = 0;      // Now() of the next try after a Retry
 // Set (last, with a barrier) by SetDeferredApply once startup has collected the deferred sites. FGHK is written
 // with the main batch on the startup thread, so the game thread can reach OnGuitarUpdate before that: until
 // then it must wait (CONFIRMED in the game, tests/full-test A_try3_stuck.log: the early update saw g_apply ==
@@ -43,13 +51,17 @@ int g_migrateFaults = 0;
 
 // Game allocator: operator new 0x8F9D40 (cdecl size, flags), constructor 0x58F090 (stdcall this, returns this),
 // sized free through the allocator object 0x91FFA0 (vtable +8: ecx = allocator, stack ptr, 3, size; ret 0Ch).
+RSXR_GAME_VAR(g_gameNew, 0x8F9D40);
+RSXR_GAME_VAR(g_gameCtor, 0x58F090);
+RSXR_GAME_VAR(g_gameAllocator, 0x91FFA0);
+
 void* GameNew(uint32_t nbytes) {
     void* r;
 
     __asm {
         push 0
         push nbytes
-        mov eax, 0x8F9D40
+        mov eax, dword ptr g_gameNew
         call eax
         add esp, 8
         mov r, eax
@@ -63,7 +75,7 @@ void* GameCtor(void* mem) {
 
     __asm {
         push mem
-        mov eax, 0x58F090
+        mov eax, dword ptr g_gameCtor
         call eax
         mov r, eax
     }
@@ -73,7 +85,7 @@ void* GameCtor(void* mem) {
 
 void GameFree(void* p, uint32_t nbytes) {
     __asm {
-        mov eax, 0x91FFA0
+        mov eax, dword ptr g_gameAllocator
         call eax
         mov ecx, dword ptr [eax]
         mov eax, dword ptr [ecx]
@@ -88,6 +100,12 @@ void GameFree(void* p, uint32_t nbytes) {
 void* (*g_allocate)(uint32_t) = GameNew;
 void* (*g_construct)(void*) = GameCtor;
 void (*g_free)(void*, uint32_t) = GameFree;
+uint32_t (*g_tick)() = nullptr;  // SetTickSourceForTests; null = GetTickCount
+
+// The millisecond clock of the deferred-write retry.
+uint32_t Now() {
+    return g_tick ? g_tick() : GetTickCount();
+}
 
 }  // namespace
 
@@ -95,6 +113,10 @@ void SetGridAllocatorForTests(void* (*allocate)(uint32_t), void* (*construct)(vo
     g_allocate = allocate ? allocate : GameNew;
     g_construct = construct ? construct : GameCtor;
     g_free = free ? free : GameFree;
+}
+
+void SetTickSourceForTests(uint32_t (*tick)()) {
+    g_tick = tick;
 }
 
 void OnGridCreated(uint8_t* grid) noexcept {
@@ -136,7 +158,7 @@ bool OnGuitarUpdate(uint8_t* guitar) {
                 return true;
             }
 
-            if (g_attempts && int(GetTickCount() - g_retryAt) < 0) {
+            if (g_attempts && int(Now() - g_retryAt) < 0) {
                 return true;  // the stock layout stays until the next try
             }
 
@@ -145,7 +167,7 @@ bool OnGuitarUpdate(uint8_t* guitar) {
             ++g_attempts;
 
             if (a == ApplyResult::Retry && g_attempts < kApplyAttempts) {
-                g_retryAt = GetTickCount() + kApplyRetryMs;
+                g_retryAt = Now() + kApplyRetryMs;
                 RsxrLog("fretgrid: native layout not written yet (thread freeze timed out) - attempt %u of %u, next "
                         "in %u ms",
                         g_attempts, kApplyAttempts, kApplyRetryMs);

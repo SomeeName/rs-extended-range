@@ -3,9 +3,9 @@
 // hooks_callin.cpp).
 #include "features/scene/scene.h"
 #include "features/spacing/spacing.h"
-#include "features/string7/string7.h"
 #include "features/strings/hooks.h"
 #include "model/instrument.h"
+#include "model/stringcolour.h"
 #include "platform/log.h"
 #include <windows.h>
 #include <cmath>
@@ -38,19 +38,15 @@ void rsxrgs::GameStrCtor(uint8_t* obj, uint32_t kind) {
 }
 
 void rsxrgs::GameShow(uint8_t* entity, uint32_t show) {
-    rsxrs7d::ShowEntity(entity, show);
+    rsxrscene::ShowEntity(entity, show);
 }
 
 void rsxrgs::GameDetach(uint8_t* entity, uint32_t detach) {
-    using Fn = uint32_t(__cdecl*)(uint8_t*, uint32_t, uint32_t);
-
-    if (g_rsxr_fn_detach) {
-        reinterpret_cast<Fn>(g_rsxr_fn_detach)(entity, detach, 1);
-    }
+    rsxrscene::DetachEntity(entity, detach);
 }
 
 void rsxrgs::GameFade(uint8_t* entity, bool in, float seconds) {
-    rsxrs7d::FadeEntity(in ? g_rsxr_fn_fadein : g_rsxr_fn_fadeout, entity, seconds);
+    rsxrscene::FadeEntity(in ? g_rsxr_fn_fadein : g_rsxr_fn_fadeout, entity, seconds);
 }
 
 namespace {

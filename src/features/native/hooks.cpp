@@ -1,6 +1,7 @@
 // The three hooks that translate a native package (native.h) while the game loads it. Everything after them (the
 // game, XB1, the N-slot chord data, the manifest readers of the tuner and C-lite) sees the current form only.
 #include "features/native/native.h"
+#include "features/tones/tones.h"
 #include "model/nativemanifest.h"
 #include "model/nativesng.h"
 #include "platform/log.h"
@@ -19,7 +20,6 @@ namespace {
 
 constexpr uint32_t kXi1Length = 7;
 constexpr size_t kMaxBody = 64u << 20;
-constexpr size_t kMaxJson = 16u << 20;
 volatile LONG g_bodyLogged = 0, g_jsonLogged = 0, g_packageLogged = 0;
 
 enum class Result { NotNative, Converted, Failed };
@@ -77,7 +77,7 @@ void RewriteJson(const char** cursor) {
     }
 
     // The value's own extent: the buffer is not always zero-terminated right behind the closing bracket.
-    const size_t size = rsxrnative::JsonExtent(text, kMaxJson);
+    const size_t size = rsxrnative::JsonExtent(text, rsxrnative::kMaxManifestText);
     rsxrnative::ManifestStats stats;
 
     if (!size || !rsxrnative::RewriteManifest(text, size, &buffer, &stats)) {
@@ -117,7 +117,13 @@ extern "C" void __cdecl RsxrNative_OnJson(const char** cursor) {
 // cannot be converted continues at the loader's own failure exit instead (the target of the `jne rel32` that ends 3
 // bytes before the site; it destroys both streams and returns false), with the site's stack. Must not throw.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_XI1(RsxrMid::Context& c) {
-    if (RsxrNative_OnBody(RsxrMid::Dword(c.esp + 0x24), RsxrMid::Dword(c.esp + 0x2C))) {
+    const uint32_t buffer = RsxrMid::Dword(c.esp + 0x24);
+    const uint32_t size = RsxrMid::Dword(c.esp + 0x2C);
+    const bool accepted = RsxrNative_OnBody(buffer, size);
+
+    RsxrTones_SongLoaded(c.ebx, accepted);
+
+    if (accepted) {
         return;
     }
 

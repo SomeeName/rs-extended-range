@@ -6,7 +6,6 @@
 extern RsxrMid::CallIn g_rsxr_callin_PubBaseB;
 extern RsxrMid::CallIn g_rsxr_callin_PubBaseG;
 extern RsxrMid::CallIn g_rsxr_callin_PubClassify;
-extern RsxrMid::CallIn g_rsxr_callin_PubWireCount;
 
 static const RsxrFnEdit kRsxrFnEdits_PUBCL[] = {
     {0x013C, 7, "2B 04 8D 50 80 2E 01", "", nullptr, &g_rsxr_callin_PubBaseG},
@@ -26,15 +25,8 @@ static const RsxrFnEdit kRsxrFnEdits_PUBTO[] = {
 static const RsxrFnRel kRsxrFnRels_PUBTO[] = {
     {0x0032, 0x0040E570u},
 };
-static const RsxrFnEdit kRsxrFnEdits_PUBWU[] = {
-    {0x0012, 7, "C7 45 08 06 00 00 00", "", nullptr, &g_rsxr_callin_PubWireCount},
-};
-static const RsxrFnRel kRsxrFnRels_PUBWU[] = {
-    {0x003A, 0x005907E0u},
-};
 static const RsxrFnSpec kRsxrPubSpecs[] = {
     {"PUBCL", 0x008750C0u, 0x0364u, 0x2C4AECBEu, 6, kRsxrFnEdits_PUBCL, 4, kRsxrFnRels_PUBCL, 3},
     {"PUBTO", 0x004E58E0u, 0x0056u, 0xE31CCBF0u, 7, kRsxrFnEdits_PUBTO, 2, kRsxrFnRels_PUBTO, 1},
-    {"PUBWU", 0x0058E790u, 0x0090u, 0xA0D2AB0Au, 7, kRsxrFnEdits_PUBWU, 1, kRsxrFnRels_PUBWU, 1},
 };
-static const int kRsxrPubSpecCount = 3;
+static const int kRsxrPubSpecCount = 2;

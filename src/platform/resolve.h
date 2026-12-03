@@ -19,6 +19,14 @@ struct RsxrResolveResult {
     std::vector<const RsxrSite*> failed;  // sites that did not, parallel to errors
 };
 
+// The checks every resolve makes before it looks at the bytes at a site: both patterns parse, `expect` has no
+// wildcard (it doubles as the rollback bytes), the pattern matches exactly once in [text, text + size), and the site
+// with its `expect` bytes lies inside that range. On success *off is the site's offset in text and *expect its
+// `expect` bytes; on failure *why is the reason ("bad pattern", "2 matches (need 1)", ...). hist is optional
+// (Rsxr_FindAll). It does not compare the bytes at the site with `expect`.
+bool Rsxr_LocateSite(const RsxrSite& s, const uint8_t* text, size_t size, const size_t* hist, size_t* off,
+                     std::vector<uint8_t>* expect, std::string* why);
+
 // Resolves every site in [text, text + size); textVa is the runtime address of text[0].
 RsxrResolveResult Rsxr_ResolveAll(const RsxrSite* sites, int count, const uint8_t* text, size_t size, uintptr_t textVa);
 

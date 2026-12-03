@@ -39,3 +39,22 @@ bool Rsxr_SafeCopyZero(void* dst, const void* src, size_t n) {
 bool Rsxr_SafeStore(void* dst, const void* src, size_t n) {
     return GuardedCopy(dst, src, n);
 }
+
+size_t Rsxr_SafeCopyString(char* out, size_t cap, const void* src) {
+    if (!cap) {
+        return 0;
+    }
+
+    const auto* p = static_cast<const char*>(src);
+    size_t i = 0;
+
+    for (; p && i + 1 < cap; ++i) {
+        if (!GuardedCopy(&out[i], p + i, 1) || !out[i]) {
+            break;
+        }
+    }
+
+    out[i] = 0;
+
+    return i;
+}

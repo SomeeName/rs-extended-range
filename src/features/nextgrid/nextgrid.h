@@ -32,10 +32,7 @@ extern const RsxrHookTable kRsxrNextgridHooks;
 //  - Spawn 0x7A56F0 reads FretGrid cell (string, fret): string 6 is served by R1 (extrapolation) while
 //    native_fretgrid=0; string 7 has no source then, so publish 8 needs native_fretgrid=1 (cells 6/7 + FGRB).
 
-extern "C" {
-// The native next-note grid is on (set by startup before any site is patched).
-__declspec(dllexport) extern uintptr_t g_rsxr_native_nextgrid;
-}
+#include "model/switches.h"  // g_rsxr_native_nextgrid
 
 namespace rsxrng {
 constexpr uint32_t kRowBytes = 0x68;  // 26 cells of 4

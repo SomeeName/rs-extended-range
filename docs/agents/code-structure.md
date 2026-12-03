@@ -12,7 +12,7 @@ The code is made of feature modules on top of a small shared core
 | Platform: patching, site resolve, mid-hook, memory protection, log, config. Knows no game feature. | `src/platform/` | `platform/` |
 | Model: the shared string-count model (strings, tunings, the 7-string unit switches). No game addresses. | `src/model/` | `model/`, `platform/` |
 | Feature: one game feature (tuner, pegs, chords, psarc, ...): its sites, hooks, logic, settings, registration. | `src/features/<name>/` | its own folder, `platform/`, `model/`, another feature's `features/<x>/<x>.h` only |
-| App: startup, proxy, D3D device hooks, overlay. | `src/*.cpp`, `src/d3d/`, `src/overlay/` | everything, other features through `<x>.h` only |
+| App: startup, host interface, proxy shell, D3D device hooks, overlay. | `src/*.cpp`, `src/d3d/`, `src/overlay/` | everything, other features through `<x>.h` only |
 
 ### Separate logic from game hooks
 
@@ -28,10 +28,35 @@ defaults, overlay controls and status rows (its `RsxrUiTable`, [chapter 15](../a
 and tests (`tests/<name>/` and `tools/tests/`). When you add a site or a setting, you change that feature's folder,
 not a central list.
 
+### Names
+
+Each feature has one function prefix and one namespace. New code uses the name from this table. Older names in the same folder are renamed when the file is changed for another reason. An exported name is also listed in `proxy.def` and may be used by the tools and their fixtures, so it is renamed together with them or left as it is.
+
+| Folder | Prefix | Namespace | Older names still in the folder |
+|---|---|---|---|
+| `colours` | `RsxrColour_` | `rsxrcolour` | `RsxrRamp_`, `RsxrCand_`, `rsxrrsmods` |
+| `frets` | `RsxrFrets_` | `rsxrfrets` | `rsxrfretglue` |
+| `headstock` | `RsxrHead_` | `rsxrhead` | `RsxrAsset_`, `RsxrHeadstockRead_`, `rsxrasset`, `rsxrhs` |
+| `nextgrid` | `RsxrNeck_` | `rsxrng` | `rsxrneck` |
+| `nslot` | `RsxrNs_` | `rsxrns` | `RsxrExt_`, `rsxrtrack`, `rsxrmatch` |
+| `pitch` | `RsxrPitch_` | `rsxrp` | `RsxrStore_` |
+| `psarc` | `RsxrPlain_` | none | |
+| `publish` | `RsxrPublish_` | `rsxrpub` | `RsxrSong_`, `rsxrpubgrid`, `rsxrpubstate` |
+| `scene` | none | `rsxrscene` | |
+| `string7` | `RsxrString7_` | `rsxrs7` | |
+| `strings` | `RsxrGs_` | `rsxrgs` | |
+| `testdrive` | `RsxrVariant_` | none | `RsxrFast_` |
+| `tuner` | `RsxrTuner_` | `rsxrtuner` | `RsxrTuner8_`, `RsxrTu8_`, `rsxrtn`, `rsxrtu` |
+
+Every other feature uses its folder name, for example `RsxrChord_` in `chords` and `rsxrclite` in `clite`.
+
+Log prefixes such as "assetload:" or "gsnative:" stay as they are. The test tools and old bug reports match on them.
+
 ### Public builds
 
-Private-only features (listed in `.publicignore`) keep their sites in `src/features/<name>/sites.json`.
-`tools/sitetable.py` loads them after `sites.json`. Public code reaches these features only through the no-op hooks
+Private-only features (listed in `.publicignore`: the maintainer test aids) keep their sites in
+`src/features/<name>/sites.json`.
+`tools/rsxrlib/sitetable.py` loads them after `sites.json`. Public code reaches these features only through the no-op hooks
 of `src/features/extras/extras.h` (`RSXR_PRIVATE`, `private.props`). Python tests reach them only through
 `tools/private_features.py`. Public files never name them, and `tools/tests/test_public_tree.py` checks this.
 
@@ -130,14 +155,16 @@ its entry under the new path.
 | `src/platform/` | Shared services: patching, hooks, configuration and logging. |
 | `src/model/` | Shared instrument state, tuning and the extension block. |
 | `src/features/<name>/` | Feature logic, hooks, settings and registration. See the [source layout](../architecture/15-source-layout.md). |
-| `src/proxy.cpp`, `src/dllmain.cpp`, `src/startup*.cpp`, `src/dinput_wrap.cpp` | The `dinput8` proxy, DLL entry and the startup worker that checks the game and runs the patch batches. |
+| `src/proxy.cpp`, `src/dllmain.cpp`, `src/proxy.def` | The `dinput8` proxy shell (`rsxr.vcxproj`). Everything else under `src/` is the mod library (`rsxr_core.vcxproj`). |
+| `src/api.cpp`, `include/rsxr_api.h` | The host interface that starts the mod ([embedding in RSMods](../PORTING-RSMODS.md)). |
+| `src/startup*.cpp`, `src/dinput_*.cpp` | The startup worker that checks the game and runs the patch batches, and the DirectInput wrapper. |
 | `src/settings_tables.cpp`, `src/settings_removed.cpp` | The list of every feature's settings table, and the keys removed in 1.0, which startup logs as ignored. |
 | `src/registry.cpp`, `src/hook_rules.cpp` | The hook table list and lookup, the failure-group cascade and the write conditions (`src/hook_rules.h`; the groups themselves in `model/groups.h`). |
 | `src/d3d/`, `src/overlay/` | Device hooks and the F9 overlay. |
 | `sites.json`, `src/generated/` | Patch sites and the tables built from them (`src/generated/` is written by the build). |
 | `tests/` | Native unit tests. |
 | `fuzz/` | libFuzzer targets of the parsers (`scripts\fuzz.ps1`, `build.ps1 -Fuzz`). |
-| `tools/`, `tools/tests/` | Site generators and checks (`gen_*.py`, `sitecheck.py`, `check_exports.py`), the pytest suite (site table and Unicorn emulator tests), `tools/gfxpatch/` (offline chord-diagram movie patcher), `psarc_plain.py`, `rsoverlay.py`. |
+| `tools/`, `tools/tests/` | Site generators and checks (`gen_*.py`, `sitecheck.py`, `check_exports.py`), their shared modules in `tools/rsxrlib/` (site table, game file paths, byte patterns), the pytest suite (site table and Unicorn emulator tests), `tools/gfxpatch/` (offline chord-diagram movie patcher), `psarc_plain.py`, `rsoverlay.py`. |
 | `scripts/` | Release packaging (`package.ps1`, `release.ps1`), `format.ps1`, `fuzz.ps1`, `compare_builds.ps1` (same machine code check), `pytest_nogame.ps1` (pytest as CI runs it, without game files). |
 | `data/` | Headstock build packages and procedural textures (`data/headstock/`, MIT, see its `LICENSE.md`) and chord-diagram recipes (`data/chord-diagrams/`, MIT, see its `LICENSE`); no Ubisoft data. |
 | `third_party/imgui/` | Dear ImGui, vendored unmodified (MIT). |

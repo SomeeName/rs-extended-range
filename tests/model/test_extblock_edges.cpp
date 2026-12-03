@@ -105,7 +105,7 @@ TEST(extblock_many_optional_sections_and_late_duplicate) {
     Block out;
 
     CHECK(Parse(b, &out) == Status::Ok);
-    CHECK_EQ(out.skipped, count);
+    CHECK_EQ(out.skipped, static_cast<int>(count));
     const uint32_t duplicate = 0x80000000u + count - 2;
 
     Section(b, reinterpret_cast<const char*>(&duplicate), {});

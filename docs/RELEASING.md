@@ -104,6 +104,16 @@ Requirements and failure handling:
 The public repository gets one commit per release. Its tree has every tracked file of the private repository,
 except the maintainer's private-only files (internal plans, handover notes and the tooling that lists them).
 
-The links in the docs, `mkdocs.yml` and the `pages` workflow already use the public repository's new name,
-`SomeeName/rs-extended-range`. The public repository is named `SomeeName/rs7string` until then. Rename it before
-the first release from this tree. Otherwise the docs site is not built and its links are dead.
+### Pull requests on the public repository
+
+Outside contributors open pull requests on the public repository, and accepted ones are merged there. The release
+commit replaces the public tree with the private one, so a merged change that is not in the private repository would
+be undone by the next release. Bring each one over (`git apply` its diff on a private branch, keeping the
+contributor as the commit author), and before every release check a clone of the public repository:
+
+```powershell
+uv run python tools\public_merged.py <public clone>
+```
+
+It lists the public commits since the last "Update to v..." commit as `present`, `missing` or `unclear` (changed
+again since, compare by hand) and fails unless all are present.

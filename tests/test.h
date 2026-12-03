@@ -1,7 +1,11 @@
 #pragma once
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <sal.h>
+#include <string>
+#include <type_traits>
 #include <vector>
 
 namespace rsxrtest {
@@ -47,6 +51,70 @@ inline bool& Skipped() {
 
 inline void Fail(const char* file, int line, const char* expr) {
     std::printf("  FAIL %s:%d: %s\n", file, line, expr);
+    ++Failures();
+}
+
+// Types CHECK_EQ can print. Any other type prints only the expression.
+template <class U>
+constexpr bool kPrintable = std::is_arithmetic_v<U> || std::is_enum_v<U> || std::is_pointer_v<U> ||
+                            std::is_null_pointer_v<U> || std::is_same_v<U, std::string>;
+
+// Writes a printable form of one side of a failed CHECK_EQ into out. Returns false for a type it cannot print. A C
+// string prints at most 60 characters, so a pointer into a buffer without a terminator cannot read past it.
+template <class T>
+bool Describe(char* out, size_t size, const T& v) {
+    using U = std::decay_t<T>;
+
+    if constexpr (!kPrintable<U>) {
+        return false;
+    } else {
+        if constexpr (std::is_same_v<U, bool>) {
+            std::snprintf(out, size, "%s", v ? "true" : "false");
+        } else if constexpr (std::is_same_v<U, char*> || std::is_same_v<U, const char*>) {
+            const char* s = v;
+
+            if (s) {
+                std::snprintf(out, size, "\"%.60s\"", s);
+            } else {
+                std::snprintf(out, size, "null");
+            }
+        } else if constexpr (std::is_same_v<U, std::string>) {
+            std::snprintf(out, size, "\"%.60s\"", v.c_str());
+        } else if constexpr (std::is_floating_point_v<U>) {
+            std::snprintf(out, size, "%.9g", static_cast<double>(v));
+        } else if constexpr (std::is_enum_v<U> || std::is_signed_v<U>) {
+            std::snprintf(out, size, "%lld", static_cast<long long>(v));
+        } else if constexpr (std::is_integral_v<U>) {
+            std::snprintf(out, size, "%llu (0x%llX)", static_cast<unsigned long long>(v),
+                          static_cast<unsigned long long>(v));
+        } else if constexpr (std::is_null_pointer_v<U>) {
+            std::snprintf(out, size, "nullptr");
+        } else {
+            std::snprintf(out, size, "0x%08llX", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(v)));
+        }
+
+        return true;
+    }
+}
+
+// A failed CHECK_EQ: prints both values when their types can be printed, otherwise only the expression.
+template <class A, class B>
+void FailEq(const char* file, int line, const char* expr, const A& a, const B& b) {
+    char left[128], right[128];
+
+    if (!Describe(left, sizeof left, a) || !Describe(right, sizeof right, b)) {
+        Fail(file, line, expr);
+        return;
+    }
+
+    std::printf("  FAIL %s:%d: %s (left %s, right %s)\n", file, line, expr, left, right);
+    ++Failures();
+}
+
+// A failed CHECK_NEAR: prints both values and the allowed difference.
+inline void FailNear(const char* file, int line, const char* expr, double a, double b, double eps) {
+    std::printf("  FAIL %s:%d: %s (left %.9g, right %.9g, difference %.9g, allowed %.9g)\n", file, line, expr, a, b,
+                std::fabs(a - b), eps);
     ++Failures();
 }
 
@@ -117,6 +185,18 @@ _Ret_notnull_ T* Must(T* p, const char* what) {
 #define CHECK_EQ(a, b)                                                                                                 \
     do {                                                                                                               \
         ++rsxrtest::Checks();                                                                                          \
-        if (!((a) == (b)))                                                                                             \
-            rsxrtest::Fail(__FILE__, __LINE__, #a " == " #b);                                                          \
+        const auto& rsxrLeft = (a);                                                                                    \
+        const auto& rsxrRight = (b);                                                                                   \
+        if (!(rsxrLeft == rsxrRight))                                                                                  \
+            rsxrtest::FailEq(__FILE__, __LINE__, #a " == " #b, rsxrLeft, rsxrRight);                                   \
+    } while (0)
+// Passes when two floating-point values differ by at most eps. A NaN on either side fails.
+#define CHECK_NEAR(a, b, eps)                                                                                          \
+    do {                                                                                                               \
+        ++rsxrtest::Checks();                                                                                          \
+        const double rsxrLeft = static_cast<double>(a);                                                                \
+        const double rsxrRight = static_cast<double>(b);                                                               \
+        const double rsxrEps = static_cast<double>(eps);                                                               \
+        if (!(std::fabs(rsxrLeft - rsxrRight) <= rsxrEps))                                                             \
+            rsxrtest::FailNear(__FILE__, __LINE__, #a " near " #b, rsxrLeft, rsxrRight, rsxrEps);                      \
     } while (0)

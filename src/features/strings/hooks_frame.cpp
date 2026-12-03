@@ -1,10 +1,11 @@
-// Per frame (from N5, Rsxr_S7Update, game thread): shows or hides the added string objects of a native GuitarStrings
+// Per frame (from N5, Rsxr_GuitarFrame, game thread): shows or hides the added string objects of a native GuitarStrings
 // by raising or lowering its active count (strings.h "Counts").
 #include "features/headstock/headstock.h"
-#include "features/publish/publish.h"
-#include "features/string7/string7.h"
 #include "features/strings/hooks.h"
 #include "model/instrument.h"
+#include "model/slots.h"
+#include "model/stringcolour.h"
+#include "model/switches.h"
 #include "platform/log.h"
 
 using namespace rsxrgs;
@@ -15,9 +16,9 @@ namespace {
 void ShowLikeStrings(uint8_t* gs, uint8_t* obj) {
     if (uint8_t* e = Entity(obj)) {
         GameShow(e, 1);
-        if (UncheckedRead<uint8_t>(gs, 0x39)) {
+        if (UncheckedRead<uint8_t>(gs, kGsFadedIn)) {
             GameFade(e, true, rsxrhead::kRaiseFadeIn);
-        } else if (UncheckedRead<uint8_t>(gs, 0x38)) {
+        } else if (UncheckedRead<uint8_t>(gs, kGsFadedOut)) {
             GameFade(e, false, 0.05f);
         }
     }
@@ -39,17 +40,17 @@ void Hide(uint8_t* main, uint8_t* ghost) {
 // The first frame after a load starts from the stock width, so the added strings fade in with the stock ones.
 void FrameBuildCount(uint8_t* guitar, uint8_t* gs, uint8_t* info) {
     const bool bass = rsxr::IsBassKind(UncheckedRead<uint8_t>(info, rsxr::kInfoKind));
-    const uint8_t stock = bass ? 4 : 6;
-    const uint8_t now = g_rsxr_s7_on ? UncheckedRead<uint8_t>(info, kInfoActive) : stock;
-    uint8_t& shown = UncheckedField<uint8_t>(gs, kTail);
+    const uint8_t stock = uint8_t(rsxr::StockStrings(bass));
+    const uint8_t now = g_rsxr_string7_on ? UncheckedRead<uint8_t>(info, kInfoActive) : stock;
+    uint8_t& shown = UncheckedField<uint8_t>(gs, kTailShown);
     const uint8_t before = shown ? shown : stock;  // first frame: the stock width
-    const bool loaded = UncheckedRead<uint8_t>(gs, kTail + 2) != UncheckedRead<uint8_t>(gs, kTail + 1);
+    const bool loaded = UncheckedRead<uint8_t>(gs, kTailCulledGen) != UncheckedRead<uint8_t>(gs, kTailLoadGen);
 
     if (now != before && RsxrLog_Upto(&g_strings.logRaise, 6)) {
         RsxrLog("gsnative: guitar %p shows %u strings (was %u)", guitar, now, before);
     }
 
-    for (int s = stock; s < (bass ? 6 : 8); ++s) {
+    for (int s = stock; s < int(rsxr::MaxSlots(bass)); ++s) {
         if (s < now) {
             if (s >= before || loaded) {
                 ShowLikeStrings(gs, Child(gs, s, false));
@@ -60,39 +61,26 @@ void FrameBuildCount(uint8_t* guitar, uint8_t* gs, uint8_t* info) {
     }
 
     shown = now;
-    UncheckedField<uint8_t>(gs, kTail + 2) = UncheckedRead<uint8_t>(gs, kTail + 1);
+    UncheckedField<uint8_t>(gs, kTailCulledGen) = UncheckedRead<uint8_t>(gs, kTailLoadGen);
 }
 
-// The 7th string line: `want` raises the active count to the loaded one, its absence lowers it to the stock count.
-void FrameSeventh(uint8_t* guitar, uint8_t* gs, uint8_t* info, bool want) {
+// Without the publication (a runtime loss of the Publish group) no string is added. A guitar that still shows more
+// than it loads is lowered to that count after kLowerFrames frames, as the native PegSet does, and string 6 is culled
+// after every load.
+void FrameWithoutPublication(uint8_t* guitar, uint8_t* gs, uint8_t* info) {
     const uint8_t stock = UncheckedRead<uint8_t>(info, rsxr::kInfoStrings);
     const uint8_t loaded = UncheckedRead<uint8_t>(info, kInfoLoaded);
     const uint8_t before = UncheckedRead<uint8_t>(info, kInfoActive);
     const uint8_t lo = stock < loaded ? stock : loaded;
-    // Lowered only after kLowerFrames frames without the 7th string, as the native PegSet does: a
-    // tuner -> song hand-over drops the tuner's mark a few frames before S4 marks the song.
-    uint8_t& unwanted = UncheckedField<uint8_t>(gs, kTail + 0);
+    uint8_t& unwanted = UncheckedField<uint8_t>(gs, kTailUnwanted);
 
-    if (want) {
-        unwanted = 0;
-    } else if (unwanted < kLowerFrames) {
+    if (unwanted < kLowerFrames) {
         ++unwanted;
     }
-    const bool keep = !want && before > lo && unwanted < kLowerFrames;
-    const uint8_t visible = g_rsxr_publish_ports && loaded > 7 ? 7 : loaded;
-    const uint8_t now = keep ? before : want && loaded > kStock ? visible : lo;
+    const uint8_t now = before > lo && unwanted < kLowerFrames ? before : lo;
     uint8_t* m6 = Child(gs, kStock, false);
 
-    if (now > before) {
-        UncheckedField<uint8_t>(info, kInfoActive) = now;
-        _InterlockedIncrement(&g_strings.raised);
-        _InterlockedIncrement(&g_strings.active7);
-        ShowLikeStrings(gs, m6);
-        if (RsxrLog_Upto(&g_strings.logRaise, 6)) {
-            RsxrLog("gsnative: guitar %p shows the 7th string (active %u -> %u; strings faded in %u, out %u)", guitar,
-                    before, now, UncheckedRead<uint8_t>(gs, 0x39), UncheckedRead<uint8_t>(gs, 0x38));
-        }
-    } else if (now < before) {
+    if (now < before) {
         UncheckedField<uint8_t>(info, kInfoActive) = now;
         _InterlockedIncrement(&g_strings.lowered);
         _InterlockedDecrement(&g_strings.active7);
@@ -103,8 +91,8 @@ void FrameSeventh(uint8_t* guitar, uint8_t* gs, uint8_t* info, bool want) {
     }
 
     // Inactive: the load's take un-culled string 6 (0x595B40); cull it after every load.
-    if (now <= kStock && UncheckedRead<uint8_t>(gs, kTail + 2) != UncheckedRead<uint8_t>(gs, kTail + 1)) {
-        UncheckedField<uint8_t>(gs, kTail + 2) = UncheckedRead<uint8_t>(gs, kTail + 1);
+    if (now <= kStock && UncheckedRead<uint8_t>(gs, kTailCulledGen) != UncheckedRead<uint8_t>(gs, kTailLoadGen)) {
+        UncheckedField<uint8_t>(gs, kTailCulledGen) = UncheckedRead<uint8_t>(gs, kTailLoadGen);
         if (uint8_t* e = Entity(m6)) {
             GameShow(e, 0);
         }
@@ -126,28 +114,28 @@ uint8_t* RsxrGs_Active(uint8_t* gs, int s, bool ghost) {
     }
 
     uint8_t* obj = Child(gs, s, ghost);
-    if (!obj || !Entity(obj) || !UncheckedRead<uint8_t>(obj, 0x50)) {
+    if (!obj || !Entity(obj) || !UncheckedRead<uint8_t>(obj, kObjLoaded)) {
         return nullptr;
     }
 
     return obj;
 }
 
-bool RsxrGs_Frame(uint8_t* guitar, uint8_t* gs, bool want) {
+bool RsxrGs_Frame(uint8_t* guitar, uint8_t* gs) {
     if (!g_rsxr_native_strings || !IsNative(gs)) {
         return false;
     }
 
     uint8_t* info = UncheckedRead<uint8_t*>(gs, kInfo);
-    if (!RsxrGs_InfoNative(info) || !UncheckedRead<uint8_t>(gs, kTail + 3)) {
+    if (!RsxrGs_InfoNative(info) || !UncheckedRead<uint8_t>(gs, kTailComplete)) {
         return true;
     }
 
-    RefreshCounts(info, g_rsxr_s7_on != 0);
+    RefreshCounts(info);
     if (g_rsxr_native_publish) {
         FrameBuildCount(guitar, gs, info);
     } else {
-        FrameSeventh(guitar, gs, info, want);
+        FrameWithoutPublication(guitar, gs, info);
     }
 
     return true;

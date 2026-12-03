@@ -1,6 +1,7 @@
 // The native chart hooks (native.h), looked up by src/registry.cpp (Rsxr_FindHook) and written by the main batch.
 #include "features/native/native.h"
 #include "model/groups.h"
+#include <iterator>
 
 extern "C" {
 void Rsxr_Mid_XI1(RsxrMid::Context&);  // hooks.cpp
@@ -17,4 +18,4 @@ const RsxrHook kHooks[] = {
 };
 }  // namespace
 
-extern const RsxrHookTable kRsxrNativeHooks = {Rsxr_Group(RsxrFeature::Core), kHooks, sizeof kHooks / sizeof kHooks[0]};
+extern const RsxrHookTable kRsxrNativeHooks = {Rsxr_Group(RsxrFeature::Core), kHooks, std::size(kHooks)};

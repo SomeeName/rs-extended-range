@@ -48,7 +48,7 @@ on a broken relative link or heading anchor.
 
 ## In-game testing
 
-Test only with your own legally owned Rocksmith 2014 Remastered (Steam, September 2022 build). Use
+Test only with your own legally owned Rocksmith 2014 Remastered (Steam, September 2022 or Learn & Play build). Use
 plain (unencrypted) PSARC test charts made for RS Extended Range, and work on a copy of the files that you can restore.
 
 - Back up any file in the game folder before you replace it, and never replace one while the game runs.

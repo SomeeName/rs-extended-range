@@ -1,4 +1,4 @@
-"""Small stubs: nif handler AL1, tuning names (TJ/TU/TUT/TN), song-end log (SE1-SE3), XB1."""
+"""Small stubs: nif handler AL1, tuning names (TJ/TU/TUT/TN), XB1."""
 
 from __future__ import annotations
 
@@ -20,19 +20,19 @@ from emu_harness import (
     ALL_REGS,
     Emu,
     RET_MAGIC,
-    S7_EBP,
-    S7_ESP,
-    S7_MEM,
-    S7_REGS,
+    EXT_EBP,
+    EXT_ESP,
+    EXT_MEM,
+    EXT_REGS,
     entry_calls,
-    needs_emu,
-    run_s7_site,
+    run_ext_site,
     set_u32,
     site_va,
     stack,
 )
+from game_requirements import requires_emu
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 
 # ---- AL1: entry of the nif memory handler 0x4A8560 (edited headstock model) ----------------
@@ -43,33 +43,33 @@ def set_asset(emu: Emu, on: int):
 
 
 def test_al1_off_replays_the_stock_prologue(emus):
-    """[assets] headstock7=0: `push ebp; mov ebp,esp; mov eax,[0x135FBFC]` exactly as stock, back at
+    """[assets] headstocks=0: `push ebp; mov ebp,esp; mov eax,[0x135FBFC]` exactly as stock, back at
     0x4A8568 with the same registers and stack."""
     _, patched = emus
     set_asset(patched, 0)
-    args = stack(RET_MAGIC, S7_MEM, S7_MEM + 0x100, 0x200, 0)
-    stock, ours = run_s7_site(emus, "AL1", {}, {S7_ESP: args})
+    args = stack(RET_MAGIC, EXT_MEM, EXT_MEM + 0x100, 0x200, 0)
+    stock, ours = run_ext_site(emus, "AL1", {}, {EXT_ESP: args})
     assert ours == stock
 
 
 def test_al1_on_tail_jumps_into_the_c_wrapper(emus):
-    """headstock7=1: the stub leaves the stack untouched and jumps to Rsxr_NifHandler (cdecl, same
+    """headstocks=1: the stub leaves the stack untouched and jumps to Rsxr_NifHandler (cdecl, same
     arguments); Rsxr_NifHandlerStock is the same replayed prologue as the off path."""
     _, patched = emus
     set_asset(patched, 1)
     try:
-        esp = S7_ESP
-        patched.uc.mem_write(esp, stack(RET_MAGIC, S7_MEM, S7_MEM + 0x100, 0x200, 0))
+        esp = EXT_ESP
+        patched.uc.mem_write(esp, stack(RET_MAGIC, EXT_MEM, EXT_MEM + 0x100, 0x200, 0))
         va = site_va("AL1")
-        patched.run(va, patched.exports["Rsxr_NifHandler"], {**S7_REGS, UC_X86_REG_ESP: esp})
+        patched.run(va, patched.exports["Rsxr_NifHandler"], {**EXT_REGS, UC_X86_REG_ESP: esp})
         assert patched.uc.reg_read(UC_X86_REG_ESP) == esp
         assert patched.read(esp, 4) == stack(RET_MAGIC)
     finally:
         set_asset(patched, 0)
     stock, _ = emus
     for emu, start in ((stock, site_va("AL1")), (patched, patched.exports["Rsxr_NifHandlerStock"])):
-        emu.uc.mem_write(S7_ESP, stack(RET_MAGIC, S7_MEM, S7_MEM + 0x100, 0x200, 0))
-        emu.run(start, site_va("AL1") + 8, {**S7_REGS})
+        emu.uc.mem_write(EXT_ESP, stack(RET_MAGIC, EXT_MEM, EXT_MEM + 0x100, 0x200, 0))
+        emu.run(start, site_va("AL1") + 8, {**EXT_REGS})
     assert patched.regs(*ALL_REGS) == stock.regs(*ALL_REGS)
 
 
@@ -90,69 +90,10 @@ def test_tut_off_replays_the_three_instructions(emus):
     """names=0: `mov edx,[edi]; mov eax,[edx]; mov ecx,edi` (the Tuning object's AddRef setup)."""
     _, patched = emus
     set_tn(patched, 0)
-    obj = stack(S7_MEM + 0x40) + bytes(0x3C) + stack(0xABCD1234)
-    stock, ours = run_s7_site(emus, "TUT", {UC_X86_REG_EDI: S7_MEM}, {S7_MEM: obj})
+    obj = stack(EXT_MEM + 0x40) + bytes(0x3C) + stack(0xABCD1234)
+    stock, ours = run_ext_site(emus, "TUT", {UC_X86_REG_EDI: EXT_MEM}, {EXT_MEM: obj})
     assert ours == stock
-    assert stock[0][:3] == (0xABCD1234, 0x0B0B, S7_MEM)  # EAX, EBX, ECX
-
-
-# ---- SE1 / SE2 / SE3: song end log (features/songend/songend.h; log only) -------------------------
-SE_SITES = {
-    "SE1": (1, {UC_X86_REG_ECX: S7_MEM + 0x400}),  # OnEndSongEvent: ECX session
-    "SE2": (2, {UC_X86_REG_ESI: S7_MEM + 0x400}),  # leave-state: ESI session
-    "SE3": (3, {UC_X86_REG_ESI: S7_MEM + 0x400}),
-}  # UpdateState, song +78h NULL: ESI session
-
-
-def set_endlog(emu: Emu, on: int):
-    emu.uc.mem_write(emu.exports["g_rsxr_endlog"], struct.pack("<I", on))
-
-
-def se_mem():
-    # [esp] return, [esp+4] event / state; session: vtable -> +0B0h a marker the SE3 replay loads
-    return {
-        S7_ESP: stack(RET_MAGIC, S7_MEM + 0x300, 3, 0),
-        S7_MEM + 0x400: stack(S7_MEM + 0x200) + bytes(0x40),
-        S7_MEM + 0x200: bytes(0xB0) + stack(0x00C0FFEE),
-    }
-
-
-def se_live(sid: str, ours, stock):
-    """SE2 replays `and esp,-8`: the bytes at the new ESP may lie below the caller's stack (dead)."""
-    return (ours[:3] + ours[4:], stock[:3] + stock[4:]) if sid == "SE2" else (ours, stock)
-
-
-@pytest.mark.parametrize("sid", list(SE_SITES))
-def test_se_stub_off_replays_stock(emus, sid):
-    _, patched = emus
-    set_endlog(patched, 0)
-    try:
-        with entry_calls(patched, "RsxrEnd_OnContext") as calls:
-            stock, ours = run_s7_site(emus, sid, SE_SITES[sid][1], se_mem())
-    finally:
-        set_endlog(patched, 1)
-    ours, stock = se_live(sid, ours, stock)
-    assert ours == stock
-    assert calls == []
-
-
-@pytest.mark.parametrize("sid", list(SE_SITES))
-def test_se_stub_on_calls_in_and_is_transparent(emus, sid):
-    """song_end_log=1 (default): one call RsxrEnd_OnContext(site, context); the context points to the
-    original game stack; registers, FPU top and memory equal stock."""
-    _, patched = emus
-    set_endlog(patched, 1)
-    site, regs = SE_SITES[sid]
-    with entry_calls(patched, "RsxrEnd_OnContext") as calls:
-        stock, ours = run_s7_site(emus, sid, regs, se_mem())
-    ours, stock = se_live(sid, ours, stock)
-    assert ours == stock
-    assert len(calls) == 1
-    args = calls[0][1]
-    assert args[0] == site
-    assert struct.unpack("<I", patched.read(args[1] + 12, 4))[0] == S7_ESP
-    if sid == "SE3":
-        assert stock[0][0] == 0x00C0FFEE and stock[0][3] == S7_MEM + 0x200  # EAX, EDX of the replay
+    assert stock[0][:3] == (0xABCD1234, 0x0B0B, EXT_MEM)  # EAX, EBX, ECX
 
 
 # ---- XB1: extension block at the end of SNG_Song_Load (core/extblock.h) -----------
@@ -162,14 +103,14 @@ def test_xb1_hands_over_song_and_stream_then_replays_the_destructor(emus):
     only rewrites the vtables): registers, flags, FPU top and memory equal stock."""
     _, patched = emus
     stream = bytearray(0x24)
-    stream[0x10:0x1C] = stack(S7_MEM + 0x600, 0x40, 0x48)  # buffer, position, size
+    stream[0x10:0x1C] = stack(EXT_MEM + 0x600, 0x40, 0x48)  # buffer, position, size
     stream[0x20] = 1
     mem = {
-        S7_ESP: stack(0x11, 0x22, 0x33, 0x44, 0x55) + bytes(stream) + stack(0x66, 0x77),
-        S7_EBP + 8: stack(S7_MEM + 0x400),
+        EXT_ESP: stack(0x11, 0x22, 0x33, 0x44, 0x55) + bytes(stream) + stack(0x66, 0x77),
+        EXT_EBP + 8: stack(EXT_MEM + 0x400),
     }
     with entry_calls(patched, "RsxrExt_OnSngLoaded") as calls:
-        stock, ours = run_s7_site(emus, "XB1", {}, mem, flags=True)
+        stock, ours = run_ext_site(emus, "XB1", {}, mem, flags=True)
     assert ours == stock
-    assert len(calls) == 1 and calls[0][1][:2] == (S7_MEM + 0x400, S7_ESP + 0x14)
-    assert stock[4][S7_ESP][0x14:0x18] == stack(0x011DD9A8)  # the destructor ran (base vtable)
+    assert len(calls) == 1 and calls[0][1][:2] == (EXT_MEM + 0x400, EXT_ESP + 0x14)
+    assert stock[4][EXT_ESP][0x14:0x18] == stack(0x011DD9A8)  # the destructor ran (base vtable)

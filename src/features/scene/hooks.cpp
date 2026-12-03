@@ -24,23 +24,6 @@ constexpr uint32_t kEntityRoot = 0xDC;   // entity: root scene node (valid when 
 
 // ---- SEH-guarded memory access and game calls (no C++ objects in these frames) ----
 
-void SafeStr(const char* p, char* out, size_t cap) {
-    if (!cap) {
-        return;
-    }
-
-    size_t i = 0;
-
-    __try {
-        for (; p && i + 1 < cap && p[i]; ++i) {
-            out[i] = p[i];
-        }
-    } __except (Rsxr_FaultFilter(GetExceptionCode())) {
-    }
-
-    out[i] = 0;
-}
-
 const uint8_t* Rtti(const void* obj) {
     if (!obj) {
         return nullptr;
@@ -83,7 +66,7 @@ uint8_t* CallRoot(uint8_t* entity, uint8_t* world) {
 }
 }  // namespace
 
-namespace rsxrs7d {
+namespace rsxrscene {
 // The entity's root scene node, exactly as Rnd_FindStringBaseShape 0x5996C4..0x5996EE finds it.
 uint8_t* EntityRoot(uint8_t* entity) {
     if (!entity) {
@@ -107,7 +90,7 @@ bool IsKindOf(const void* obj, const char* kind) {
     for (int i = 0; r && i < 16; ++i) {
         char buf[48];
 
-        SafeStr(Rsxr_SafeRead<const char*>(r, 0), buf, sizeof buf);
+        Rsxr_SafeCopyString(buf, sizeof buf, Rsxr_SafeRead<const char*>(r, 0));
         if (std::strcmp(buf, kind) == 0) {
             return true;
         }
@@ -125,7 +108,7 @@ void KindOf(const void* obj, char* out, size_t cap) {
 
     out[0] = 0;
     if (const uint8_t* r = Rtti(obj)) {
-        SafeStr(Rsxr_SafeRead<const char*>(r, 0), out, cap);
+        Rsxr_SafeCopyString(out, cap, Rsxr_SafeRead<const char*>(r, 0));
     }
     if (!out[0]) {
         std::snprintf(out, cap, "?");
@@ -133,6 +116,6 @@ void KindOf(const void* obj, char* out, size_t cap) {
 }
 
 void NameOfNode(const void* obj, char* out, size_t cap) {
-    SafeStr(Rsxr_SafeRead<const char*>(obj, kName), out, cap);
+    Rsxr_SafeCopyString(out, cap, Rsxr_SafeRead<const char*>(obj, kName));
 }
-}  // namespace rsxrs7d
+}  // namespace rsxrscene

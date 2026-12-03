@@ -37,9 +37,8 @@ struct NameCall {
     void* raw;
     void* disp;  // TJ display output / TU output
     int cents;
-    bool seven;  // TU: TUT saw a 7-string Tuning
-    int t[7];
-    int t8 = 0;
+    bool extended;  // TU: TUT saw an extended Tuning (7 / 8 strings or a 5 / 6-string bass)
+    int t[8];       // the offsets of string0..5, RsxrString6 and RsxrString7
     bool eight = false;
     int bass = 0;  // 5 / 6: an extended-bass Tuning (RsxrString4 / RsxrString5), t[0..5] its offsets
 };
@@ -49,6 +48,21 @@ struct Target {
     int offsets[6];
     int extra[2];
     int bass;
+};
+
+// One registered grown session (hooks_session.cpp). Reset() starts a slot for a new session or clears it. It keeps
+// the labels, because g_rsxr_tu8_labels may still point at them.
+struct SessionSlot {
+    const uint8_t* session;
+    char label[2][4];  // the extra strings' labels ("B", "F#", ...); co-op: each player's tuner keeps its own
+    bool failed;       // the "could not be made native" line is already logged
+    Target pending;    // a refused conversion retains the full TS target until its next method dispatch
+
+    void Reset(const uint8_t* s) {
+        session = s;
+        failed = false;
+        pending = Target{};
+    }
 };
 
 struct NameCalls {
@@ -66,14 +80,9 @@ struct State {
     Auto autos[kKeys];
     bool guitarKeySeen;  // a guitar's target was read (TK), at guitarKeyTick
     uint32_t guitarKeyTick;
-    // hooks_session.cpp: the registered grown sessions, the extra strings' labels ("B", "F#", ...) per registered
-    // session (co-op: each player's tuner keeps its own), the log count, the "could not be made native" line
-    // already logged per registered session
-    const uint8_t* sessions[kSessions];
-    char extraLabel[kSessions][2][4];
+    // hooks_session.cpp: the registered grown sessions and the session log count
+    SessionSlot slots[kSessions];
     int sessionLogs;
-    bool sessionFailed[kSessions];
-    Target pending[kSessions];  // a refused conversion retains the full TS target until its next method dispatch
     // hooks_methods.cpp: TS8SN1 -> TS8SN2 (game thread, one call)
     uint32_t soundString = 0xFFFFFFFF;
     const uint8_t* soundSession;
@@ -87,7 +96,8 @@ struct State {
     volatile long nameLogs;
     uint32_t nameSeen[64];
     long nameSeenNext;
-    uintptr_t enterCheck = 0x5AFAE0;  // mode 0 entry: ECX = submode, stack = session, ret 4
+    // Mode 0 entry (ECX = submode, stack = session, ret 4), a September 2022 address: Rsxr_GameVA at the call.
+    uintptr_t enterCheck = 0x5AFAE0;
 };
 
 extern State g_state;

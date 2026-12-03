@@ -38,7 +38,7 @@ def classify(path, line):
         return "OK for 8", "diagnostic text/index; runtime limits covered separately"
     if path.name in ("hsbuild.cpp", "rgb.cpp", "ramp.cpp", "rampstate.cpp"):
         return "OK for 8", "hash/compression/RGB/palette-state constant, not string capacity"
-    if "d3d" in path.parts or "overlay" in path.parts or path.name in ("songend.cpp", "songend.h"):
+    if "d3d" in path.parts or "overlay" in path.parts:
         return "OK for 8", "graphics/API/stack offset or diagnostics, not an instrument maximum"
     if path.name == "tuningname.cpp":
         if "t[7]" in code or "ReadSeven" in code or "Name7" in code or "SevenFor" in code:

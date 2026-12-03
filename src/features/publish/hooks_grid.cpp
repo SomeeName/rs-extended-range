@@ -5,6 +5,7 @@
 #include "features/publish/hooks.h"
 #include "features/strings/strings.h"
 #include "model/instrument.h"
+#include "platform/build.h"
 #include "platform/log.h"
 #include "platform/seh.h"
 #include <windows.h>
@@ -14,22 +15,38 @@
 extern "C" int __cdecl RsxrGs_ExtraReady(uint8_t* guitar);
 extern "C" int __cdecl RsxrGs_ExtraWhy(uint8_t* guitar);
 
+// The string count the grid's guitar was built with (grid -> guitar -> InstrumentInfo +0Bh). It returns false on a
+// fault and leaves *n alone then.
+static bool ReadBuiltCount(const uint8_t* grid, unsigned* n) {
+    __try {
+        const uint8_t* guitar = *reinterpret_cast<uint8_t* const*>(grid);
+
+        *n = (*reinterpret_cast<uint8_t* const*>(guitar + rsxr::kGuitarInfo))[rsxr::kInfoStrings];
+        return true;
+    } __except (Rsxr_FaultFilter(GetExceptionCode())) {
+        return false;
+    }
+}
+
 extern "C" int __cdecl RsxrPublish_GridPos(uint8_t* grid, unsigned f, unsigned k, unsigned s, float* out) {
     __try {
-        if (rsxrfg::RowStride() != rsxrfg::kRowNative) {
+        unsigned count = 0;
+
+        if (rsxrfg::RowStride() != rsxrfg::kRowNative || !ReadBuiltCount(grid, &count)) {
             return 0;
         }
 
-        auto* guitar = *reinterpret_cast<uint8_t**>(grid);
-        auto* info = *reinterpret_cast<uint8_t**>(guitar + rsxr::kGuitarInfo);
-
-        return rsxrpubgrid::GetCellPos(grid, info[rsxr::kInfoStrings], f & 255, k, s & 255, out);
+        return rsxrpubgrid::GetCellPos(grid, count, f & 255, k, s & 255, out);
     } __except (Rsxr_FaultFilter(GetExceptionCode())) {
         return 0;
     }
 }
 
-// Same readiness checks as 58F8DD..58F915; register ABI of 411130/9BD3F0 retained.
+// Same readiness checks as 58F8DD..58F915; register ABI of 411130/9BD3F0 retained. The two game functions go through
+// RSXR_GAME_VAR, so Learn & Play calls its own addresses.
+RSXR_GAME_VAR(g_world, 0x411130);  // render world getter (cdecl)
+RSXR_GAME_VAR(g_root, 0x9BD3F0);   // entity root node lookup (ECX entity, push world; ret 4)
+
 static int ModelReady(uint8_t* child) {
     int ready = 0;
 
@@ -39,7 +56,7 @@ static int ModelReady(uint8_t* child) {
         mov esi, [eax+4]
         test esi, esi
         jz done
-        mov edx, 411130h
+        mov edx, dword ptr g_world
         call edx
         cmp dword ptr [eax+10Ch], 0
         je done
@@ -50,7 +67,7 @@ static int ModelReady(uint8_t* child) {
     query_root:
         push eax
         mov ecx, esi
-        mov edx, 9BD3F0h
+        mov edx, dword ptr g_root
         call edx
     check_root:
         test eax,eax
@@ -68,7 +85,7 @@ extern "C" __declspec(dllexport) uintptr_t g_rsxr_publish_trace = 0;  // [debug]
 static_assert(offsetof(rsxrpubgrid::WaitEntry, owner) == 32 && offsetof(rsxrpubgrid::WaitEntry, failed) == 36 &&
                   sizeof(rsxrpubgrid::WaitEntry) == 40,
               "tools/tests/test_publish_state_emu.py writes this layout");
-// Exported so the tests can see (and set) the failed-neck state; the layout is the WaitEntry of publish_grid.h.
+// Exported so the tests can see (and set) the failed-neck state; the layout is the WaitEntry of publish.h.
 extern "C" __declspec(dllexport) rsxrpubgrid::WaitEntry g_rsxr_publish_wait[8] = {};
 
 namespace {
@@ -110,12 +127,7 @@ static const uint8_t* GuitarOf(const uint8_t* grid) {
 static unsigned BuiltCount(const uint8_t* grid) {
     unsigned n = 0;
 
-    __try {
-        const uint8_t* guitar = *reinterpret_cast<uint8_t* const*>(grid);
-
-        n = (*reinterpret_cast<uint8_t* const*>(guitar + rsxr::kGuitarInfo))[rsxr::kInfoStrings];
-    } __except (Rsxr_FaultFilter(GetExceptionCode())) {
-    }
+    ReadBuiltCount(grid, &n);
 
     return n;
 }
@@ -184,6 +196,39 @@ extern "C" __declspec(noinline) int __cdecl RsxrPublish_GridWait(uint8_t* grid, 
     return giveUp ? 1 : 0;
 }
 
+// Where the readiness check faulted (the first few, for the log): the instruction and the address it accessed.
+static uintptr_t g_faultAt = 0, g_faultData = 0;
+
+static int NoteFault(const EXCEPTION_POINTERS* e) {
+    const int r = Rsxr_FaultFilter(e->ExceptionRecord->ExceptionCode);
+
+    if (r) {
+        g_faultAt = reinterpret_cast<uintptr_t>(e->ExceptionRecord->ExceptionAddress);
+        g_faultData = e->ExceptionRecord->NumberParameters >= 2 ? e->ExceptionRecord->ExceptionInformation[1] : 0;
+    }
+
+    return r;
+}
+
+static void LogFault() {
+    static volatile long lines = 0;
+    HMODULE mod = nullptr;
+    wchar_t name[MAX_PATH] = L"?";
+
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(g_faultAt), &mod);
+    if (mod) {
+        GetModuleFileNameW(mod, name, MAX_PATH);
+    }
+
+    const wchar_t* base = wcsrchr(name, L'\\');
+
+    if (RsxrLog_Upto(&lines, 5)) {
+        RsxrLog("native_publish: GridBuild readiness faulted at %ls+%X (address %p)", base ? base + 1 : name,
+                unsigned(g_faultAt - reinterpret_cast<uintptr_t>(mod)), reinterpret_cast<void*>(g_faultData));
+    }
+}
+
 static int NotReady(uint8_t* grid, unsigned reason) {
     return RsxrPublish_GridWait(grid, reason) ? 2 : 1;
 }
@@ -248,10 +293,11 @@ extern "C" int __cdecl RsxrPublish_GridBuild(uint8_t* grid, uint8_t* guitar) {
         }
 
         return 2;
-    } __except (Rsxr_FaultFilter(GetExceptionCode())) {
+    } __except (NoteFault(GetExceptionInformation())) {
         // A fault (bad info/child pointer, model readiness) is a not-ready like any other: it goes through the
         // same per-grid deadline, so a persistent fault ends in the stock completion after kWaitMs instead of
         // holding Rnd_FretGrid_Load forever.
+        LogFault();
         return NotReady(grid, 6);
     }
 }

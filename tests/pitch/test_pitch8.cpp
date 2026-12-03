@@ -1,3 +1,4 @@
+#include "bytes.h"
 #include "features/pitch/pitch.h"
 #include "test.h"
 #include "testutil.h"
@@ -31,15 +32,8 @@ struct TailedScope {  // an empty registry of tailed allocations, emptied again 
     ~TailedScope() { RsxrPitch_ClearTailed(); }
 };
 
-template <class T>
-T Get(const std::vector<uint8_t>& b, uint32_t off) {
-    return *reinterpret_cast<const T*>(&b[off]);
-}
-
-template <class T>
-void Put(std::vector<uint8_t>& b, uint32_t off, T v) {
-    *reinterpret_cast<T*>(&b[off]) = v;
-}
+using rsxrtest::Get;
+using rsxrtest::Put;
 }  // namespace
 
 TEST(pitch8_fill_tuning_copies_up_to_eight_and_zeroes_the_rest) {
@@ -268,8 +262,8 @@ TEST(pitch8_profile_reapply_keeps_the_song_strings_with_native_tuner) {
         const int16_t profile[6] = {0, 0, 0, 0, 0, 0};
         const RsxrInt16Vec v6{profile, profile + 6};
 
-        Put<int>(det, rsxr::kDetLowestOpen, 40);                    // the stock SetTuning: string 0 + 40
-        g_rsxr_profile_apply = RsxrPitch_KeepSongTuning() ? 1 : 0;  // TS8PA (written only with the switch)
+        Put<int>(det, rsxr::kDetLowestOpen, 40);             // the stock SetTuning: string 0 + 40
+        g_rsxr_profile_apply = g_rsxr_native_tuner ? 1 : 0;  // TS8PA (written only with the switch)
         RsxrPitch_DetTuned(det.data(), &v6);
         g_rsxr_profile_apply = 0;  // TS8PZ
         CHECK_EQ(Get<int16_t>(det, rsxrp::kDetTuning8 + 12), nativeTuner ? -1 : 0);
@@ -278,7 +272,7 @@ TEST(pitch8_profile_reapply_keeps_the_song_strings_with_native_tuner) {
         Put<int>(det, rsxr::kDetLowestOpen, 40);
         RsxrPitch_DetTuned(det.data(), &v6);
         CHECK_EQ(Get<int16_t>(det, rsxrp::kDetTuning8 + 12), 0);
-        g_rsxr_profile_apply = RsxrPitch_KeepSongTuning() ? 1 : 0;
+        g_rsxr_profile_apply = g_rsxr_native_tuner ? 1 : 0;
         RsxrPitch_DetTuned(det.data(), &v6);
         g_rsxr_profile_apply = 0;
         CHECK_EQ(Get<int16_t>(det, rsxrp::kDetTuning8 + 12), 0);

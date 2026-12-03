@@ -5,8 +5,9 @@
 // The game's DirectInput object (from our DirectInput8Create proxy). With [window] background=1
 // the keyboard and mouse are held to DISCL_FOREGROUND: the game window is never the foreground
 // window while test-driven, so the owner's real keyboard/mouse input in other windows can never
-// reach the game (needed because GetFocus reports the game window, see features/window/window.h). Logs each
-// device's cooperative level either way. Patches the IDirectInput8 / IDirectInputDevice8 vtables.
+// reach the game (needed because GetFocus reports the game window, see the private extras' [window] background,
+// features/extras/extras.h). Logs each device's cooperative level either way. Patches the IDirectInput8 /
+// IDirectInputDevice8 vtables.
 void RsxrDinput_Wrap(void* directInput8);
 
 // Background test driving: the game's keyboard device also returns keys injected through the

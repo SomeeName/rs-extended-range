@@ -1,4 +1,7 @@
+#include "bytes.h"
 #include "features/frets/frets.h"
+#include "features/frets/hooks.h"
+#include "features/scene/scene.h"
 #include "platform/midhook.h"
 #include "test.h"
 #include "testutil.h"
@@ -7,10 +10,6 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
-
-extern "C" void __cdecl Rsxr_Mid_FRG1(RsxrMid::Context& c);
-extern "C" void __cdecl Rsxr_Mid_FRG2(RsxrMid::Context& c);
-extern "C" void __cdecl Rsxr_Mid_FRG3(RsxrMid::Context& c);
 
 // FRG1 / FRG2 (features/frets/hooks.cpp): the fret range glow's bars are queued by FRG1 and scaled by FRG2 to span
 // all strings. With inverted strings the floor (the wires' b ends) lies on the extra strings' side; FRG1 then leaves
@@ -52,10 +51,7 @@ uintptr_t FakeSetScale() {
     return reinterpret_cast<uintptr_t>(code);
 }
 
-template <class T>
-void Put(uint8_t* b, uint32_t off, T v) {
-    std::memcpy(b + off, &v, sizeof(T));
-}
+using rsxrtest::Put;
 
 void PutVec(uint8_t* b, uint32_t off, float x, float y, float z) {
     const float v[3] = {x, y, z};
