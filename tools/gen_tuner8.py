@@ -8,6 +8,7 @@ uv run python tools/gen_tuner8.py
 
 from pathlib import Path
 import gen_fncopy as fc
+from rsxrlib.pe import load_text
 
 OUT = Path(__file__).resolve().parents[1] / "src/features/tuner/tuner8_specs.generated.h"
 FNS = [
@@ -58,10 +59,10 @@ FNS = [
 
 def render(text, base):
     results = [(fn, *fc.build(fn, text, base)) for fn in FNS]
-    return fc.render(results).replace("tools/gen_fncopy.py", "tools/gen_tuner8.py")
+    return fc.render(results, generator="tools/gen_tuner8.py")
 
 
 if __name__ == "__main__":
-    text, base = fc.load_text()
+    text, base = load_text()
     OUT.write_text(render(text, base), encoding="utf-8", newline="\n")
     print(f"{OUT}: {len(FNS)} checked function copies")

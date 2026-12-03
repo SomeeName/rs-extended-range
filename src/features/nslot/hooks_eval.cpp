@@ -111,8 +111,8 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_CH3(Context& c) {
 
 // PL1 - pluck strings 6 and 7 of a chord. 0x7E2EFE in the chord pluck 0x7E2DE0, right after its six-string pluck loop
 // (EDI = T8 + 0Ah, past frets[5]; [EBP+8] = play session): string 6 of the chord (T8 frets[6] = [EDI+44h]) is plucked
-// like a single string-6 note through Rsxr_S7Pluck (SNG fret, display fret 1 for an open string, GuitarStrings =
-// session+37Ch -> +0Ch); string 7 (frets[7] = [EDI+45h], eight strings) through Rsxr_S7PluckString. Stock rejects
+// like a single string-6 note through Rsxr_String7Pluck (SNG fret, display fret 1 for an open string, GuitarStrings =
+// session+37Ch -> +0Ch); string 7 (frets[7] = [EDI+45h], eight strings) through Rsxr_String7PluckString. Stock rejects
 // strings 6/7, so nothing happens otherwise. No register changes: the thunk then
 // replays `mov al,[ebp-10h]; cmp al,0FFh` on the incoming EAX, so its upper bytes stay the game's (the old stub left
 // EAX = the fret zero-extended).
@@ -130,10 +130,10 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PL1(Context& c) {
         reinterpret_cast<void*>(Dword(Dword(Dword(c.ebp + 8) + rsxr::kSessionGuitar) + rsxr::kGuitarStrings));
 
     if (fret6 != 0xFF) {
-        Rsxr_S7Pluck(strings, fret6, fret6 ? fret6 : 1);
+        Rsxr_String7Pluck(strings, fret6, fret6 ? fret6 : 1);
     }
     if (fret7 != 0xFF) {
-        Rsxr_S7PluckString(strings, 7, fret7, fret7 ? fret7 : 1);
+        Rsxr_String7PluckString(strings, 7, fret7, fret7 ? fret7 : 1);
     }
 }
 

@@ -1,8 +1,10 @@
 #include "platform/resolve.h"
+#include "platform/build.h"
 #include "platform/pattern.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 namespace {
 std::string Err(const RsxrSite& s, const char* what) {
@@ -22,6 +24,50 @@ int32_t ReadRel(const uint8_t* p, int size) {
 }
 }  // namespace
 
+bool Rsxr_LocateSite(const RsxrSite& s, const uint8_t* text, size_t size, const size_t* hist, size_t* off,
+                     std::vector<uint8_t>* expect, std::string* why) {
+    RsxrPattern pat, exp;
+
+    if (!Rsxr_ParsePattern(s.pattern, pat) || !Rsxr_ParsePattern(s.expect, exp)) {
+        *why = "bad pattern";
+        return false;
+    }
+
+    // `expect` doubles as the rollback bytes: a wildcard there would restore 0x00
+    if (std::find(exp.wild.begin(), exp.wild.end(), true) != exp.wild.end()) {
+        *why = "expect has a wildcard";
+        return false;
+    }
+
+    if (!Rsxr_ApplyRelocs(s, exp.bytes)) {
+        *why = "bad relocs";
+        return false;
+    }
+
+    const auto hits = Rsxr_FindAll(text, size, pat, 2, hist);
+
+    if (hits.size() != 1) {
+        char msg[64];
+
+        std::snprintf(msg, sizeof msg, "%zu matches (need 1)", hits.size());
+        *why = msg;
+        return false;
+    }
+
+    // signed: a negative offset before the start of .text must fail, not wrap
+    const int64_t soff = static_cast<int64_t>(hits[0]) + s.offset;
+
+    if (soff < 0 || static_cast<uint64_t>(soff) + exp.bytes.size() > size) {
+        *why = "site runs outside .text";
+        return false;
+    }
+
+    *off = static_cast<size_t>(soff);
+    *expect = std::move(exp.bytes);
+
+    return true;
+}
+
 RsxrResolveResult Rsxr_ResolveAll(const RsxrSite* sites, int count, const uint8_t* text, size_t size,
                                   uintptr_t textVa) {
     RsxrResolveResult r{true, {}, {}, {}, {}};
@@ -31,50 +77,23 @@ RsxrResolveResult Rsxr_ResolveAll(const RsxrSite* sites, int count, const uint8_
 
     for (int i = 0; i < count; ++i) {
         const RsxrSite& s = sites[i];
-        RsxrPattern pat, exp;
+        size_t off = 0;
+        std::vector<uint8_t> expect;
+        std::string why;
 
-        if (!Rsxr_ParsePattern(s.pattern, pat) || !Rsxr_ParsePattern(s.expect, exp)) {
-            r.errors.push_back(Err(s, "bad pattern"));
+        if (!Rsxr_LocateSite(s, text, size, hist, &off, &expect, &why)) {
+            r.errors.push_back(Err(s, why.c_str()));
             r.failed.push_back(&s);
             continue;
         }
 
-        // `expect` doubles as the rollback bytes: a wildcard there would restore 0x00
-        if (std::find(exp.wild.begin(), exp.wild.end(), true) != exp.wild.end()) {
-            r.errors.push_back(Err(s, "expect has a wildcard"));
-            r.failed.push_back(&s);
-            continue;
-        }
-
-        const auto hits = Rsxr_FindAll(text, size, pat, 2, hist);
-
-        if (hits.size() != 1) {
-            char msg[64];
-
-            std::snprintf(msg, sizeof msg, "%zu matches (need 1)", hits.size());
-            r.errors.push_back(Err(s, msg));
-            r.failed.push_back(&s);
-            continue;
-        }
-
-        // signed: a negative offset before the start of .text must fail, not wrap
-        const int64_t soff = static_cast<int64_t>(hits[0]) + s.offset;
-
-        if (soff < 0 || static_cast<uint64_t>(soff) + exp.bytes.size() > size) {
-            r.errors.push_back(Err(s, "site runs outside .text"));
-            r.failed.push_back(&s);
-            continue;
-        }
-
-        const size_t off = static_cast<size_t>(soff);
-
-        if (std::memcmp(text + off, exp.bytes.data(), exp.bytes.size()) != 0) {
+        if (std::memcmp(text + off, expect.data(), expect.size()) != 0) {
             r.errors.push_back(Err(s, "bytes at the site differ from expect (other build or already patched)"));
             r.failed.push_back(&s);
             continue;
         }
 
-        RsxrResolved res{&s, textVa + off, 0, exp.bytes};
+        RsxrResolved res{&s, textVa + off, 0, expect};
 
         if (s.targetRelAt >= 0) {
             const size_t relSize = s.targetRelSize == 1 ? 1u : 4u;  // ReadRel reads 4 bytes for anything but 1

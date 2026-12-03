@@ -112,7 +112,7 @@
       },
       {
         "offset": 37,
-        "symbol": "g_rsxr_s7_on",
+        "symbol": "g_rsxr_string7_on",
         "addend": 0,
         "relative": false
       },
@@ -136,7 +136,7 @@
       },
       {
         "offset": 37,
-        "symbol": "g_rsxr_s7_on",
+        "symbol": "g_rsxr_string7_on",
         "addend": 0,
         "relative": false
       },

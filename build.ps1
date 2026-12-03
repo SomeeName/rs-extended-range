@@ -22,15 +22,8 @@
 param([switch]$NoTests, [switch]$SkipFormatCheck, [switch]$SkipAnalysis, [switch]$Asan, [switch]$Fuzz,
       [switch]$Public, [string]$Toolset = 'v145')
 $ErrorActionPreference = 'Stop'
-$MSBuild = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\MSBuild\Current\Bin\MSBuild.exe'
-if (-not (Test-Path -LiteralPath $MSBuild)) {
-    # Not the VS 2026 Build Tools layout (a CI runner, another edition): the newest Visual Studio with MSBuild.
-    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-    $MSBuild = if (Test-Path -LiteralPath $vswhere) {
-        & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
-    }
-    if (-not $MSBuild) { throw 'MSBuild not found: install the Visual Studio Build Tools (C++ workload)' }
-}
+. "$PSScriptRoot\scripts\common.ps1"
+$MSBuild = Find-MSBuild
 if ($Toolset -eq 'auto') {
     # v145 when installed, else the newest Win32 platform toolset of that Visual Studio (CI runners).
     $vcTargets = [IO.Path]::GetFullPath((Join-Path (Split-Path $MSBuild -Parent) '..\..\Microsoft\VC'))
@@ -55,38 +48,30 @@ if ($Public) {
 Push-Location $PSScriptRoot
 try {
     if (-not $SkipFormatCheck) {
-        & "$PSScriptRoot\scripts\format.ps1" -Check
-        if ($LASTEXITCODE) { throw 'format check failed: run scripts\format.ps1' }
-        uv run python tools\check_layout.py
-        if ($LASTEXITCODE) { throw 'layout check failed: see docs/agents/code-structure.md' }
+        Invoke-Checked { & "$PSScriptRoot\scripts\format.ps1" -Check } 'format check failed: run scripts\format.ps1'
+        Invoke-Checked { uv run python tools\check_layout.py } 'layout check failed: see docs/agents/code-structure.md'
     }
-    uv run python tools\gen_sites.py sites.json src\generated\sites.generated.h @PrivateSites
-    if ($LASTEXITCODE) { throw 'gen_sites failed' }
+    Invoke-Checked { uv run python tools\gen_sites.py sites.json src\generated\sites.generated.h @PrivateSites } 'gen_sites failed'
+    Invoke-Checked { uv run python tools\gen_addrmap.py addrmap_lp.json src\generated\addrmap.generated.h } 'gen_addrmap failed'
     foreach ($proj in 'rsxr.vcxproj', 'tests\rsxr_tests.vcxproj') {
-        & $MSBuild $proj @Common /v:minimal
-        if ($LASTEXITCODE) { throw "build failed: $proj" }
+        Invoke-Checked { & $MSBuild $proj @Common /v:minimal } "build failed: $proj"
     }
-    Copy-Item -LiteralPath "$PSScriptRoot\data\headstock\rsxr_headstock.bin" -Destination "$PSScriptRoot\bin\Release\rsxr_headstock.bin"
-    foreach ($kit in '_lh', '_bass', '_bass_lh') {
+    foreach ($kit in '', '_lh', '_bass', '_bass_lh') {
         Copy-Item -LiteralPath "$PSScriptRoot\data\headstock\rsxr_headstock$kit.bin" -Destination "$PSScriptRoot\bin\Release\rsxr_headstock$kit.bin"
     }
     Copy-Item -LiteralPath "$PSScriptRoot\data\headstock\LICENSE.md" -Destination "$PSScriptRoot\bin\Release\rsxr_headstock.LICENSE.md"
     if (-not $NoTests) {
-        & "$PSScriptRoot\bin\Release\rsxr_tests.exe"
-        if ($LASTEXITCODE) { throw 'unit tests failed' }
+        Invoke-Checked { & "$PSScriptRoot\bin\Release\rsxr_tests.exe" } 'unit tests failed'
     }
     Copy-Item -LiteralPath "$PSScriptRoot\data\chord-diagrams" -Destination "$PSScriptRoot\bin\Release" -Recurse -Force
     if (-not $SkipAnalysis) {
-        foreach ($proj in 'rsxr.vcxproj', 'tests\rsxr_tests.vcxproj') {
-            & $MSBuild $proj /t:ClCompile /p:RsxrAnalyze=true @Common /v:quiet
-            if ($LASTEXITCODE) { throw "analysis build failed: $proj" }
+        foreach ($proj in 'rsxr_core.vcxproj', 'rsxr.vcxproj', 'tests\rsxr_tests.vcxproj') {
+            Invoke-Checked { & $MSBuild $proj /t:ClCompile /p:RsxrAnalyze=true @Common /v:quiet } "analysis build failed: $proj"
         }
-        uv run python tools\check_analyze.py
-        if ($LASTEXITCODE) { throw 'static analysis: new findings, see AGENTS.md "Build and gates"' }
+        Invoke-Checked { uv run python tools\check_analyze.py } 'static analysis: new findings, see AGENTS.md "Build and gates"'
     }
     if ($Asan) {
-        & $MSBuild 'tests\rsxr_tests.vcxproj' /p:RsxrAsan=true @Common /v:minimal
-        if ($LASTEXITCODE) { throw 'ASan build failed: tests\rsxr_tests.vcxproj' }
+        Invoke-Checked { & $MSBuild 'tests\rsxr_tests.vcxproj' /p:RsxrAsan=true @Common /v:minimal } 'ASan build failed: tests\rsxr_tests.vcxproj'
         # The x86 ASan runtime of the newest installed MSVC toolset (VC\Tools\MSVC\<version>), next to the exe.
         $vc = [IO.Path]::GetFullPath((Join-Path (Split-Path $MSBuild -Parent) '..\..\..\VC\Tools\MSVC'))
         if (-not (Test-Path -LiteralPath $vc)) { throw "MSVC tools folder not found next to MSBuild ($vc): install the C++ build tools" }
@@ -96,11 +81,9 @@ try {
             Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
         if (-not $rt) { throw "ASan runtime (clang_rt.asan_dynamic-i386.dll) not found under ${vc}: install the MSVC AddressSanitizer component" }
         Copy-Item -LiteralPath $rt -Destination "$PSScriptRoot\bin\Asan" -Force
-        & "$PSScriptRoot\bin\Asan\rsxr_tests.exe"
-        if ($LASTEXITCODE) { throw 'unit tests under ASan failed' }
+        Invoke-Checked { & "$PSScriptRoot\bin\Asan\rsxr_tests.exe" } 'unit tests under ASan failed'
     }
     if ($Fuzz) {
-        & "$PSScriptRoot\scripts\fuzz.ps1" -Seconds 30 -Toolset $Toolset -MSBuild $MSBuild
-        if ($LASTEXITCODE) { throw 'fuzzing found a crash, leak or timeout: see obj\fuzz\artifacts' }
+        Invoke-Checked { & "$PSScriptRoot\scripts\fuzz.ps1" -Seconds 30 -Toolset $Toolset -MSBuild $MSBuild } 'fuzzing found a crash, leak or timeout: see obj\fuzz\artifacts'
     }
 } finally { Pop-Location }

@@ -2,8 +2,9 @@
 
 import re
 
+import private_features
 import pytest
-import sitetable
+from rsxrlib import sitetable
 
 from emu_common import SITES
 from registration_harness import registered_rows
@@ -27,7 +28,7 @@ def test_every_site_has_exactly_one_registered_owner(rows):
     sites = _sites()
     # Fast mode is an early byte patch with its own writer, rather than a hook-table row.
     fast = {s.id for s in sites if s.group == "fast"}
-    assert fast == {"FST_REVIEW"}
+    assert fast == set(private_features.get("FAST_SITES", ()))  # [test] fast: the private extras
     assert set(rows) == {s.id for s in sites} - fast
     for site in sites:
         if site.id in fast:

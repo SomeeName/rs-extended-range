@@ -6,10 +6,10 @@ import struct
 import pytest
 from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import *
-from emu_harness import needs_emu
 from emu_harness import CODE, Emu, DATA, STACK, RET_MAGIC, DLL, SNAPSHOT, site_mid_entry, site_va
+from game_requirements import requires_emu
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 
 @pytest.fixture(scope="module")

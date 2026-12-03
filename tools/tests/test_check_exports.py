@@ -2,23 +2,21 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 import check_exports
+from emu_common import DLL
+from game_requirements import requires_dll
 
-DLL = Path(__file__).resolve().parents[2] / "bin" / "Release" / "dinput8.dll"
 
-
-@pytest.mark.skipif(not DLL.exists(), reason="needs the built DLL")
+@requires_dll
 def test_built_dll_passes():
     import pefile
 
     assert check_exports.problems(pefile.PE(str(DLL))) == []
 
 
-@pytest.mark.skipif(not DLL.exists(), reason="needs the built DLL")
+@requires_dll
 def test_built_dll_imports_only_expected_windows_libraries():
     import pefile
 

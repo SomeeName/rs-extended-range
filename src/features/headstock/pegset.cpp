@@ -5,92 +5,9 @@
 #include <cstring>
 #include <intrin.h>
 
-// The PegSet logic: ownership, the native layout, the load counts, the load queue and the colours. Values only, no
+// The PegSet logic: the native layout, the load counts, the load queue and the colours. Values only, no
 // game call, so the unit tests and the emulator run it (no Win32 call and no C++ exception frame on the PSC1 / PSL2
 // paths).
-
-extern "C" __declspec(dllexport) uintptr_t g_rsxr_pegsets[RSXR_PEG_OWNERS] = {};
-
-// ---- ownership ----
-// The table is the only native identification: IsNative and Disown scan it, nothing reads
-// the PegSet to decide. Claims: compare-exchange 0 -> PegSet (PSC1 on resource-loader jobs, possibly several at
-// once). Clears: PSA2, by the one thread freeing that PegSet, before the free, so a PegSet constructed at the same
-// address afterwards claims a fresh entry. 0x59C300 (dtor) and the sized free 0x58DA05 have one caller each and
-// run back to back (0x58D9F4 / 0x58DA0D), so every native PegSet's free passes PSA2.
-// The PSU1 / PSU2 / PSM1 stubs frozen for the mid-hook oracle (tools/tests/fixtures/midhook_9c0e44f.json) scan 64.
-static_assert(rsxrhead::kOwners == 64, "the frozen Rsxr_PegOwnedZF scans 64 entries");
-
-bool rsxrhead::Own(const uint8_t* pegset) noexcept {
-    if (!pegset) {
-        return false;
-    }
-
-    const uintptr_t a = reinterpret_cast<uintptr_t>(pegset);
-    if (IsNative(pegset)) {
-        return true;
-    }
-
-    volatile long* t = reinterpret_cast<volatile long*>(g_rsxr_pegsets);
-
-    for (unsigned i = 0; i < kOwners; ++i) {
-        if (!g_rsxr_pegsets[i] && _InterlockedCompareExchange(&t[i], long(a), 0) == 0) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-bool rsxrhead::Disown(const uint8_t* pegset) noexcept {
-    if (!pegset) {
-        return false;
-    }
-
-    const uintptr_t a = reinterpret_cast<uintptr_t>(pegset);
-    volatile long* t = reinterpret_cast<volatile long*>(g_rsxr_pegsets);
-
-    for (unsigned i = 0; i < kOwners; ++i) {
-        if (g_rsxr_pegsets[i] == a && _InterlockedCompareExchange(&t[i], 0, long(a)) == long(a)) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-bool rsxrhead::IsNative(const uint8_t* pegset) noexcept {
-    if (!pegset) {
-        return false;
-    }
-
-    const uintptr_t a = reinterpret_cast<uintptr_t>(pegset);
-    const volatile uintptr_t* t = g_rsxr_pegsets;
-
-    for (unsigned i = 0; i < kOwners; ++i) {
-        if (t[i] == a) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-unsigned rsxrhead::OwnedCount() noexcept {
-    unsigned n = 0;
-    const volatile uintptr_t* t = g_rsxr_pegsets;
-
-    for (unsigned i = 0; i < kOwners; ++i) {
-        n += t[i] != 0;
-    }
-
-    return n;
-}
-
-void rsxrhead::ResetOwners() noexcept {
-    for (auto& e : g_rsxr_pegsets) {
-        e = 0;
-    }
-}
 
 // ---- the native layout and the load counts ----
 

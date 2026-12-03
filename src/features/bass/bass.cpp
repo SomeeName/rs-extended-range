@@ -7,8 +7,8 @@
 #include "model/instrument.h"
 
 namespace rsxrbass {
-uint32_t SongStrings(bool hasBlock, int blockInstrument, int blockStrings, int detInstrument) {
-    if (!hasBlock || blockInstrument != rsxrext::kInstrumentBass || !rsxr::IsBassKind(detInstrument)) {
+uint32_t ChartStrings(bool hasBlock, int blockInstrument, int blockStrings) {
+    if (!hasBlock || blockInstrument != rsxrext::kInstrumentBass) {
         return 0;
     }
     if (blockStrings < rsxrext::kMinBassStrings || blockStrings > rsxrext::kMaxBassStrings) {
@@ -16,6 +16,10 @@ uint32_t SongStrings(bool hasBlock, int blockInstrument, int blockStrings, int d
     }
 
     return uint32_t(blockStrings);
+}
+
+uint32_t SongStrings(bool hasBlock, int blockInstrument, int blockStrings, int detInstrument) {
+    return rsxr::IsBassKind(detInstrument) ? ChartStrings(hasBlock, blockInstrument, blockStrings) : 0;
 }
 
 int Lowest(int stock, const int16_t tuning[6], uint32_t strings) {
@@ -32,7 +36,7 @@ int Lowest(int stock, const int16_t tuning[6], uint32_t strings) {
     return low;
 }
 
-void SetupPlayer(Players& t, const void* det, int instrument, uint32_t strings, uint32_t ms) {
+void SetupPlayer(Players& t, const void* det, int instrument, uint32_t strings, uint32_t ms, uint32_t chart) {
     Setup* slot = nullptr;
 
     for (Setup& s : t.p) {
@@ -63,7 +67,7 @@ void SetupPlayer(Players& t, const void* det, int instrument, uint32_t strings, 
         }
     }
 
-    *slot = Setup{det, strings, instrument, ms};
+    *slot = Setup{det, strings, instrument, ms, std::max(strings, chart)};
 }
 
 uint32_t StringsOf(const Players& t, const void* det) {
@@ -86,9 +90,19 @@ uint32_t MaxStrings(const Players& t) {
     return n;
 }
 
+uint32_t MaxChartStrings(const Players& t) {
+    uint32_t n = 0;
+
+    for (const Setup& s : t.p) {
+        n = s.det && s.chart > n ? s.chart : n;
+    }
+
+    return n;
+}
+
 bool AnyGuitar(const Players& t) {
     for (const Setup& s : t.p) {
-        if (s.det && !rsxr::IsBassKind(s.instrument)) {
+        if (s.det && !rsxr::IsBassKind(s.instrument) && !s.chart) {
             return true;
         }
     }

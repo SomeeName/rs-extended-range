@@ -1,8 +1,10 @@
 #include "features/headstock/assetload.h"
 #include "features/headstock/headstock.h"
 #include "features/headstock/hooks.h"
+#include "features/scene/scene.h"
 #include "model/gates.h"
 #include "model/groups.h"
+#include <iterator>
 
 // The headstock's hooks, looked up by src/registry.cpp (Rsxr_FindHook) and written by the main batch.
 
@@ -12,14 +14,14 @@ namespace {
 // The native 8-slot PegSet (group Pegs): allocation, ctor, load, unload, destructor, free, mesh collection, colours.
 const RsxrHook kPegHooks[] = {
     Rsxr_Site("PSA1").Gate(kRsxrGatePegs),
-    Rsxr_Mid("PSA2", &Rsxr_Mid_PSA2, &g_rsxr_resume_PSA2).Gate(kRsxrGatePegs),
-    Rsxr_Mid("PSD1", &Rsxr_Mid_PSD1, &g_rsxr_resume_PSD1).Gate(kRsxrGatePegs),
-    Rsxr_Mid("PSD2", &Rsxr_Mid_PSD2, &g_rsxr_resume_PSD2).Gate(kRsxrGatePegs),
-    Rsxr_Mid("PSU1", &Rsxr_Mid_PSU1, &g_rsxr_resume_PSU1, &g_rsxr_target_PSU1).Gate(kRsxrGatePegs),
-    Rsxr_Mid("PSU2", &Rsxr_Mid_PSU2, &g_rsxr_resume_PSU2, &g_rsxr_target_PSU2).Gate(kRsxrGatePegs),
-    Rsxr_Mid("PSU3", &Rsxr_Mid_PSU3, &g_rsxr_resume_PSU3).Gate(kRsxrGatePegs),
-    Rsxr_Mid("PSM1", &Rsxr_Mid_PSM1, &g_rsxr_resume_PSM1, &g_rsxr_target_PSM1).Gate(kRsxrGatePegs),
-    Rsxr_Mid("PSM2", &Rsxr_Mid_PSM2, &g_rsxr_resume_PSM2, &g_rsxr_target_PSM2).Gate(kRsxrGatePegs),
+    Rsxr_Site("PSA2").Gate(kRsxrGatePegs),
+    Rsxr_Site("PSD1").Gate(kRsxrGatePegs),
+    Rsxr_Site("PSD2").Gate(kRsxrGatePegs),
+    Rsxr_Site("PSU1").Gate(kRsxrGatePegs),
+    Rsxr_Site("PSU2").Gate(kRsxrGatePegs),
+    Rsxr_Site("PSU3").Gate(kRsxrGatePegs),
+    Rsxr_Site("PSM1").Gate(kRsxrGatePegs),
+    Rsxr_Site("PSM2").Gate(kRsxrGatePegs),
     Rsxr_Site("PSQ1").Gate(kRsxrGateNoClite).Gate(kRsxrGatePegs),
     Rsxr_Mid("PSC1", &Rsxr_Mid_PSC1).Gate(kRsxrGatePegs),
     Rsxr_Mid("PSL1", &Rsxr_Mid_PSL1, &g_rsxr_resume_PSL1).Gate(kRsxrGatePegs),
@@ -49,7 +51,5 @@ const RsxrHook kCoreHooks[] = {
 };
 }  // namespace
 
-extern const RsxrHookTable kRsxrHeadstockHooks = {Rsxr_Group(RsxrFeature::Pegs), kPegHooks,
-                                                  sizeof kPegHooks / sizeof kPegHooks[0]};
-extern const RsxrHookTable kRsxrHeadstockCoreHooks = {Rsxr_Group(RsxrFeature::Core), kCoreHooks,
-                                                      sizeof kCoreHooks / sizeof kCoreHooks[0]};
+extern const RsxrHookTable kRsxrHeadstockHooks = {Rsxr_Group(RsxrFeature::Pegs), kPegHooks, std::size(kPegHooks)};
+extern const RsxrHookTable kRsxrHeadstockCoreHooks = {Rsxr_Group(RsxrFeature::Core), kCoreHooks, std::size(kCoreHooks)};

@@ -26,12 +26,12 @@ import test_midhook_calls as calls
 import test_midhook_cold as cold
 import test_midhook_x87 as x87
 from emu_common import dll_image, exe_sections
-from emu_harness import needs_emu
-from emu_harness import DLL, SNAPSHOT, site_target
+from emu_harness import DLL, HAVE_DIAG, SNAPSHOT, site_target
+from game_requirements import requires_emu
 from midhook_oracle import ESP, Case, Helper, Spec, Sym
 from midhook_stock import Ref, W, returning_elsewhere, ruled, stock_tests
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 
 def v(case: Case, key: str) -> str:
@@ -78,22 +78,18 @@ def significand(value: float) -> int:
     return int(abs(math.frexp(value)[0]) * 2**64)
 
 
-EXPORTS = dll_image()[3]
 SPECS = {**cold.SPECS, **x87.SPECS, **calls.SPECS}
 STRING6 = "string 6 or 7 (a seven- or eight-string input: stock has neither) takes the added-string path"
 NATIVE_PEGSET = (
-    "a PegSet in g_rsxr_pegsets is a native capacity-8 PegSet (every PegSet is one after PSC1 unless the table is full): "
-    "its sizes, counts and bounds are the native ones"
+    "every PegSet is a native capacity-8 PegSet while the Pegs group is written (g_rsxr_native_pegset): its counts are "
+    "the native ones"
 )
-OWNED_SLOT = {"owned-first": 0, "owned-middle": 17, "owned-last": 63, "table-full-owned": 33}
 
 
 def pool_count(c: Case):
     """N1 / N21: a 6/7-string profile requests the native capacity."""
-    n, ports, s7 = v(c, "count"), v(c, "ports") != "0", v(c, "s7") != "0"
-    if n in ("6", "7") and (ports or (n == "6" and s7)):
-        return 8 if ports else 7
-    return None
+    n, ports = v(c, "count"), v(c, "ports") != "0"
+    return 8 if n in ("6", "7") and ports else None
 
 
 def bend_guard(sid: str):
@@ -151,7 +147,7 @@ def lane(sid: str):
     def expect(c: Case):
         if not c.id.startswith(f"row{6 * x87.ROWS:x}-"):
             return None
-        return W("fpu", "regs", regs={"eax": EXPORTS[f"g_rsxr_scratch_{sid}"]})
+        return W("fpu", "regs", regs={"eax": dll_image()[3][f"g_rsxr_scratch_{sid}"]})
 
     return expect
 
@@ -221,27 +217,6 @@ def psr1_cases(spec, cases):
     return spec, out
 
 
-def psc1_cases(spec, cases):
-    """PSC1 plus a full g_rsxr_pegsets, the one case where the constructor keeps the stock layout."""
-    full = {Sym("g_rsxr_pegsets"): cold.peg_table(dict(cold.OTHERS))}
-    return spec, [*cases, dataclasses.replace(cases[0], id="table-full", mem={**cases[0].mem, **full})]
-
-
-# ---- the SE pilot (its frozen stubs are test_midhook_pilot.py's own fixture): song-end diagnostics ----
-for sid, length in (("SE1", 6), ("SE2", 6), ("SE3", 8)):
-    SPECS[sid] = (
-        Spec(sid, length, helpers={"RsxrEnd_OnContext": Helper(2)}),
-        [
-            Case(
-                f"log{s:x}",
-                regs={ECX_REG: calls.D, ESI_REG: calls.D},  # SE3 replays `mov edx,[esi]; mov eax,[edx+0B0h]`
-                mem={calls.D: dword(calls.D + 0x100)},
-                words={"g_rsxr_endlog": s},
-            )
-            for s in (0, 1, 0x80000000)
-        ],
-    )
-
 REFS: dict[str, Ref] = {
     # ---- cold: tuner, SNG load (void helpers stubbed: they read live tuner / stream objects) ----
     "TK": Ref(real=False),
@@ -253,7 +228,7 @@ REFS: dict[str, Ref] = {
         sid: Ref(
             **ruled(
                 lambda c, r=reg: W("regs", regs={r: pool_count(c)}) if pool_count(c) else None,
-                "a 6/7-string profile requests the native capacity: 8 with [publish] ports, 7 with the string-7 object "
+                "a 6/7-string profile requests the native capacity of 8 with [publish] ports "
                 "(an allocation size, not game behaviour)",
             )
         )
@@ -270,45 +245,10 @@ REFS: dict[str, Ref] = {
         )
     ),
     "GIZ1": Ref(),  # EAX differs, but is dead at the allocator's indirect call (regs_live_at)
-    "PSA2": Ref(
-        **ruled(
-            lambda c: (
-                W("mem", "stack", at={"stack": (0, dword(0x1D4)), "mem0": (4 * OWNED_SLOT[c.id], bytes(4))})
-                if c.id in OWNED_SLOT
-                else None
-            ),
-            NATIVE_PEGSET + ": freed with 1D4h, its g_rsxr_pegsets entry cleared",
-        )
-    ),
-    "PSD1": Ref(
-        **ruled(
-            lambda c: W("ebp_area", at={"ebp_area": (0xFC, dword(7))}) if c.id in OWNED_SLOT else None,
-            NATIVE_PEGSET + ": the destructor's peg count [ebp-4] is 7",
-        )
-    ),
-    "PSD2": Ref(
-        **ruled(
-            lambda c: W("regs", regs={"edi": c.regs[EAX_REG] + 0x154}) if c.id in OWNED_SLOT else None,
-            NATIVE_PEGSET + ": the destructor walks the native array at +154h (stock +104h)",
-        )
-    ),
-    "PSU3": Ref(
-        **ruled(
-            lambda c: W("regs", regs={"ecx": 8}) if c.id in OWNED_SLOT else None, NATIVE_PEGSET + ": 8 pegs unloaded"
-        )
-    ),
-    "PSM2": Ref(
-        **ruled(
-            lambda c: W("eip", eip="target") if "owned" in c.id and v(c, "bl") in ("6", "7") else None,
-            NATIVE_PEGSET + ": the mesh latch runs to 8",
-        )
-    ),
     "PSC1": Ref(
         **ruled(
-            lambda c: None if c.id == "table-full" else W("mem", "writes", span={"mem0": (0xFC, 0x1D3)}),
-            "Rsxr_PegSetCtor makes every PegSet it can register native (its tail +0FCh..+1D3h); a full g_rsxr_pegsets "
-            "keeps the stock layout",
-            variant=psc1_cases,
+            lambda c: W("mem", "writes", span={"mem0": (0xFC, 0x1D3)}),
+            "Rsxr_PegSetCtor makes every PegSet native (its tail +0FCh..+1D3h)",
         )
     ),
     "PSL1": Ref(
@@ -343,14 +283,8 @@ REFS: dict[str, Ref] = {
     "GSSS": Ref(**ruled(gs_start, "a native GuitarStrings object (capacity 8)")),
     "GSSE": Ref(**ruled(gs_end, "a native GuitarStrings object (capacity 8)")),
     **{sid: Ref(**ruled(bend_guard(sid), STRING6)) for sid in ("BD1", "BD2", "BD3", "BD4")},
-    "D5": Ref(real=False),
+    **({"D5": Ref(real=False)} if HAVE_DIAG else {}),
     "B1": Ref(),
-    "N12": Ref(
-        **ruled(
-            lambda c: W("eip", eip=5) if v(c, "string") in ("6", "7") and v(c, "on") != "0" else None,
-            STRING6 + " ([neck] string7_line: on to the stock write)",
-        )
-    ),
     "N13": Ref(),
     "PM0": Ref(),
     "PR0": Ref(),
@@ -367,16 +301,6 @@ REFS: dict[str, Ref] = {
             "the camera's reference string is min(count, 6) - 1: a 7/8-string guitar keeps string 5, a five-string "
             "bass string 3 (its string 4 is the low B next to string 0)",
             variant=tf1_cases,
-        )
-    ),
-    "V2": Ref(
-        **ruled(
-            lambda c: (
-                W("regs", regs={"eax": 0x40000000 + h(c, "al") * 0x264 + 6 * 0x4C + 0x3C})
-                if v(c, "row") == "264" and v(c, "al") != "0"
-                else None
-            ),
-            "the native FretGrid row stride 264h (8 cells) instead of 1CCh",
         )
     ),
     "N5": Ref(),
@@ -445,7 +369,6 @@ REFS.update(
         # The hook stores the stock `mov byte [ebx+8],1` after the call itself (the game repeats it): the stock run goes
         # past it too.
         "PSL2": Ref(variant=lambda spec, cases: (dataclasses.replace(spec, exits=(("resume", 4),)), cases)),
-        **{sid: Ref(real=False) for sid in ("SE1", "SE2", "SE3")},
     }
 )
 

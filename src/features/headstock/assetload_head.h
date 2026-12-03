@@ -2,7 +2,7 @@
 #include "features/headstock/pegset.h"
 #include <cstdint>
 
-// Per-guitar state of the 7-string headstock model (game thread) and the steps the head module (assetload_head.cpp)
+// Per-guitar state of the extended headstock model (game thread) and the steps the head module (assetload_head.cpp)
 // takes it through: the string segments (assetload_segs.cpp) and the pegs (assetload_pegs.cpp).
 namespace rsxrasset {
 constexpr int kSegs = 6;   // stock headstock string segments (param objects Rnd_Headstock +20h + s*4)
@@ -16,7 +16,7 @@ struct Head {
     uint8_t* guitar;
     uint8_t* root;     // frame entity root the alt was found under
     uint8_t* alt;      // the rsxr_alt clone (nullptr: none in this frame)
-    bool alt5;         // alt is rsxr_alt5 (a bass built with five strings, a guitar with seven next to the 8-peg model)
+    bool altFewer;     // alt is rsxr_alt5 (a bass built with five strings, a guitar with seven next to the 8-peg model)
     bool bass;         // FindSegments: the instrument is a bass (segment names count - s + 6)
     uint8_t* sibs[8];  // stock siblings we culled
     int nsibs;
@@ -67,7 +67,7 @@ void FindLocators(Head& h);
 void SwapLocators(Head& h, bool toAlt);
 void KeepExtraLocators(Head& h);  // every shown frame: seated extra slots on the shown model's locators
 void PlacePegs(Head& h);
-void InlinePegs(Head& h);  // 3+3: the in-line peg in a 7-string guitar's peg clones
+void InlinePegs(Head& h);  // 3+3: the in-line peg in an extended range guitar's peg clones
 void RestorePegs(Head& h);
 void StockPegs(Head& h);  // a stock guitar: recycled clones get their own peg back
 }  // namespace rsxrasset

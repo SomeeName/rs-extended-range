@@ -1,5 +1,5 @@
-#include "features/allocstats/allocstats.h"
 #include "features/clite/clite.h"
+#include "features/extras/extras.h"
 #include "features/headstock/headstock.h"
 #include "features/string7/string7.h"
 #include "features/tuner/tuner.h"
@@ -73,7 +73,9 @@ TEST(escrebuild_guitar_gone_drops_every_per_guitar_state) {
     rsxrtest::Restore restore_g_rsxr_asset_on(g_rsxr_asset_on);
 
     g_rsxr_asset_on = 1;
+#if RSXR_PRIVATE
     RsxrAlloc_ResetForTests();
+#endif
     alignas(4) static uint8_t guitar[0x50], other[0x50], strings[0x40];
 
     std::memset(guitar, 0, sizeof guitar);
@@ -84,19 +86,15 @@ TEST(escrebuild_guitar_gone_drops_every_per_guitar_state) {
     RsxrAsset_HeadFrame(guitar, false);
     RsxrAsset_HeadFrame(other, false);
     CHECK_EQ(RsxrAsset_LiveHeads(), 2);
-    RsxrS7_SetGuitarMode(guitar, true);
-    RsxrS7Stats before{}, after{};
-
-    RsxrS7_Stats(&before);
     Rsxr_GuitarGone(guitar);
-    RsxrS7_Stats(&after);
     CHECK_EQ(RsxrAsset_LiveHeads(), 1);  // the other guitar keeps its slot
-    CHECK_EQ(after.sevenGuitars, before.sevenGuitars - 1);
-    Rsxr_GuitarGone(guitar);  // idempotent
+    Rsxr_GuitarGone(guitar);             // idempotent
     Rsxr_GuitarGone(nullptr);
     CHECK_EQ(RsxrAsset_LiveHeads(), 1);
     RsxrAsset_ForgetGuitar(other);
     CHECK_EQ(RsxrAsset_LiveHeads(), 0);
+#if RSXR_PRIVATE  // the allocation counters are private extras
     CHECK_EQ(RsxrAlloc_Live(kAkHeadSlots), 0);
     RsxrAlloc_ResetForTests();
+#endif
 }

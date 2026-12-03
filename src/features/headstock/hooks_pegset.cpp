@@ -10,7 +10,7 @@
 #include <intrin.h>
 
 // The PegSet glue: what PSC1 / PSL2 / PSN1 / PSN2 call, and N5's per-frame step (raise peg 7, refresh the cached peg
-// colours, the head_cull experiment). Game thread except PSC1 / PSL2 (the PegSet ctor / load of Rnd_Guitar_LoadStep,
+// colours). Game thread except PSC1 / PSL2 (the PegSet ctor / load of Rnd_Guitar_LoadStep,
 // on resource-loader jobs): those touch only the PegSet and the counters, no Win32 call, no C++ exception frame.
 
 namespace {
@@ -85,14 +85,6 @@ extern "C" void __cdecl Rsxr_PegSetCtor(uint8_t* ps) {
         return;
     }
 
-    // Registered before the layout changes; a full table leaves this PegSet entirely stock (6 slots,
-    // pegColor at +0FCh): every stub then keeps the stock counts. Its free at PSA2 is then 15Ch for PSA1's
-    // 1D4h block (HYPOTHESIS: harmless for the game allocator; only reachable with 64 live native PegSets).
-    if (!Own(ps)) {
-        _InterlockedIncrement(&g_head.ownFull);
-        return;
-    }
-
     InitTail(ps);
     _InterlockedIncrement(&g_head.ctors);
 }
@@ -101,7 +93,6 @@ extern "C" void __cdecl Rsxr_PegSetCtor(uint8_t* ps) {
 // counters; N5 logs (LogLoads).
 extern "C" void __cdecl Rsxr_PegSetLoaded(uint8_t* ps) {
     if (!IsNative(ps)) {
-        _InterlockedIncrement(&g_head.foreign);
         return;
     }
 
@@ -138,20 +129,6 @@ void LogLoads() {  // N5, game thread: the loads PSL2 recorded since the last fr
                                    : "headstock: PegSet %p loaded %u pegs (the instrument's count)",
                      reinterpret_cast<void*>(r.ps), reinterpret_cast<void*>(uintptr_t(r.loaded)),
                      r.slot6 ? "taken, on its Locator_Peg_7" : "not taken: no Locator_Peg_7 in the model");
-    }
-
-    if (g_head.foreign && RsxrLog_Once(&g_head.logForeign)) {
-        Rsxr_HeadLog(
-            "headstock: %u PegSet load(s) WITHOUT the rsxr layout (constructed before the patch): stock, 6 pegs",
-            reinterpret_cast<void*>(uintptr_t(g_head.foreign)), nullptr, nullptr);
-    }
-
-    if (g_head.ownFull && RsxrLog_Once(&g_head.logOwnFull)) {
-        Rsxr_HeadLog(
-            "headstock: PegSet ownership table FULL (%u PegSets left stock, %u owned): investigate a free that "
-            "bypasses PSA2",
-            reinterpret_cast<void*>(uintptr_t(g_head.ownFull)), reinterpret_cast<void*>(uintptr_t(OwnedCount())),
-            nullptr);
     }
 
     if (g_head.ctors && RsxrLog_Once(&g_head.logCtor)) {
@@ -242,9 +219,6 @@ void RsxrHead_Frame(uint8_t* guitar, bool want) {
     if (want && Loaded(ps) >= 7 && UncheckedField<uint16_t>(ps, kPegCount) == 6 && g_rsxr_head_on) {
         Raise(ps, "N5: the guitar was built with 7 or 8 strings");
     }
-    if (want) {
-        DebugFrame(Rsxr_SafeRead<uint8_t*>(guitar, kGuitarHead));
-    }
 }
 
 void RsxrHead_Stats(RsxrHeadStats* out) {
@@ -253,13 +227,11 @@ void RsxrHead_Stats(RsxrHeadStats* out) {
     st.pegsets = int(g_head.ctors);
     st.loaded7 = int(g_head.loads7);
     st.active7 = int(g_head.active7);
-    st.liveOwned = g_head.liveOwned != 0;
     *out = st;
 }
 
 void RsxrHead_ResetLog() {
-    for (volatile long* f : {&g_head.logOwnFull, &g_head.logCtor, &g_head.logLoad, &g_head.logRaise, &g_head.logNoSlot,
-                             &g_head.logForeign}) {
+    for (volatile long* f : {&g_head.logCtor, &g_head.logLoad, &g_head.logRaise, &g_head.logNoSlot}) {
         _InterlockedExchange(f, 0);
     }
 }

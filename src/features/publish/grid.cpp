@@ -1,16 +1,18 @@
 // The grid's pure parts: physical string ranks, finger span, native cell positions and GridBuild's wait table.
 #include "features/fretgrid/fretgrid.h"
 #include "features/publish/publish.h"
+#include "model/slots.h"
 #include <algorithm>
 #include <cstring>
 
 namespace rsxrpubgrid {
+// The callers pass a string below the count, and a count of 6, 7 or 8.
 unsigned PhysicalRank(unsigned s, unsigned n) {
     if (n <= 6) {
         return s;
     }
 
-    return s < 6 ? s + n - 6 : n - 1 - s;
+    return unsigned(rsxr::NativeIndex(false, int(n), int(s)));
 }
 
 unsigned PhysicalEdge(unsigned n, bool first, bool bass) {
@@ -23,8 +25,9 @@ unsigned PhysicalEdge(unsigned n, bool first, bool bass) {
 
 unsigned FingerRank(unsigned s, unsigned n, bool bass) {
     // Bass keeps six template slots: E A D G in 0-3, the low B in 4 (lowest), the high C in 5 (highest).
+    // This is the six-string bass order for every count, so a four-string chart also ranks E as 1.
     if (bass) {
-        return s < 4 ? s + 1 : s == 4 ? 0 : s;
+        return s < 6 ? unsigned(rsxr::NativeIndex(true, 6, int(s))) : s;
     }
 
     return PhysicalRank(s, n);

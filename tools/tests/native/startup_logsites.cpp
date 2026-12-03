@@ -98,6 +98,13 @@ int main() {
         hooks[i].gates = (rows[i].pegs ? kRsxrGatePegs : 0u) | (rows[i].strs ? kRsxrGateStrings : 0u) |
                          (rows[i].fg ? kRsxrGateFretgrid : 0u) | (rows[i].pitch ? kRsxrGatePitch : 0u) |
                          (rows[i].ng ? kRsxrGateNextgrid : 0u);
+        // The registration tables mark the deferred FretGrid rows and the test variant rows with their own gate bits.
+        if (!std::strncmp(rows[i].id, "FGR", 3)) {
+            hooks[i].gates |= kRsxrGateFgDeferred;
+        }
+        if (!std::strncmp(rows[i].id, "TV", 2)) {
+            hooks[i].gates |= kRsxrGateTestVariant;
+        }
         if (rows[i].off) {
             g_off.insert(rows[i].id);
         }

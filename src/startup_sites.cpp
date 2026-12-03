@@ -2,7 +2,6 @@
 // sites and the per-site log.
 #include "startup_sites.h"
 #include "features/colours/colours.h"
-#include "features/diag/diag.h"
 #include "features/extras/extras.h"
 #include "features/fretgrid/fretgrid.h"
 #include "features/headstock/headstock.h"
@@ -12,6 +11,7 @@
 #include "generated/sites.generated.h"
 #include "hook_rules.h"
 #include "model/gates.h"
+#include "platform/build.h"
 #include "platform/freeze.h"
 #include "platform/hooktable.h"
 #include "platform/log.h"
@@ -59,7 +59,8 @@ std::vector<uint8_t> WriteBytesFor(const RsxrResolved& r) {
     }
 
     RsxrPattern w;
-    if (!Rsxr_ParsePattern(r.site->write, w) || w.bytes.size() != r.original.size()) {
+    if (!Rsxr_ParsePattern(r.site->write, w) || w.bytes.size() != r.original.size() ||
+        !Rsxr_ApplyRelocs(*r.site, w.bytes)) {
         return {};
     }
 
@@ -166,7 +167,7 @@ rsxrfg::ApplyResult ApplyDeferredFg(bool lastAttempt) {
 // Whether the site of `h` is written, given the features' switches now. A build without the private extras
 // (src/features/extras/extras.h) has no privateOnly sites.
 bool Writes(const RsxrHook& h) {
-    return Rsxr_ShouldPatch(h, g_rsxr_diag != 0, RsxrPrivate_SitesOn(), g_rsxr_native_pegset != 0,
+    return Rsxr_ShouldPatch(h, RsxrDiag_On() != 0, RsxrPrivate_SitesOn(), g_rsxr_native_pegset != 0,
                             g_rsxr_native_strings != 0);
 }
 
@@ -175,13 +176,46 @@ bool Skipped(const std::string& skip, const char* id) {
     return skip.size() > 2 && skip.find("," + std::string(id) + ",") != std::string::npos;
 }
 
-// [neck] native_fretgrid: the FGR layout sites (not the FGHK / FGCT mid-hooks) are written later on the game
-// thread (rsxrfg::OnGuitarUpdate); they are not part of the main batch.
-bool DeferredFg(const RsxrResolved& r, const RsxrHook& h) {
-    return (h.gates & kRsxrGateFretgrid) && std::strcmp(r.site->id, "FGHK") != 0 &&
-           std::strcmp(r.site->id, "FGCT") != 0;
+// [neck] native_fretgrid: the FretGrid rows marked kRsxrGateFgDeferred (features/fretgrid/registration.cpp) are written
+// later on the game thread (rsxrfg::OnGuitarUpdate); they are not part of the main batch.
+bool DeferredFg(const RsxrHook& h) {
+    return (h.gates & kRsxrGateFretgrid) && (h.gates & kRsxrGateFgDeferred);
 }
 }  // namespace
+
+std::string RsxrStartup_ParseSkipSites(const wchar_t* text) {
+    std::string skip = ",";
+    std::string token;
+    bool ascii = true;
+
+    for (const wchar_t* c = text;; ++c) {
+        if (*c && *c != L',') {
+            if (*c != L' ') {
+                ascii = ascii && *c < 0x80;
+                token += *c < 0x80 ? char(*c) : '?';
+            }
+
+            continue;
+        }
+
+        if (ascii) {
+            skip += token;
+            skip += ",";
+        } else {
+            RsxrLog("[debug] skip_sites: \"%s\" has a non-ASCII character and cannot name a site - ignored",
+                    token.c_str());
+        }
+
+        if (!*c) {
+            break;
+        }
+
+        token.clear();
+        ascii = true;
+    }
+
+    return skip;
+}
 
 // Prepares every enabled hook before any site is written. The mid-hook stubs live for the whole process: a rollback
 // restores the sites but never frees code a thread could still be running. Startup runs once.
@@ -195,11 +229,7 @@ RsxrPatchResult RsxrStartup_WriteSites(const RsxrResolveResult& res, const std::
     uintptr_t colourCtor = 0, colourAlloc = 0;
 
     for (const RsxrResolved& r : res.sites) {
-        if (!std::strcmp(r.site->id, "CM5184F6")) {
-            colourCtor = r.addr;
-        } else if (!std::strcmp(r.site->id, "CM518AC4")) {
-            colourAlloc = r.addr;
-        }
+        RsxrColour_NoteFreezeAnchor(r.site->id, r.addr, &colourCtor, &colourAlloc);
     }
 
     ops.count = res.sites.size();
@@ -222,7 +252,7 @@ RsxrPatchResult RsxrStartup_WriteSites(const RsxrResolveResult& res, const std::
             return false;
         }
 
-        return !DeferredFg(res.sites[i], *hooks[i]);
+        return !DeferredFg(*hooks[i]);
     };
     ops.prepare = [&](size_t i) {
         if (res.sites[i].site->kind == RsxrKind::Bytes) {  // parsed here: apply runs inside the freeze
@@ -274,7 +304,7 @@ size_t RsxrStartup_DeferFretGrid(const RsxrResolveResult& res, const std::vector
     g_deferredFg.clear();
 
     for (size_t i = 0; i < res.sites.size(); ++i) {
-        if (DeferredFg(res.sites[i], *hooks[i]) && Writes(*hooks[i]) && !Skipped(skip, res.sites[i].site->id)) {
+        if (DeferredFg(*hooks[i]) && Writes(*hooks[i]) && !Skipped(skip, res.sites[i].site->id)) {
             g_deferredFg.push_back({res.sites[i], hooks[i], WriteBytesFor(res.sites[i])});
         }
     }
@@ -300,7 +330,7 @@ void RsxrStartup_LogSites(const RsxrResolveResult& res, const std::vector<const 
             RsxrLog("resolved %-7s at %08X -> %08X", r.site->id, unsigned(r.addr), unsigned(r.target));
         } else if (Writes(h) && Skipped(skip, r.site->id)) {
             RsxrLog("resolved %-4s at %08X ([debug] skip_sites: not patched)", r.site->id, unsigned(r.addr));
-        } else if (DeferredFg(r, h) && Writes(h)) {
+        } else if (DeferredFg(h) && Writes(h)) {
             RsxrLog("deferred %-4s at %08X (written on the game thread by the first guitar update)", r.site->id,
                     unsigned(r.addr));
         } else if (Writes(h)) {
@@ -310,14 +340,14 @@ void RsxrStartup_LogSites(const RsxrResolveResult& res, const std::vector<const 
                     Rsxr_FeatureName(Rsxr_FeatureOf(h)));
         } else {
             RsxrLog("resolved %-4s at %08X (%s off: not patched)", r.site->id, unsigned(r.addr),
-                    h.privateOnly                   ? "the private extras"
-                    : !std::strncmp(h.id, "TV", 2)  ? "[test] force_*"
-                    : (h.gates & kRsxrGatePegs)     ? "the native PegSet"
-                    : (h.gates & kRsxrGateStrings)  ? "the native GuitarStrings"
-                    : (h.gates & kRsxrGateFretgrid) ? "the native FretGrid"
-                    : (h.gates & kRsxrGatePitch)    ? "the native pitch storage"
-                    : (h.gates & kRsxrGateNextgrid) ? "the native next-note grid"
-                                                    : "diagnostics");
+                    h.privateOnly                      ? "the private extras"
+                    : (h.gates & kRsxrGateTestVariant) ? "[test] force_*"
+                    : (h.gates & kRsxrGatePegs)        ? "the native PegSet"
+                    : (h.gates & kRsxrGateStrings)     ? "the native GuitarStrings"
+                    : (h.gates & kRsxrGateFretgrid)    ? "the native FretGrid"
+                    : (h.gates & kRsxrGatePitch)       ? "the native pitch storage"
+                    : (h.gates & kRsxrGateNextgrid)    ? "the native next-note grid"
+                                                       : "diagnostics");
         }
     }
 }

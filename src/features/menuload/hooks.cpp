@@ -1,16 +1,18 @@
 #include "features/menuload/menuload.h"
 #include "features/menuload/queue.h"
 #include "model/gamestring.h"
+#include "platform/build.h"
 #include "platform/log.h"
 #include "platform/safecopy.h"
 #include "platform/seh.h"
 #include <windows.h>
+#include <iterator>
 
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_menu_request =
     0;  // MenuMovieRequest 0xC192A0, EAX = movie, stdcall(id lo, id hi)
 
 namespace {
-constexpr uint32_t kMovieVtable = 0x121E1B8;
+constexpr RsxrVA kMovieVtable{0x121E1B8};
 constexpr uint32_t kMovieUri = 0x8C;    // game string: "urn:application:x-shockwave-flash:<name>"
 constexpr uint32_t kMovieFlash = 0x58;  // the loaded Flash object; null until the request is answered
 
@@ -69,7 +71,7 @@ void Request(uint32_t movie) {
 void Replay() {
     rsxrmenu::Why why{};
 
-    for (size_t n = 0; n < sizeof g_menu.queue.items / sizeof g_menu.queue.items[0]; ++n) {
+    for (size_t n = 0; n < std::size(g_menu.queue.items); ++n) {
         auto* r = g_menu.queue.NextReplay(GetTickCount64(), why);
 
         if (!r) {

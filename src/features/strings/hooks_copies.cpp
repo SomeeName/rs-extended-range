@@ -1,8 +1,7 @@
 // The copied GuitarStrings functions (strings.h "Loops"): building the copies at startup and the entry dispatch of
 // their GS* sites (RsxrGs_Target, called by the entry stubs in hooks_stubs.cpp).
-#include "features/allocstats/allocstats.h"
 #include "features/colours/colours.h"
-#include "features/string7/string7.h"
+#include "features/extras/extras.h"
 #include "features/strings/fncopy_specs.generated.h"
 #include "features/strings/hooks.h"
 #include "model/groups.h"
@@ -13,6 +12,7 @@
 #include "platform/seh.h"
 #include <windows.h>
 #include <cstring>
+#include <iterator>
 
 #define RSXR_FNVARS(id)                                                                                                \
     extern "C" __declspec(dllexport) uintptr_t g_rsxr_fncopy_##id = 0;                                                 \
@@ -50,7 +50,7 @@ const FnVar kFnVars[] = {RSXR_FNV(GSFR), RSXR_FNV(GSBD), RSXR_FNV(GSUL), RSXR_FN
                          RSXR_FNV(GSXF), RSXR_FNV(GSWD), RSXR_FNV(GSUP), RSXR_FNV(GSRS), RSXR_FNV(GSPK), RSXR_FNV(GSVB),
                          RSXR_FNV(GSIC), RSXR_FNV(GSDM), RSXR_FNV(GSGL), RSXR_FNV(GSHC)};
 #undef RSXR_FNV
-static_assert(sizeof kFnVars / sizeof kFnVars[0] == kGsKinds, "kFnVars: one entry per RsxrGsKind, in its order");
+static_assert(std::size(kFnVars) == kGsKinds, "kFnVars: one entry per RsxrGsKind, in its order");
 
 float* Rgb(int mode, int s, int state) {
     return RsxrGs_NsRgb(uint32_t(mode), uint32_t(s), uint32_t(state));
@@ -66,7 +66,7 @@ void FillPalette() {
     const uint8_t* mgr = ref ? *reinterpret_cast<uint8_t* const*>(ref) : nullptr;
 
     for (int mode = 0; mode < 2; ++mode) {
-        // the stock dimmed value: state 2's value (max channel) of strings 0-5 (RsxrS7_DimColour)
+        // the stock dimmed value: state 2's value (max channel) of strings 0-5 (RsxrString7_DimColour)
         float v = rsxrs7::kDefaultDim, sum = 0.0f;
         int n = 0;
 
@@ -88,8 +88,8 @@ void FillPalette() {
 
         for (int s = 6; s < 8; ++s) {
             std::memcpy(Rgb(mode, s, 0), lit, 3 * sizeof(float));
-            RsxrS7_DimColour(lit, v, Rgb(mode, s, 1));
-            RsxrS7_GlowColour(lit, Rgb(mode, s, 2));
+            RsxrString7_DimColour(lit, v, Rgb(mode, s, 1));
+            RsxrString7_GlowColour(lit, Rgb(mode, s, 2));
         }
     }
 
@@ -117,7 +117,7 @@ uint8_t* StringsOf(uint32_t kind, uint8_t* reg, uint32_t a1, uint32_t a2) {
 
 // kGsFree releases all 8 pairs whatever the info.
 int CountRelease(uint8_t* gs) {
-    Rsxr_S7Free(gs);  // N5's visibility entry (no 7th string object exists here)
+    kRsxrGsFreed(gs);  // the guitar's per-guitar state (no 7th string object exists here)
 
     // The copy frees every non-null slot of the 8 pairs; the sized free follows (GSZ1) and clears
     // the marker, so count it here, where the marker is still set.
@@ -140,7 +140,7 @@ const char* Refusal(uint32_t kind, uint8_t* gs, uint8_t* info, uint32_t a2) {
     if (!RsxrGs_InfoNative(info)) {
         return "its InstrumentInfo is not native";
     }
-    if (!UncheckedRead<uint8_t>(gs, kTail + 3)) {
+    if (!UncheckedRead<uint8_t>(gs, kTailComplete)) {
         return "its strings 6/7 could not be allocated";
     }
 
@@ -194,12 +194,12 @@ extern "C" int __cdecl RsxrGs_Use(uint32_t kind, uint8_t* reg, uint32_t a1, uint
         }
 
         if (kind == kGsLoad) {
-            UncheckedField<uint8_t>(gs, kTail + 1) += 1;
+            UncheckedField<uint8_t>(gs, kTailLoadGen) += 1;
         } else if (kind == kGsInitCol) {
             FillPalette();
         }
 
-        RefreshCounts(info, g_rsxr_s7_on != 0);
+        RefreshCounts(info);
         if (RsxrLog_Upto(&g_strings.logUse[kind], 1)) {
             RsxrLog("gsnative: first native call kind %u (strings %p, loaded %u, active %u)", kind, gs,
                     UncheckedRead<uint8_t>(info, kInfoLoaded), UncheckedRead<uint8_t>(info, kInfoActive));

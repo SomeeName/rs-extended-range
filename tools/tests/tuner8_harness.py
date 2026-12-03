@@ -16,10 +16,9 @@ from functools import lru_cache
 from pathlib import Path
 
 import capstone
-import pefile
-from emu_common import DLL, EXE, REPO, dll_image, run_checked
+from emu_common import DLL, EXE, REPO, all_sections, dll_image, load_dll, run_checked
 from emu_harness import callin_entry, install_teb
-from unicorn import UC_ARCH_X86, UC_HOOK_CODE, UC_HOOK_MEM_UNMAPPED, UC_MODE_32, UC_PROT_ALL, Uc
+from unicorn import UC_ARCH_X86, UC_ERR_MAP, UC_HOOK_CODE, UC_HOOK_MEM_UNMAPPED, UC_MODE_32, UC_PROT_ALL, Uc, UcError
 from unicorn.x86_const import (
     UC_X86_REG_EAX,
     UC_X86_REG_EBP,
@@ -75,43 +74,29 @@ REGS = {
 @lru_cache(maxsize=1)
 def specs() -> dict:
     """The generated copies: id -> (va, stock length, code, [(offset, target)])."""
+    from rsxrlib import codecopy
+    from rsxrlib.pe import load_text
+
     text = HEADER.read_text(encoding="utf-8")
+    image, base = load_text()
+    built = codecopy.copies(text, "kTu8", lambda va, n: image[va - base : va - base + n])
     out = {}
-    for m in re.finditer(r'\{"(\w+)", 0x([0-9a-f]+), (\d+), 0x[0-9a-f]+u, (\d+), (\d+), kTu8Code_\w+', text):
-        fid = m.group(1)
-        code = re.search(r"kTu8Code_%s\[\] = \{(.*?)\};" % fid, text, re.S).group(1)
+    for fid, (va, stock_len, code) in built.items():
         rels = re.search(r"kTu8Rel_%s\[\] = \{(.*?)\};" % fid, text, re.S).group(1)
         relist = []
         for r in re.finditer(r"\{(\d+), (kTu8Sym \+ (\d+)|0x([0-9a-f]+)), (\d)\}", rels):
             relist.append(
                 (int(r.group(1)), SYN + int(r.group(3)) if r.group(3) else int(r.group(4), 16), int(r.group(5)))
             )
-        n = int(
-            re.search(
-                r'\{"%s", 0x[0-9a-f]+, \d+, 0x[0-9a-f]+u, \d+, \d+, kTu8Code_\w+, sizeof kTu8Code_\w+, '
-                r"kTu8Rel_\w+, (\d+)\}" % fid,
-                text,
-            ).group(1)
-        )
-        out[fid] = (
-            int(m.group(2), 16),
-            int(m.group(3)),
-            bytes(int(x, 16) for x in re.findall(r"0x([0-9a-f]{2})", code)),
-            relist[:n],
-        )
+        n = int(re.search(r'\{"%s", [^\n]*kTu8Rel_\w+, (\d+)\}' % fid, text).group(1))
+        out[fid] = (va, stock_len, code, relist[:n])
     return out
-
-
-@lru_cache(maxsize=1)
-def image():
-    pe = pefile.PE(str(EXE), fast_load=True)
-    return pe, [(pe.OPTIONAL_HEADER.ImageBase + s.VirtualAddress, s.get_data()) for s in pe.sections]
 
 
 @lru_cache(maxsize=None)
 def cleanup(target: int) -> int:
     """Bytes the callee pops: its first `ret n` (MSVC functions return one way)."""
-    pe, secs = image()
+    secs = all_sections()
     hit = next(((b, d) for b, d in secs if b <= target < b + len(d)), None)
     if hit is None:  # a call through a NULL / fake pointer: plain ret
         return 0
@@ -128,7 +113,7 @@ def caller_pops(ret: int) -> int:
     """A cdecl call's argument count: the caller's `add esp, n` at the return address (game code)."""
     if not TEXT_LO <= ret < TEXT_HI:
         return 4
-    pe, secs = image()
+    secs = all_sections()
     base, data = next((b, d) for b, d in secs if b <= ret < b + len(d))
     i = next(
         capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32).disasm(data[ret - base : ret - base + 8], ret), None
@@ -165,20 +150,19 @@ class Machine:
         uc.mem_write(self.exports["RsxrTu8_OnSelect"], b"\xc3")
 
     def _load_dll(self):
-        base, size, blobs, exports = dll_image()
+        base, size, _, _ = dll_image()
         self.dll_lo, self.dll_hi = base, base + size
-        self.uc.mem_map(base, size, UC_PROT_ALL)
-        for a, d in blobs:
-            self.uc.mem_write(a, d)
-        return dict(exports)
+        return load_dll(self.uc)
 
     def _zero_page(self, uc, access, address, size, value, user):
         for page in {address & ~0xFFF, (address + max(size, 1) - 1) & ~0xFFF}:
             try:
                 uc.mem_map(page, 0x1000, UC_PROT_ALL)
-            except Exception:
+            except UcError as e:
+                if e.errno != UC_ERR_MAP:  # Only an "already mapped" error is expected here.
+                    raise
                 continue
-            _, secs = image()
+            secs = all_sections()
             for b, d in secs:
                 if b <= page + 0xFFF and page < b + len(d):
                     lo = max(page, b)

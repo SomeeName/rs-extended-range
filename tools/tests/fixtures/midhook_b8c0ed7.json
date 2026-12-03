@@ -298,7 +298,7 @@
     "fixups": [
       {
         "offset": 36,
-        "symbol": "Rsxr_S7Pluck",
+        "symbol": "Rsxr_String7Pluck",
         "addend": 0,
         "relative": true
       },

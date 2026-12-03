@@ -1,4 +1,5 @@
 #pragma once
+#include "features/colours/colours.h"
 #include "features/headstock/headstock.h"
 #include "model/instrument.h"
 #include <cstdint>
@@ -18,10 +19,9 @@
 //   +14Ch pegColor[8] x 10h (stock: 6 at +0FCh, written by the stock ctor, moved by PSC1),
 //   +1CCh rsxr tail: u8 capacity (8), u8 loaded count, u8 colour player, u8 reserved;
 //        +1D0h magic. Size 1D4h (PSA1 / PSA2).
-// Identification: a PegSet is native only if it is in the ownership table g_rsxr_pegsets
-// (registered by PSC1 before InitTail, removed by PSA2 right before the sized free). Never by the
-// tail/magic: a PegSet constructed before the patch is a stock 0x15C allocation, and +1CCh/+1D0h lie
-// beyond it. The magic is still written, for diagnostics only.
+// Identification: every PegSet is native while the Pegs group is written (g_rsxr_native_pegset). The batch writes
+// PSA1 and PSC1 before the first PegSet exists (CONFIRMED rsxr.log: batch at 4.03 s, first PegSet constructed at
+// 19.4 s), so no PegSet with the stock 15Ch layout reaches the 8-slot sites. The magic is written for diagnostics only.
 // Sites: PSA1/PSA2 allocation and sized free, PSC1 ctor tail, PSD1/PSD2 dtor (8 slots, stock
 // release order), PSU1-PSU3 unload (every slot with an entity, 8 taken flags), PSM1/PSM2 renderer
 // mesh collection (8 slots by taken flag), PSQ1 pool request (guitar: 7 pegs), PSL1 load count (a
@@ -36,15 +36,6 @@
 // per-peg ClipFade call. The count never goes back down: a guitar's string count is fixed for its life (a different
 // count is a different guitar). A model without Locator_Peg_7 (the stock binder marks slot 6 not taken) has no 7th
 // peg.
-
-extern "C" {
-// Native PegSet ownership table: 0 = free entry. Any thread reads it (the PS* mid-hook
-// callbacks use IsNative / Disown); entries are
-// claimed with a compare-exchange (PSC1, resource-loader jobs) and cleared only by the owner's free (PSA2). No
-// allocation.
-#define RSXR_PEG_OWNERS 64
-__declspec(dllexport) extern uintptr_t g_rsxr_pegsets[RSXR_PEG_OWNERS];
-}
 
 namespace rsxrhead {
 using rsxr::kGuitarHead;
@@ -106,15 +97,10 @@ private:
     Entry ring_[8] = {};
 };
 
-// Ownership (g_rsxr_pegsets). Own: register (already registered = true); false = table full
-// (the caller leaves the PegSet stock). Disown: remove; false = was not registered. IsNative: registered.
-// None of them dereferences the PegSet.
-constexpr unsigned kOwners = RSXR_PEG_OWNERS;
-bool Own(const uint8_t* pegset) noexcept;
-bool Disown(const uint8_t* pegset) noexcept;
-unsigned OwnedCount() noexcept;
-void ResetOwners() noexcept;  // tests only
-bool IsNative(const uint8_t* pegset) noexcept;
+// Native: a PegSet while the Pegs group is written (see Identification above). Never dereferences the PegSet.
+inline bool IsNative(const uint8_t* pegset) noexcept {
+    return pegset && g_rsxr_native_pegset;
+}
 
 // PegSet helpers (pure, no game calls): slot address.
 inline uint8_t* Slot(uint8_t* pegset, int s) {
@@ -152,15 +138,14 @@ unsigned ReadyCount(uint8_t* pegset);
 // What PSL2 does to the counts: loaded = active count after the stock load; a guitar that loaded
 // 7 starts with 6 active. Returns the active count.
 unsigned LoadedCounts(uint8_t* pegset);
-// The colour manager's colorMode[player] (0x519680; 0 normal, 1 colour-blind). mgr non-null, player 0/1.
-constexpr uint32_t kColourModeOff = 0x348;
 
+// The colour manager's colorMode[player] (0x519680; 0 normal, 1 colour-blind). mgr non-null, player 0/1.
 inline uint32_t ColourMode(const uint8_t* mgr, uint32_t player) {
-    return *reinterpret_cast<const uint32_t*>(mgr + kColourModeOff + 4 * player);
+    return rsxrcolour::ModeOf(mgr, player);
 }
 
 // The tuner session (0x5B0880 / 0x5B0960, ESI): its guitar and player.
-constexpr uint32_t kSessionGuitar = 0x2C;
+constexpr uint32_t kSessionGuitar = rsxr::kTunerSessionGuitar;
 constexpr uint32_t kSessionPlayer = 0x08;
 // The named colour of a string beyond the stock six (the selected knob tint of 0x5B0880): the
 // [color] string6 colour scaled like the stock string 0's named colour (colour state 4) is to its

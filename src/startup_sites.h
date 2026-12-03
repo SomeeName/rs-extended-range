@@ -10,6 +10,9 @@
 struct RsxrHook;
 struct RsxrResolveResult;
 
+// [debug] skip_sites text as ",ID,ID,": spaces are dropped. A comma-separated token with a non-ASCII character
+// cannot name a site, so it is left out and logged.
+std::string RsxrStartup_ParseSkipSites(const wchar_t* text);
 // Prepares and writes every site the features' switches enable (platform/isolate.h); `written` gets the written ones.
 RsxrPatchResult RsxrStartup_WriteSites(const RsxrResolveResult& res, const std::vector<const RsxrHook*>& hooks,
                                        const std::string& skip, std::vector<size_t>& written);

@@ -1,6 +1,7 @@
 // Call-site mid-hooks (RsxrMid_BuildCall, Hook::PrepareCall; ARCHITECTURE.md section 14 "Call sites"): a small caller
 // `push imm32; call callee; ret` runs stock and hooked on identical registers and flags. The callee is
 // `inc [g_calleeRuns]; mov eax,[esp+4]; add eax,ecx; ret 4` (stdcall-like cleanup, flags from the ADD).
+#include "executable.h"
 #include "midhook_run.h"
 #include "platform/midhook.h"
 #include "test.h"
@@ -16,26 +17,16 @@ constexpr uint32_t kArg = 0x11223344;
 
 // page + 0: stock caller, + 16: hooked caller (site at + 21), + 32: callee, + 128: the entry.
 struct Page {
-    uint8_t* p = nullptr;
+    rsxrtest::CodePage code;
+    uint8_t* p = code.p;
 
     Page() {
-        p = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
-        if (!p) {
-            return;
-        }
-
         Caller(0, Callee());
         Caller(16, Callee());
         const uint8_t callee[] = {0xff, 0x05, 0, 0, 0, 0, 0x8b, 0x44, 0x24, 0x04, 0x03, 0xc1, 0xc2, 0x04, 0x00};
 
         std::memcpy(p + 32, callee, sizeof callee);
         Dword(p + 34, uint32_t(uintptr_t(&g_calleeRuns)));
-    }
-
-    ~Page() {
-        if (p) {
-            VirtualFree(p, 0, MEM_RELEASE);
-        }
     }
 
     void Caller(size_t at, uintptr_t target) {

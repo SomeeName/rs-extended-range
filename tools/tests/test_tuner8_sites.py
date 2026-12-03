@@ -1,15 +1,15 @@
 """Native tuner sites: written only with the native tuner and its layouts. The legacy B-phase tuner sites
 were removed in 1.0. A native tuner that is off leaves every other written site set unchanged."""
 
-from pathlib import Path
 import itertools
 
 import sitecheck
-import sitetable
+from rsxrlib import sitetable
+from emu_common import SITES
 
 
 def _sites():
-    return sitetable.load(Path(__file__).resolve().parents[2] / "sites.json")[1]
+    return sitetable.load(SITES)[1]
 
 
 def _effective(state):

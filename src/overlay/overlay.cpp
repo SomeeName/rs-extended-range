@@ -3,7 +3,7 @@
 #include "backends/imgui_impl_win32.h"
 #include "d3d/present.h"
 #include "features/arrangements/arrangements.h"
-#include "features/testdrive/testdrive.h"
+#include "features/extras/extras.h"
 #include "imgui.h"
 #include "overlay/capture.h"
 #include "overlay/overlaycmd.h"
@@ -11,6 +11,7 @@
 #include "platform/config.h"
 #include "platform/log.h"
 #include "platform/settings.h"
+#include "platform/xinputmodule.h"
 #include <cstring>
 #include <d3d9.h>
 #include <string>
@@ -174,7 +175,7 @@ void HookWindow(IDirect3DDevice9* dev) {
     }
     RsxrLog("overlay: window %p subclassed (previous procedure %p%s); window thread %lu, render thread %lu%s",
             static_cast<void*>(h), reinterpret_cast<void*>(g_prevProc),
-            GetModuleHandleW(L"xinput1_3.dll") ? ", RSMods present" : "", g_wndTid, g_renderTid,
+            Rsxr_XinputModuleLoaded() ? ", RSMods present" : "", g_wndTid, g_renderTid,
             g_wndTid == g_renderTid ? " (same)" : " (different: messages are replayed on the render thread)");
     if (!prev) {
         RsxrLog("overlay: SetWindowLongPtrW failed (%lu) - no hotkey, no input", err);
@@ -274,16 +275,9 @@ void RunCommand(const RsxrCmd& c) {
                     i >= 0 ? ", now " : "", i >= 0 ? RsxrSet_Format(i, RsxrSet_State(i).value).c_str() : "");
             break;
         }
-        case RsxrCmdKind::Save: {
-            const int n = RsxrSet_Save(g_ini);
-
-            if (n < 0) {
-                RsxrLog("overlay: cmd save -> write error, %ls not fully saved", g_ini);
-            } else {
-                RsxrLog("overlay: cmd save -> %d keys written to %ls", n, g_ini);
-            }
+        case RsxrCmdKind::Save:
+            RsxrOverlayUi_SaveSettings(g_ini, "cmd");
             break;
-        }
         case RsxrCmdKind::Status:
             RsxrLog("overlay: cmd status -> visible=%d frames=%lu faults=%lu imgui=%d dirty=%d window=%p",
                     int(g_visible), RsxrPresent_Frames(), RsxrPresent_Faults(), int(g_imgui), RsxrSet_DirtyCount(),
@@ -380,7 +374,8 @@ void Draw(IDirect3DDevice9* dev) {
 }
 
 void OnPresent(IDirect3DDevice9* dev) {
-    RsxrVariant_OnFrame();  // [test] force_colourblind: after the frame's draws, before the next update (testdrive.h)
+    RsxrVariant_OnFrame();  // [test] force_colourblind: after the frame's draws, before the next update (the private
+                            // extras)
 
     if (!g_renderTid) {
         g_renderTid = GetCurrentThreadId();

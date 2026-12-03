@@ -93,9 +93,9 @@ void ExtraColour(const uint8_t* mgr, uint32_t mode, uint32_t state, int extra, f
     std::memcpy(out, lit, 12);
 
     if (state == 2) {
-        RsxrS7_DimColour(lit, dim, out);
+        RsxrString7_DimColour(lit, dim, out);
     } else if (state == 3) {
-        RsxrS7_GlowColour(lit, out);
+        RsxrString7_GlowColour(lit, out);
     } else if ((state == 0 || state == 4 || state == 7 || state == 8) && baseline > 0.0f) {
         const float scale = Max(stock) / baseline;
 
@@ -137,24 +137,40 @@ void PublishExtraUV(uint8_t* mgr, uint32_t mode) {
     }
 }
 
-// Slot 4 shows slot 6 (SetBassLowB): every state's pointer and the band states' UV. Called after ShareStockColumns, so
-// the six-column tables RSMods reads keep the stock slot 4.
+// Slot 4 shows slot 6 and, with [color] bass_high_c_b, slot 5 shows the stock slot 4 (SetBassLowB): every state's
+// pointer and the band states' UV. Called after ShareStockColumns, so the six-column tables RSMods reads keep the stock
+// slots 4 and 5, and the high C follows whatever colours RSMods gives a guitar's B string.
 void SwapBassLowB(uint8_t* mgr) {
+    const bool highC = g_colour.highCFromB != 0;  // [color] bass_high_c_b off: slot 5 keeps the high e's colours
+
     for (uint32_t mode = 0; mode < 2; ++mode) {
         for (uint32_t state = 0; state < kStates; ++state) {
-            g_colour.savedPtr4[mode][state] = UncheckedField<float*>(mgr, rsxrcolour::PtrOffset(mode, state, 4));
-            g_colour.savedUV4[mode][state] = UncheckedField<uint32_t>(mgr, NativeUV(mode, state, 4));
+            for (uint32_t k = 0; k < 2; ++k) {
+                g_colour.savedPtr[k][mode][state] =
+                    UncheckedField<float*>(mgr, rsxrcolour::PtrOffset(mode, state, 4 + k));
+                g_colour.savedUV[k][mode][state] = UncheckedField<uint32_t>(mgr, NativeUV(mode, state, 4 + k));
+            }
+
+            if (highC) {
+                UncheckedField<float*>(mgr, rsxrcolour::PtrOffset(mode, state, 5)) = g_colour.savedPtr[0][mode][state];
+            }
             UncheckedField<float*>(mgr, rsxrcolour::PtrOffset(mode, state, 4)) =
                 UncheckedField<float*>(mgr, rsxrcolour::PtrOffset(mode, state, 6));
         }
 
         for (uint32_t state : kUvStates) {
+            if (highC) {
+                rsxrcolour::PutBits(mgr, NativeUV(mode, state, 5), g_colour.savedUV[0][mode][state]);
+            }
             rsxrcolour::PutBits(mgr, NativeUV(mode, state, 4), UncheckedField<uint32_t>(mgr, NativeUV(mode, state, 6)));
         }
 
         for (uint32_t state = 0; state < kStates; ++state) {
-            g_colour.swappedPtr4[mode][state] = UncheckedField<float*>(mgr, rsxrcolour::PtrOffset(mode, state, 4));
-            g_colour.swappedUV4[mode][state] = UncheckedField<uint32_t>(mgr, NativeUV(mode, state, 4));
+            for (uint32_t k = 0; k < 2; ++k) {
+                g_colour.swappedPtr[k][mode][state] =
+                    UncheckedField<float*>(mgr, rsxrcolour::PtrOffset(mode, state, 4 + k));
+                g_colour.swappedUV[k][mode][state] = UncheckedField<uint32_t>(mgr, NativeUV(mode, state, 4 + k));
+            }
         }
     }
 
@@ -163,18 +179,20 @@ void SwapBassLowB(uint8_t* mgr) {
 }
 
 // Only entries that still hold what the swap wrote: CONFIRMED the game's table build (0x518D30, CMBUILD) rewrites
-// slot 4 of every state it fills (0x518AF0 writes slots 0 to 5), so after it the saved values are stale.
-void RestoreSlot4(uint8_t* mgr) {
-    for (uint32_t mode = 0; mode < 2; ++mode) {
-        for (uint32_t state = 0; state < kStates; ++state) {
-            float*& ptr = UncheckedField<float*>(mgr, rsxrcolour::PtrOffset(mode, state, 4));
+// slots 4 and 5 of every state it fills (0x518AF0 writes slots 0 to 5), so after it the saved values are stale.
+void RestoreBassSlots(uint8_t* mgr) {
+    for (uint32_t k = 0; k < 2; ++k) {
+        for (uint32_t mode = 0; mode < 2; ++mode) {
+            for (uint32_t state = 0; state < kStates; ++state) {
+                float*& ptr = UncheckedField<float*>(mgr, rsxrcolour::PtrOffset(mode, state, 4 + k));
 
-            if (ptr == g_colour.swappedPtr4[mode][state]) {
-                ptr = g_colour.savedPtr4[mode][state];
-            }
+                if (ptr == g_colour.swappedPtr[k][mode][state]) {
+                    ptr = g_colour.savedPtr[k][mode][state];
+                }
 
-            if (UncheckedField<uint32_t>(mgr, NativeUV(mode, state, 4)) == g_colour.swappedUV4[mode][state]) {
-                rsxrcolour::PutBits(mgr, NativeUV(mode, state, 4), g_colour.savedUV4[mode][state]);
+                if (UncheckedField<uint32_t>(mgr, NativeUV(mode, state, 4 + k)) == g_colour.swappedUV[k][mode][state]) {
+                    rsxrcolour::PutBits(mgr, NativeUV(mode, state, 4 + k), g_colour.savedUV[k][mode][state]);
+                }
             }
         }
     }
@@ -183,10 +201,24 @@ void RestoreSlot4(uint8_t* mgr) {
 }
 }  // namespace
 
+bool rsxrcolour::BassSongSwap() {
+    return *static_cast<volatile bool*>(&g_colour.bassSwapped);
+}
+
 void rsxrcolour::SetBassLowB(bool on) {
     if (InterlockedExchange(&g_colour.bassLowB, on ? 1 : 0) != (on ? 1 : 0)) {
         RequestPublish();
     }
+}
+
+void rsxrcolour::SetHighCFromB(bool on) {
+    if (InterlockedExchange(&g_colour.highCFromB, on ? 1 : 0) != (on ? 1 : 0)) {
+        RequestPublish();
+    }
+}
+
+bool rsxrcolour::HighCFromB() {
+    return *static_cast<volatile LONG*>(&g_colour.highCFromB) != 0;
 }
 
 const float* rsxrcolour::GetRGB(const uint8_t* mgr, uint32_t mode, uint32_t state, uint32_t slot) {
@@ -245,7 +277,7 @@ void rsxrcolour::Publish(uint8_t* mgr) {
     ApplyPendingPalette();
 
     if (g_colour.bassSwapped && mgr == g_colour.swappedMgr) {
-        RestoreSlot4(mgr);
+        RestoreBassSlots(mgr);
     }
     g_colour.bassSwapped = false;  // another manager: its slot 4 is stock, the saved pointers belong to the old one
     ShareStockColumns(mgr);

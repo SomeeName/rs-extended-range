@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The src/ sources that the unit tests (tests/rsxr_tests.vcxproj) and the fuzz targets (fuzz/rsxr_fuzz.vcxproj)
+     both compile. Both projects import this one list so that it cannot drift between them. Each project adds its
+     own test or target sources after the import. -->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <!-- The hook table list, the failure groups and the write conditions (model/groups.h). -->
+    <ClCompile Include="$(MSBuildThisFileDirectory)..\src\registry.cpp;$(MSBuildThisFileDirectory)..\src\hook_rules.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)..\src\d3d\*.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)..\src\platform\*.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)..\src\model\*.cpp" />
+    <!-- The settings table list and the overlay's own table (platform/settings.h); the rest of src/ and overlay/ is the DLL's. -->
+    <ClCompile Include="$(MSBuildThisFileDirectory)..\src\settings_tables.cpp;$(MSBuildThisFileDirectory)..\src\settings_removed.cpp;$(MSBuildThisFileDirectory)..\src\overlay\overlay_settings.cpp" />
+    <!-- App-layer code with native tests: the DirectInput wrapper, the startup site writers, the overlay's pipe commands and its input capture flags. -->
+    <ClCompile Include="$(MSBuildThisFileDirectory)..\src\dinput_wrap.cpp;$(MSBuildThisFileDirectory)..\src\dinput_mask.cpp;$(MSBuildThisFileDirectory)..\src\dinput_pipe.cpp;$(MSBuildThisFileDirectory)..\src\startup_sites.cpp;$(MSBuildThisFileDirectory)..\src\overlay\overlaycmd.cpp;$(MSBuildThisFileDirectory)..\src\overlay\capture.cpp" />
+    <!-- Feature sources repeat file names: one object folder per source folder. -->
+    <ClCompile Include="$(MSBuildThisFileDirectory)..\src\features\**\*.cpp" ObjectFileName="$(IntDir)features\%(RecursiveDir)" />
+  </ItemGroup>
+</Project>

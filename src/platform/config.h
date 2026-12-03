@@ -30,5 +30,14 @@ std::wstring RsxrConfig_ReadString(const wchar_t* section, const wchar_t* key, c
 bool RsxrConfig_ReadPresent(const wchar_t* section, const wchar_t* key, const wchar_t* iniPath, std::wstring* out,
                             bool* tooLong = nullptr);
 
+// A space or a tab, the only characters the settings parsers skip around a value. A char argument compares by its
+// value, so no byte outside ASCII counts as blank.
+inline bool Rsxr_IsBlank(wchar_t ch) {
+    return ch == L' ' || ch == L'\t';
+}
+
 // "C8C8C8", "#c8c8c8", surrounding blanks/tabs ok; exactly six hex digits. *rgb untouched on failure.
 bool Rsxr_ParseRgb(const wchar_t* text, uint32_t* rgb);
+
+// The same for narrow text. Each byte is read as the character with that value, so a byte above 0x7F never parses.
+bool Rsxr_ParseRgb(const char* text, uint32_t* rgb);

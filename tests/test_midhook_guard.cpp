@@ -1,5 +1,6 @@
 // RsxrMid_Guard (platform/midhook.cpp): a callback that faults is skipped; the site resumes with the registers it had
 // before the callback ran, and the fault is counted and reported.
+#include "executable.h"
 #include "midhook_run.h"
 #include "platform/midhook.h"
 #include "test.h"
@@ -32,11 +33,8 @@ void __cdecl Record(uintptr_t callback, unsigned long code, long) {
 
 // nop x5; ret, hooked at its first five bytes with `callback` (light or full thunk).
 bool RunHooked(uintptr_t callback, bool light, RsxrMidRun::Regs* out) {
-    auto* page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
-    if (!page) {
-        return false;
-    }
-
+    const rsxrtest::CodePage code;
+    uint8_t* page = code.p;
     const uint8_t original[] = {0x90, 0x90, 0x90, 0x90, 0x90, 0xc3};
 
     std::memcpy(page, original, sizeof original);
@@ -47,8 +45,6 @@ bool RunHooked(uintptr_t callback, bool light, RsxrMidRun::Regs* out) {
     if (n) {
         *out = RsxrMidRun::Run(uintptr_t(page + 64), 0x202);
     }
-
-    VirtualFree(page, 0, MEM_RELEASE);
 
     return n > 0;
 }

@@ -1,3 +1,4 @@
+#include "executable.h"
 #include "features/diagrams/diagrams.h"
 #include "hook_rules.h"
 #include "platform/isolate.h"
@@ -12,24 +13,12 @@
 
 // Review #8: a rollback reports success only after a read-back compare; a failed one is UNRECOVERABLE.
 namespace {
-struct Page {
-    uint8_t* p;
+// The shared page, sealed execute-read from the start like game code. It clears an injected VirtualProtect failure
+// before it is freed.
+struct Page : rsxrtest::ExecPage {
+    Page() { Seal(); }
 
-    Page() {
-        p = static_cast<uint8_t*>(
-            rsxrtest::Must(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE), "VirtualAlloc"));
-        std::memset(p, 0xCC, 4096);
-        DWORD old;
-
-        VirtualProtect(p, 4096, PAGE_EXECUTE_READ, &old);  // like game code
-    }
-
-    ~Page() {
-        Rsxr_ProtectInjectFailure(0, 0);
-        VirtualFree(p, 0, MEM_RELEASE);
-    }
-
-    uintptr_t At(size_t off) const { return reinterpret_cast<uintptr_t>(p + off); }
+    ~Page() { Rsxr_ProtectInjectFailure(0, 0); }
 };
 
 const uint8_t kOrig[5] = {0xCC, 0xCC, 0xCC, 0xCC, 0xCC};

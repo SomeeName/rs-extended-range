@@ -1,6 +1,8 @@
+#include "bytes.h"
 #include "features/fretgrid/fretgrid.h"
 #include "model/instrument.h"
 #include "test.h"
+#include "testutil.h"
 #include <windows.h>
 #include <cstring>
 #include <vector>
@@ -8,17 +10,8 @@
 using namespace rsxrfg;
 
 namespace {
-void PutF(uint8_t* p, uint32_t off, float v) {
-    std::memcpy(p + off, &v, 4);
-}
-
-float GetF(const uint8_t* p, uint32_t off) {
-    float v;
-
-    std::memcpy(&v, p + off, 4);
-
-    return v;
-}
+using rsxrtest::Get;
+using rsxrtest::Put;
 }  // namespace
 
 TEST(fretgrid_layout_arithmetic) {
@@ -34,7 +27,7 @@ TEST(fretgrid_layout_arithmetic) {
 }
 
 TEST(fretgrid_configure_sets_switch_and_stride) {
-    const uintptr_t sw = g_rsxr_native_fretgrid, row = g_rsxr_fg_row;
+    rsxrtest::Restore restoreSwitch(g_rsxr_native_fretgrid), restoreRow(g_rsxr_fg_row);
 
     Configure(true);
     CHECK_EQ(g_rsxr_native_fretgrid, uintptr_t(1));
@@ -42,8 +35,6 @@ TEST(fretgrid_configure_sets_switch_and_stride) {
     Configure(false);
     CHECK_EQ(g_rsxr_native_fretgrid, uintptr_t(0));
     CHECK_EQ(RowStride(), kRowStock);
-    g_rsxr_native_fretgrid = sw;
-    g_rsxr_fg_row = row;
 }
 
 TEST(fretgrid_extra_cells_extrapolate_local_points) {
@@ -57,7 +48,7 @@ TEST(fretgrid_extra_cells_extrapolate_local_points) {
             c[0] = 1;
 
             for (uint32_t i = 0; i < 9; ++i) {
-                PutF(c, kCellLocal + 4 * i, float(10 * f + 4 * s + i));  // linear in s
+                Put(c, kCellLocal + 4 * i, float(10 * f + 4 * s + i));  // linear in s
             }
         }
     }
@@ -68,15 +59,15 @@ TEST(fretgrid_extra_cells_extrapolate_local_points) {
         for (uint32_t i = 0; i < 9; ++i) {
             const float c0 = float(10 * f + i);
 
-            CHECK_EQ(GetF(Cell(g.data(), f, 6), kCellLocal + 4 * i), c0 - 4.0f);  // 2*c0 - c1 with c1 = c0 + 4
-            CHECK_EQ(GetF(Cell(g.data(), f, 7), kCellLocal + 4 * i), c0 - 8.0f);  // 3*c0 - 2*c1
+            CHECK_EQ(Get<float>(Cell(g.data(), f, 6), kCellLocal + 4 * i), c0 - 4.0f);  // 2*c0 - c1 with c1 = c0 + 4
+            CHECK_EQ(Get<float>(Cell(g.data(), f, 7), kCellLocal + 4 * i), c0 - 8.0f);  // 3*c0 - 2*c1
         }
 
         CHECK_EQ(Cell(g.data(), f, 6)[0], uint8_t(1));
         CHECK_EQ(Cell(g.data(), f, 7)[0], uint8_t(1));
 
         for (uint32_t i = 0; i < 9; ++i) {
-            CHECK_EQ(GetF(Cell(g.data(), f, 6), kCellWorld + 4 * i), 0.0f);  // world: ApplyOffset
+            CHECK_EQ(Get<float>(Cell(g.data(), f, 6), kCellWorld + 4 * i), 0.0f);  // world: ApplyOffset
         }
     }
 
@@ -106,7 +97,7 @@ TEST(fretgrid_build_extra_is_off_by_default_and_only_for_six_string_infos_on_nat
     std::memcpy(guitar + 0x24, &inf, 4);
     Cell(g.data(), 0, 0)[0] = 1;
     Cell(g.data(), 0, 1)[0] = 1;
-    const uintptr_t sw = g_rsxr_native_fretgrid, row = g_rsxr_fg_row;
+    rsxrtest::Restore restoreSwitch(g_rsxr_native_fretgrid), restoreRow(g_rsxr_fg_row);
 
     ResetRegistry();
     g_rsxr_native_fretgrid = 0;
@@ -135,18 +126,14 @@ TEST(fretgrid_build_extra_is_off_by_default_and_only_for_six_string_infos_on_nat
     CHECK_EQ(Cell(g.data(), 0, 6)[0], uint8_t(1));
     RsxrFg_BuildExtra(g.data(), nullptr);  // no crash
     ResetRegistry();
-    g_rsxr_native_fretgrid = sw;
-    g_rsxr_fg_row = row;
 }
 
 TEST(fretgrid_deferred_configure_keeps_the_stock_stride) {
-    const uintptr_t sw = g_rsxr_native_fretgrid, row = g_rsxr_fg_row;
+    rsxrtest::Restore restoreSwitch(g_rsxr_native_fretgrid), restoreRow(g_rsxr_fg_row);
 
     rsxrfg::ConfigureDeferred(true);
     CHECK_EQ(g_rsxr_native_fretgrid, uintptr_t(1));
     CHECK_EQ(rsxrfg::RowStride(), rsxrfg::kRowStock);  // the layout is not in the code yet
-    g_rsxr_native_fretgrid = sw;
-    g_rsxr_fg_row = row;
 }
 
 TEST(fretgrid_migrate_moves_every_region_to_its_native_offset) {
@@ -217,7 +204,7 @@ ApplyResult RetryingApply(bool lastAttempt) {  // the freeze times out g_retries
 // waited for the layout forever). It must wait for the hand-over instead.
 TEST(fretgrid_update_before_the_deferred_handover_waits) {
     using namespace rsxrfg;
-    const uintptr_t sw = g_rsxr_native_fretgrid, row = g_rsxr_fg_row;
+    rsxrtest::Restore restoreSwitch(g_rsxr_native_fretgrid), restoreRow(g_rsxr_fg_row);
 
     ConfigureDeferred(true);
     ResetRegistry();
@@ -242,8 +229,6 @@ TEST(fretgrid_update_before_the_deferred_handover_waits) {
     OnGuitarUpdate(guitar);
     CHECK_EQ(g_applyCalls, 1);
     ResetRegistry();
-    g_rsxr_native_fretgrid = sw;
-    g_rsxr_fg_row = row;
 }
 
 // 2026-10-30: a startup thread freeze that timed out (DEADLINE) switched the native layout - and with it the
@@ -251,7 +236,11 @@ TEST(fretgrid_update_before_the_deferred_handover_waits) {
 // thread tries again on a later update; the stock layout stays meanwhile.
 TEST(fretgrid_timed_out_deferred_write_is_retried_on_a_later_update) {
     using namespace rsxrfg;
-    const uintptr_t sw = g_rsxr_native_fretgrid, row = g_rsxr_fg_row;
+    rsxrtest::Restore restoreSwitch(g_rsxr_native_fretgrid), restoreRow(g_rsxr_fg_row);
+    static uint32_t now = 0;
+
+    now = 0x10000;
+    SetTickSourceForTests([] { return now; });
 
     ConfigureDeferred(true);
     uint8_t grid[16] = {};
@@ -271,15 +260,14 @@ TEST(fretgrid_timed_out_deferred_write_is_retried_on_a_later_update) {
     CHECK_EQ(g_rsxr_native_fretgrid, uintptr_t(1));
     OnGuitarUpdate(guitar);  // too early for the next try
     CHECK_EQ(g_applyCalls, 1);
-    Sleep(kApplyRetryMs + 50);
+    now += kApplyRetryMs + 50;
     OnGuitarUpdate(guitar);
     CHECK_EQ(g_applyCalls, 2);
     CHECK(!g_sawLast);
     CHECK_EQ(RowStride(), kRowNative);
     CHECK(!LayoutPending());
+    SetTickSourceForTests(nullptr);
     ResetRegistry();
-    g_rsxr_native_fretgrid = sw;
-    g_rsxr_fg_row = row;
 }
 
 TEST(fretgrid_registry_exhaustion_never_makes_a_live_native_grid_look_stock) {
@@ -310,7 +298,7 @@ TEST(fretgrid_registry_exhaustion_never_makes_a_live_native_grid_look_stock) {
 // Review #7: a failed registration must not escape and must never let a native grid look stock-size.
 TEST(fretgrid_failed_registration_disables_migration_instead_of_throwing) {
     using namespace rsxrfg;
-    const uintptr_t sw = g_rsxr_native_fretgrid, row = g_rsxr_fg_row;
+    rsxrtest::Restore restoreSwitch(g_rsxr_native_fretgrid), restoreRow(g_rsxr_fg_row);
 
     ConfigureDeferred(true);
     uint8_t grid[16] = {}, other[16] = {}, guitar[0x40] = {};
@@ -336,6 +324,4 @@ TEST(fretgrid_failed_registration_disables_migration_instead_of_throwing) {
     CHECK(!NeedsMigration(other));  // fail-safe: the unregistered native grid is not "migrated"
     CHECK(!NeedsMigration(grid));
     ResetRegistry();
-    g_rsxr_native_fretgrid = sw;
-    g_rsxr_fg_row = row;
 }

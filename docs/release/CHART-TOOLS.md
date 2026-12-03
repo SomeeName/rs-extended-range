@@ -83,14 +83,35 @@ These XML rules are fixed for version 1. Read the full
 | `<chordNote>` | `string="i"` uses the same index as the template column and tuning attribute. |
 | Other elements | Keep stock anchors, hand shapes, phrases, sections, beats, events and tones. |
 
-For a seven-string guitar in B standard:
+Offsets count from the standard open note of each string (see the string numbering in
+[NATIVE-FORMAT.md](NATIVE-FORMAT.md#string-numbering)), so all zeros is standard tuning. Here are all four
+extended instruments in standard tuning:
 
 ```xml
+<!-- 7-string guitar: B E A D G B E -->
 <tuning extendedRange="1" strings="7" string0="0" string1="0" string2="0" string3="0" string4="0" string5="0" string6="0" />
+
+<!-- 8-string guitar: F# B E A D G B E -->
+<tuning extendedRange="1" strings="8" string0="0" string1="0" string2="0" string3="0" string4="0" string5="0" string6="0" string7="0" />
+
+<!-- 5-string bass: B E A D G (string5 only for other tools) -->
+<tuning extendedRange="1" strings="5" string0="0" string1="0" string2="0" string3="0" string4="0" string5="0" />
+
+<!-- 6-string bass: B E A D G C -->
+<tuning extendedRange="1" strings="6" string0="0" string1="0" string2="0" string3="0" string4="0" string5="0" />
 ```
 
-For a five-string bass, the XML still includes the unused `string5="0"`. The manifest and chart each have
-only five tuning entries. The marker and `strings` select the string count. Having a tuning attribute doesn't change it.
+A different tuning changes only the offsets. For example, a seven-string guitar in drop A (A E A D G B E) lowers
+string0 by two semitones:
+
+```xml
+<!-- 7-string guitar, drop A: A E A D G B E -->
+<tuning extendedRange="1" strings="7" string0="-2" string1="0" string2="0" string3="0" string4="0" string5="0" string6="0" />
+```
+
+For a five-string bass, the XML still includes `string5="0"`, because stock XML readers such as Rocksmith2014.NET
+require all six attributes. The manifest and chart each have only five tuning entries. The marker and `strings`
+select the string count. Having a tuning attribute doesn't change it.
 
 Reject an unknown marker version. Read a file without the marker as stock. In that case, `strings` and tuning
 attributes above `string5` do not enable extended mode, and notes beyond the stock instrument's string range

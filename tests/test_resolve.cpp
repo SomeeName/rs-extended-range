@@ -70,6 +70,27 @@ TEST(ref_site_value_is_the_dword_at_the_site) {
     CHECK_EQ(r.sites[0].target, uintptr_t(0x01360B00));
 }
 
+// Catches: a locate step that compares the live bytes, which the psarc resolve must not do (the enabler may have
+// written its sites), or that reports the reasons differently from the full resolve.
+TEST(locate_site_skips_the_live_bytes_compare) {
+    auto t = Text();
+    const RsxrSite j2{"J2", "8B 75 0C 74 36", 5, "83 FA 05 77 57", RsxrKind::Jmp, 5, 4, 1, 5};
+    size_t off = 0;
+    std::vector<uint8_t> expect;
+    std::string why;
+
+    t[16] = 0xFB;
+    CHECK(Rsxr_LocateSite(j2, t.data(), t.size(), nullptr, &off, &expect, &why));
+    CHECK_EQ(off, size_t(15));
+    CHECK_EQ(expect.size(), size_t(5));
+    CHECK_EQ(expect[1], uint8_t(0xFA));
+
+    const RsxrSite missing{"M", "DE AD BE EF", 0, "DE AD BE EF 00", RsxrKind::Jmp, 5, -1, 0, 0};
+
+    CHECK(!Rsxr_LocateSite(missing, t.data(), t.size(), nullptr, &off, &expect, &why));
+    CHECK(why == "0 matches (need 1)");
+}
+
 TEST(wildcard_in_expect_fails) {  // expect is the rollback data: a wildcard would restore 0x00
     const auto t = Text();
     const RsxrSite w{"W", "8B 75 0C 74 36 83 FA 05 77 57", 5, "83 ?? 05 77 57", RsxrKind::Jmp, 5, -1, 0, 0};

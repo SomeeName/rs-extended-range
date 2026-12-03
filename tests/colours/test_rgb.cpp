@@ -10,6 +10,15 @@ TEST(color_parse_rgb_accepts_hex_forms) {
     CHECK(Rsxr_ParseRgb(L"  0a0B0c ", &v) && v == 0x0A0B0C);
 }
 
+TEST(color_parse_rgb_narrow_matches_wide) {
+    uint32_t v = 0;
+
+    CHECK(Rsxr_ParseRgb(" #0a0B0c\t", &v) && v == 0x0A0B0C);
+    CHECK(!Rsxr_ParseRgb("C8C8C8C8", &v));
+    CHECK(!Rsxr_ParseRgb("C8\310C8C8", &v));  // 0xC8 in the middle
+    CHECK_EQ(v, 0x0A0B0Cu);
+}
+
 TEST(color_parse_rgb_rejects_bad_text) {
     uint32_t v = 0x123456;
 
@@ -20,7 +29,8 @@ TEST(color_parse_rgb_rejects_bad_text) {
     CHECK(!Rsxr_ParseRgb(L"0xC8C8C8", &v));
     CHECK(!Rsxr_ParseRgb(L"C8 C8C8", &v));
     CHECK(!Rsxr_ParseRgb(L"#", &v));
-    CHECK(!Rsxr_ParseRgb(nullptr, &v));
+    CHECK(!Rsxr_ParseRgb(static_cast<const wchar_t*>(nullptr), &v));
+    CHECK(!Rsxr_ParseRgb(static_cast<const char*>(nullptr), &v));
     CHECK_EQ(v, 0x123456u);  // untouched on failure
 }
 

@@ -7,7 +7,6 @@
 #include "features/pitch/pitch.h"
 #include "features/publish/publish.h"
 #include "features/strings/strings.h"
-#include "features/testdrive/testdrive.h"
 #include "features/tuner/tuner.h"
 #include "generated/sites.generated.h"
 #include "hook_rules.h"
@@ -91,17 +90,20 @@ TEST(ref_sites_are_never_written) {
     }
 
     CHECK_EQ(refs,
-             12 + kRsxrPrivateRefSites);  // X_CM, X_TCS, X_THEAD, X_DT (7th string line), X_WTHR (W's threshold)
+             14 + kRsxrPrivateRefSites);  // X_CM, X_TCS, X_THEAD, X_DT (7th string line), X_WTHR (W's threshold)
                                           // + the private extras' refs (src/features/extras/extras.h)
                                           // + X_TMGR, X_FADEMGR (tuner; the B-phase refs went in 1.0)
                                           // + X_DDSH (the 7-string model's textures)
                                           // + X_MCMP, X_MTAB (the N-slot chord matcher) + X_PEGNAMES (N-slot PegSet)
+                                          // + ToneManager (extended tone apply)
+                                          // + ToneContext (stock Tone Plan custom overrides)
                                           // + X_TBASS (the tuner's bass open MIDI table, extended bass)
-    CHECK_EQ(callRefs, 38);  // MenuMovieRequest (menu loading retry) + X_SPAWN, X_ADV3 (neck targets, N9) + the string
+    CHECK_EQ(callRefs, 41);  // MenuMovieRequest (menu loading retry) + X_SPAWN, X_ADV3 (neck targets, N9) + the string
                              // object calls the native strings use
                              // + X_WORLD, X_ROOT (entity root nodes, features/scene)
                              // + X_SETSCALE (F1/F2 fret bars), X_EULER (peg placement)
                              // + X_PEGSELECT, X_PEGPLACE, X_PEGLAYER (N-slot PegSet)
+                             // + ToneRegisterCall, ToneResourceDestroy (extended tone registration)
                              // + X_PULSE, X_LSPAWN, X_DESPAWN, X_BLACK, X_PEGRESET, X_MSG, X_FADEIN,
                              //   X_FADEOUT (tuner) + X_FIXSTR, X_STRPARAMS (edited headstock)
                              // + X_DETACH (the 7th string's ghost, issue #16)
@@ -110,7 +112,7 @@ TEST(ref_sites_are_never_written) {
                              // + X_STRCON, X_STRASG, X_LOC, X_STRDTOR (tuning names, issue #15)
                              // + X_MSORT, X_MINS1, X_MINS2 (the N-slot chord matcher's sort)
                              // + X_EVREL (the tracker's eval release, RL1/RL2)
-                             // + X_ATTACH (native GuitarStrings, issue #18 stage 4)
+                             // + X_ATTACH (native GuitarStrings, issue #18 stage 4), ToneApply (26 tone slots)
 }
 
 TEST(r7_r7b_n9_are_gone_the_native_grid_replaces_them) {
@@ -123,7 +125,56 @@ TEST(unknown_id_has_no_hook) {
     CHECK(Rsxr_FindHook("nope") == nullptr);
 }
 
-TEST(diagnostics_only_hooks_are_d2_d3_d5) {
+namespace {
+// A group of sites whose write switch another test checks. A row matches a hook by any of its gate bits, by an
+// ID prefix, or by an exact ID. The owner column names the test that covers the group.
+struct OwnedSites {
+    uint32_t gates;
+    const char* prefix;
+    const char* exactId;
+    const char* owner;
+};
+
+constexpr OwnedSites kOwnedSites[] = {
+    {kRsxrGatePublish, nullptr, nullptr, "the native publish tests (tests/publish)"},
+    {kRsxrGatePegs, nullptr, nullptr, "peg_hooks_follow_native_pegset"},
+    {kRsxrGateStrings, nullptr, nullptr, "string_hooks_follow_native_strings"},
+    {kRsxrGateFretgrid, nullptr, nullptr, "fretgrid_hooks_follow_native_fretgrid"},
+    {kRsxrGatePitch, nullptr, nullptr, "pitch_hooks_follow_native_pitch"},
+    {kRsxrGateNextgrid, nullptr, nullptr, "nextgrid_hooks_follow_native_nextgrid"},
+    {kRsxrGateTuner, nullptr, nullptr, "tuner8_sites_are_on_by_default_and_require_native_strings"},
+    {0, "CM", nullptr, "colour_hooks_are_the_cm_ports_and_the_cb_getters (tests/colours)"},
+    {0, "CB", nullptr, "colour_hooks_are_the_cm_ports_and_the_cb_getters (tests/colours)"},
+    {0, "CL", nullptr, "chordloops_require_native_strings"},
+    {0, "GK", nullptr, "clite_sites_follow_the_switch (test_clite.cpp)"},
+    {0, nullptr, "GLW", "glow_hook_follows_the_rsmods_glow_switch (tests/colours)"},
+    {0, "TV", nullptr, "test_variant_hooks_are_off_by_default"},
+    {0, "E8", nullptr, "eight_sites_are_always_written"},
+};
+
+bool OwnedElsewhere(const RsxrHook& h) {
+    // The private extras test their own sites.
+    if (h.privateOnly) {
+        return true;
+    }
+
+    for (const OwnedSites& row : kOwnedSites) {
+        if ((h.gates & row.gates) != 0) {
+            return true;
+        }
+        if (row.prefix && !std::strncmp(h.id, row.prefix, std::strlen(row.prefix))) {
+            return true;
+        }
+        if (row.exactId && !std::strcmp(h.id, row.exactId)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+}  // namespace
+
+TEST(only_d2_d3_d5_are_diag_only_among_ungated_sites) {
     rsxrtest::Restore restore_g_rsxr_diagrams(g_rsxr_diagrams);
 
     g_rsxr_diagrams = 1;
@@ -135,53 +186,8 @@ TEST(diagnostics_only_hooks_are_d2_d3_d5) {
         }
 
         const RsxrHook* h = Rsxr_FindHook(kRsxrSites[i].id);
-        if (!h) {
+        if (!h || OwnedElsewhere(*h)) {
             continue;
-        }
-        if (h->gates & kRsxrGatePublish) {
-            continue;
-        }
-        if (h->privateOnly) {
-            continue;  // the private extras test their own sites
-        }
-        if (h->gates & kRsxrGatePegs) {
-            continue;  // peg_hooks_follow_native_pegset
-        }
-        if (h->gates & kRsxrGateStrings) {
-            continue;  // string_hooks_follow_native_strings
-        }
-        if (h->gates & kRsxrGateFretgrid) {
-            continue;  // fretgrid_hooks_follow_native_fretgrid
-        }
-        if (!std::strncmp(h->id, "CM", 2) || !std::strncmp(h->id, "CB", 2)) {
-            continue;  // colour_hooks_are_the_cm_ports_and_the_cb_getters (tests/colours)
-        }
-        if (h->gates & kRsxrGatePitch) {
-            continue;  // pitch_hooks_follow_native_pitch
-        }
-        if (h->gates & kRsxrGateNextgrid) {
-            continue;  // nextgrid_hooks_follow_native_nextgrid
-        }
-        if (!std::strncmp(h->id, "CL", 2)) {
-            continue;  // chordloops_require_native_strings
-        }
-        if (h->gates & kRsxrGateTuner) {
-            continue;  // tuner8_sites_are_on_by_default_and_require_native_strings
-        }
-        if (!std::strncmp(h->id, "LS", 2)) {
-            continue;  // loadstep_probes_follow_publish_trace
-        }
-        if (!std::strncmp(h->id, "GK", 2)) {
-            continue;  // clite_sites_follow_the_switch (test_clite.cpp)
-        }
-        if (!std::strcmp(h->id, "GLW")) {
-            continue;  // glow_hook_follows_the_rsmods_glow_switch (tests/colours)
-        }
-        if (!std::strncmp(h->id, "TV", 2)) {
-            continue;  // test_variant_hooks_are_off_by_default
-        }
-        if (!std::strncmp(h->id, "E8", 2)) {
-            continue;  // eight_sites_are_always_written
         }
 
         const bool diag =
@@ -193,11 +199,12 @@ TEST(diagnostics_only_hooks_are_d2_d3_d5) {
         CHECK_EQ(Rsxr_ShouldPatch(*h, false), !diag);  // diagnostics=0: D2/D3/D5 resolved, not written
     }
 
-    CHECK_EQ(diagOnly, 3);
+    CHECK_EQ(diagOnly, RSXR_PRIVATE ? 3 : 0);  // the diagnostics are private extras
 }
 
+#if RSXR_PRIVATE  // the test variants are private extras
 TEST(test_variant_hooks_are_off_by_default) {
-    CHECK(!RsxrVariant_Get().Any());
+    CHECK(!RsxrVariant_Any());
 
     for (const char* id : {"TVCB", "TVGP"}) {
         const RsxrHook* h = Rsxr_FindHook(id);
@@ -207,6 +214,7 @@ TEST(test_variant_hooks_are_off_by_default) {
         CHECK(h && !Rsxr_ShouldPatch(*h, true));
     }
 }
+#endif
 
 TEST(eight_sites_are_always_written) {
     int count = 0;
@@ -292,7 +300,12 @@ TEST(integrated_side_hooks_follow_both_string_modes) {
     rsxrtest::Restore restore_g_rsxr_diagrams(g_rsxr_diagrams);
 
     for (bool nativeStrings : {false, true}) {
-        for (const char* id : {"W", "I1", "D2", "D3"}) {
+        for (const char* id : {"W", "I1"
+#if RSXR_PRIVATE
+                               ,
+                               "D2", "D3"
+#endif
+             }) {
             const auto* h = Rsxr_FindHook(id);
 
             CHECK(h != nullptr);
@@ -348,7 +361,7 @@ TEST(fretgrid_hooks_follow_native_fretgrid) {
         CHECK(Rsxr_ShouldPatch(*h, false, false, true, true));
     }
 
-    CHECK_EQ(n, 73);
+    CHECK_EQ(n, 74);
 }
 
 TEST(pitch_hooks_follow_native_pitch) {
@@ -402,23 +415,4 @@ TEST(nextgrid_hooks_follow_native_nextgrid) {
     }
 
     CHECK_EQ(n, 28);
-}
-
-TEST(loadstep_probes_follow_publish_trace) {
-    rsxrtest::Restore restore_g_rsxr_publish_trace(g_rsxr_publish_trace);
-
-    for (const char* id : {"LSA", "LSG", "LSC", "LSE"}) {
-        const RsxrHook* h = Rsxr_FindHook(id);
-
-        CHECK(h != nullptr);
-        if (!h) {
-            continue;
-        }
-
-        CHECK(h->callback != nullptr);
-        g_rsxr_publish_trace = 0;
-        CHECK(!Rsxr_ShouldPatch(*h, true));
-        g_rsxr_publish_trace = 1;
-        CHECK(Rsxr_ShouldPatch(*h, false));
-    }
 }

@@ -20,6 +20,9 @@ RsxrWriteResult Rsxr_WriteBytes(uintptr_t at, const void* bytes, size_t len);
 bool Rsxr_RestoreBytes(uintptr_t at, const void* original, size_t len);
 // E9 rel32 to dest, NOP-filled to `length` (5..16).
 RsxrWriteResult Rsxr_WriteJmp(uintptr_t site, size_t length, uintptr_t dest);
+// Encodes a 5-byte rel32 branch (op E8 call or E9 jmp) that will sit at `at` and go to `dest` into the caller's buffer
+// out. Nothing is written at `at`.
+void Rsxr_EncodeBranch(uint8_t out[5], uint8_t op, uintptr_t at, uintptr_t dest);
 // 5-byte jmp that must lie inside one aligned qword; written with one locked 8-byte exchange.
 RsxrWriteResult Rsxr_WriteJmpAtomic8(uintptr_t site, uintptr_t dest);
 // Retarget a rel32 operand at relAt of an instruction ending at insnEnd. atomic: one aligned

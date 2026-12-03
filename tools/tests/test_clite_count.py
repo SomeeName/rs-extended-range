@@ -17,7 +17,9 @@ import capstone
 import pefile
 import pytest
 
-import gen_fncopy
+from rsxrlib import game_files
+from game_requirements import require
+from rsxrlib.pe import text_section
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "features" / "clite"
 TARGET_TUNING = 0x5B6030
@@ -42,9 +44,8 @@ TUNER_MENU = {
 
 @lru_cache(maxsize=1)
 def _pe():
-    if not gen_fncopy.EXE.exists():
-        pytest.skip(f"{gen_fncopy.EXE} missing")
-    return pefile.PE(str(gen_fncopy.EXE), fast_load=True)
+    require("exe")
+    return pefile.PE(str(game_files.UNPACKED_EXE), fast_load=True)
 
 
 def _bytes(va: int, n: int) -> bytes:
@@ -99,9 +100,7 @@ def test_mode_entries_are_target_tuning_calls():
 def test_every_target_tuning_caller_is_classified():
     pe = _pe()
     md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
-    sec = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".text")
-    data = sec.get_data()[: sec.Misc_VirtualSize]
-    base = 0x400000 + sec.VirtualAddress
+    data, base = text_section(pe)
     rets = set()
     for m in re.finditer(rb"\xE8", data):
         off = m.start()
@@ -127,9 +126,7 @@ def test_0x742270_is_only_the_tuner_cancel_handler():
     assert _call_target(0x73E5BA) == 0x73FC80  # UI_TunerMenu_Tick
     assert 0x74236F not in _mode_entries()
     pe = _pe()
-    sec = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".text")
-    data = sec.get_data()[: sec.Misc_VirtualSize]
-    base = 0x400000 + sec.VirtualAddress
+    data, base = text_section(pe)
     callers = [
         base + m.start()
         for m in re.finditer(bytes([0xE8]), data)
@@ -148,7 +145,10 @@ def test_tuner_manager_shape():
     assert _bytes(0x5B5862, 4) == bytes.fromhex("C6 41 20 01")  # mgr+20h: the update flag (after the slots)
     assert _bytes(0x5B0663, 3) == bytes.fromhex("8B 4E 2C")  # 0x5B0660: ecx = tuner+2Ch (Rnd_Guitar*)
     h = (SRC / "clite.h").read_text(encoding="utf-8")
-    assert "kTunerMgrGlobal = 0x135F5D4" in h and "kTunerMgrSlots = 0x10" in h and "kTunerGuitar = 0x2C" in h
+    assert "kTunerMgrGlobal{0x135F5D4}" in h and "kTunerMgrSlots = 0x10" in h
+    assert "kTunerGuitar = rsxrtu::kTunerSessionGuitar" in h
+    tuner = (SRC.parent.parent / "model" / "instrument.h").read_text(encoding="utf-8")
+    assert "kTunerSessionGuitar = 0x2C" in tuner
 
 
 def test_instrumentinfo_flag_fill_stays_inside_the_native_info():

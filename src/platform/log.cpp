@@ -6,6 +6,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <share.h>
 
 namespace {
@@ -134,9 +135,9 @@ void AddNames(std::vector<std::string>* list, const std::wstring& w) {
 
 std::wstring Env(const wchar_t* name) {
     wchar_t buf[MAX_PATH * 2];
-    const DWORD n = GetEnvironmentVariableW(name, buf, DWORD(sizeof buf / sizeof buf[0]));
+    const DWORD n = GetEnvironmentVariableW(name, buf, DWORD(std::size(buf)));
 
-    return n && n < sizeof buf / sizeof buf[0] ? std::wstring(buf, n) : std::wstring();
+    return n && n < std::size(buf) ? std::wstring(buf, n) : std::wstring();
 }
 }  // namespace
 
@@ -178,7 +179,7 @@ RsxrLogRedactor RsxrLog_CurrentIdentity() {
     AddNames(&r.computers, Env(L"COMPUTERNAME"));
 
     wchar_t pc[MAX_COMPUTERNAME_LENGTH + 1];
-    DWORD n = DWORD(sizeof pc / sizeof pc[0]);
+    DWORD n = DWORD(std::size(pc));
 
     if (GetComputerNameW(pc, &n)) {
         AddNames(&r.computers, std::wstring(pc, n));

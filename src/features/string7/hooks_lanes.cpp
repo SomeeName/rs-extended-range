@@ -10,10 +10,10 @@
 // (HYPOTHESIS, hit counts not measured in game). R2 (note head z) and R6 (lane offset, Rnd_GemLaneOffset_Update) run
 // per note and frame: sse mode (below), the x87 result through RsxrMid::LoadSt0.
 //
-// The old stubs computed 2 * a - b on the x87 stack and stored a float; RsxrS7_ExtrapolateLane (string7.cpp) gives the
-// same float for finite results. The sticky x87 exception flags (precision) the old arithmetic raised are not
+// The old stubs computed 2 * a - b on the x87 stack and stored a float; RsxrString7_ExtrapolateLane (string7.cpp) gives
+// the same float for finite results. The sticky x87 exception flags (precision) the old arithmetic raised are not
 // reproduced (tools/tests/test_midhook_x87.py, docs/ARCHITECTURE.md section 14 "x87 ST0").
-#include "features/diag/diag.h"
+#include "features/extras/extras.h"
 #include "features/string7/string7.h"
 #include "platform/log.h"
 #include "platform/midhook.h"
@@ -33,7 +33,7 @@ __declspec(dllexport) float g_rsxr_scratch_R4[3] = {};
 
 // The x87 stack was full at a string-6 hit (`fld` overflows: the stock invalid-operation result): logged once.
 // Not inlined: the emulator tests replace this export with `ret`.
-extern "C" __declspec(dllexport) __declspec(noinline) void __cdecl Rsxr_S7LaneStackFull() {
+extern "C" __declspec(dllexport) __declspec(noinline) void __cdecl Rsxr_String7LaneStackFull() {
     static std::atomic<bool> logged{false};
 
     if (!logged.exchange(true)) {
@@ -61,13 +61,13 @@ bool CloneLane(RsxrMid::Context& c, float* scratch, uintptr_t resume) {
     const uint32_t cell0 = c.eax + kPosition;
 
     for (uint32_t i = 0; i < 3; ++i) {
-        scratch[i] = RsxrS7_ExtrapolateLane(At(cell0 + 4 * i), At(cell0 + kRow + 4 * i));
+        scratch[i] = RsxrString7_ExtrapolateLane(At(cell0 + 4 * i), At(cell0 + kRow + 4 * i));
     }
 
     const uint32_t address = uint32_t(uintptr_t(scratch));
 
     if (!c.PushSt0(scratch[0])) {
-        Rsxr_S7LaneStackFull();
+        Rsxr_String7LaneStackFull();
         c.eax = address - c.ecx - kPosition;
         return false;
     }
@@ -124,14 +124,14 @@ uint32_t AbsDifference(float a, float b) {
 // computes it at 0x79E749). Strings 1-5, and string 0 without diagnostics, run the stock replay.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_R2(RsxrMid::Context& c) {
     const bool six = c.ebx == kString6;
-    const bool log = g_rsxr_diag && (six || c.ebx == 0);
+    const bool log = RsxrDiag_On() && (six || c.ebx == 0);
 
     if (!six && !log) {
         return;
     }
 
     const uint32_t offset = RsxrMid::Dword(c.ebp + 0x1C), row = c.edx + offset;
-    const float z = six ? RsxrS7_ExtrapolateLane(At(row + 0x44), At(row + 0x90)) : At(row + 0x44);
+    const float z = six ? RsxrString7_ExtrapolateLane(At(row + 0x44), At(row + 0x90)) : At(row + 0x44);
 
     if (log) {
         Rsxr_DiagNoteHead(RsxrMid::Byte(c.ebp + 0x14), RsxrMid::Byte(c.ebp + 0x18), RsxrMid::Byte(c.ebp + 0x10),
@@ -153,7 +153,7 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_R6(RsxrMid::Context& c) {
 
     const uint32_t row = c.eax + c.edi;
 
-    if (RsxrMid::LoadSt0(c, RsxrS7_ExtrapolateLane(At(row + 0x40), At(row + 0x8C)))) {
+    if (RsxrMid::LoadSt0(c, RsxrString7_ExtrapolateLane(At(row + 0x40), At(row + 0x8C)))) {
         c.eax = c.Add32(c.eax, c.edi);
         c.jump = uint32_t(g_rsxr_resume_R6);
     }

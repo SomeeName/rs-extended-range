@@ -1,4 +1,5 @@
 #pragma once
+#include "model/switches.h"
 #include <cstddef>
 #include <cstdint>
 
@@ -15,7 +16,7 @@
 //    cell positions, attach points, finger span, edge string (PUBG*, PUBEDGE, R1; hooks_grid.cpp,
 //    hooks_gridsites.cpp),
 //  - reads the eight-entry tuning tail in three pitch readers (PUBNL PUBAN PUBAC, PUBZ*; hooks_pitch.cpp,
-//    hooks_entries.cpp, hooks_stubs_pitch.cpp),
+//    hooks_entries.cpp),
 //  - widens the song's detector at song setup (S4, hooks_song.cpp).
 // Logic: publish.cpp (prerequisites, classification), grid.cpp (ranks, finger span, cells, the wait table), song.cpp
 // (count, lowest open note). registration.cpp holds the hook table (group Publish). Native tests: tests/publish/.
@@ -24,11 +25,8 @@ struct RsxrHookTable;
 struct RsxrInt16Vec;
 
 extern "C" {
-// Requested and all prerequisites met (the ports are built and their sites written).
-__declspec(dllexport) extern uintptr_t g_rsxr_publish_ports;
-// The ports are on and publication is ready: a guitar shows the string count it was built with.
-__declspec(dllexport) extern uintptr_t g_rsxr_native_publish;
-// [debug] publish_trace=1: GridBuild logs its not-ready reason (rate limited 1/s, 100 lines); the LS* probes.
+// g_rsxr_publish_ports and g_rsxr_native_publish are declared in model/switches.h.
+// [debug] publish_trace=1: GridBuild logs its not-ready reason (rate limited 1/s, 100 lines).
 __declspec(dllexport) extern uintptr_t g_rsxr_publish_trace;
 // 1 while the guitar's GridBuild timed out (a 7/8-built guitar whose neck has no cells 6/7): the song's
 // detector is not widened. Cleared when its grid builds or that guitar is destroyed.
@@ -52,8 +50,6 @@ void RsxrPublish_Start(bool requested);
 
 // The PUB* sites and R1 (group Publish), registration.cpp.
 extern const RsxrHookTable kRsxrPublishHooks;
-// LSA LSG LSC LSE, the load-step probes (group Core).
-extern const RsxrHookTable kRsxrLoadProbeHooks;
 
 // ---- logic (publish.cpp), for the tests
 namespace rsxrpub {

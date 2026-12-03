@@ -10,6 +10,7 @@
 #include "d3d/texlist.h"
 #include "features/colours/colours.h"
 #include "platform/seh.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -19,7 +20,6 @@ RampState g_ramp;
 }  // namespace rsxrswap
 
 namespace {
-using rsxrd3d::FamilyName;
 using rsxrd3d::LogQuiet;
 using namespace rsxrswap;
 constexpr unsigned kMaxRetries = 5, kRetryMs = 2000;
@@ -43,7 +43,7 @@ CandName NameOf(const RsxrCand& c) {
 void UpdateV6For(const CandName& n, const char* what) {
     char r[160];
 
-    std::snprintf(r, sizeof r, "%s '%s' %s", FamilyName(n.family), n.path, what);
+    std::snprintf(r, sizeof r, "%s '%s' %s", RsxrTex_FamilyName(n.family), n.path, what);
     RsxrSwap_UpdateV6(r);
 }
 
@@ -77,7 +77,7 @@ int EngineAcquire(const RsxrCand& c, IDirect3DTexture9** out) {
 void Refuse(RsxrCand& c, const char* why) {
     const CandName name = NameOf(c);
 
-    LogQuiet("ramp: refuse %s d3d=%p '%s': %s", FamilyName(name.family), c.d3d, name.path, why);
+    LogQuiet("ramp: refuse %s d3d=%p '%s': %s", RsxrTex_FamilyName(name.family), c.d3d, name.path, why);
     c.state = RsxrCandState::Refused;
     UpdateV6For(name, "refused");
 }
@@ -93,8 +93,8 @@ void RetryLater(RsxrCand& c, const char* why) {
 
     const CandName name = NameOf(c);
 
-    LogQuiet("ramp: retry %s d3d=%p '%s' in %u ms (%u/%u): %s", FamilyName(name.family), c.d3d, name.path, kRetryMs,
-             c.retries, kMaxRetries, why);
+    LogQuiet("ramp: retry %s d3d=%p '%s' in %u ms (%u/%u): %s", RsxrTex_FamilyName(name.family), c.d3d, name.path,
+             kRetryMs, c.retries, kMaxRetries, why);
     c.retryAtMs = GetTickCount() + kRetryMs;
     c.state = RsxrCandState::Retry;
     UpdateV6For(name, "retrying");
@@ -203,14 +203,15 @@ Step PrepareCopy(IDirect3DDevice9* dev, const RsxrCand& c, IDirect3DTexture9* t,
 
     LogQuiet("ramp: process %s d3d=%p '%s': fmt=%u %ux%u levels=%u pool=%u usage=%08lX hash=%016llX "
              "non-uniform-rows=%u grey7=%d grey15=%d",
-             FamilyName(c.family), c.d3d, c.path, unsigned(d.Format), d.Width, d.Height, p.levels, unsigned(d.Pool),
-             d.Usage, static_cast<unsigned long long>(*hash), rs.nonUniformRows, int(rs.grey7), int(rs.grey15));
+             RsxrTex_FamilyName(c.family), c.d3d, c.path, unsigned(d.Format), d.Width, d.Height, p.levels,
+             unsigned(d.Pool), d.Usage, static_cast<unsigned long long>(*hash), rs.nonUniformRows, int(rs.grey7),
+             int(rs.grey15));
 
     *ours = SharedCopy(*hash, uint32_t(d.Format));
 
     if (*ours) {
         LogQuiet("ramp: shared copy %p (hash %016llX) for %s d3d=%p", static_cast<void*>(*ours),
-                 static_cast<unsigned long long>(*hash), FamilyName(c.family), c.d3d);
+                 static_cast<unsigned long long>(*hash), RsxrTex_FamilyName(c.family), c.d3d);
         return Step::Ok;
     }
 
@@ -232,7 +233,8 @@ void Process(IDirect3DDevice9* dev, RsxrCand& c, RsxrCandState prev) {
     }
 
     if (v == 0) {
-        LogQuiet("ramp: drop stale %s d3d=%p '%s': no longer that engine texture", FamilyName(c.family), c.d3d, c.path);
+        LogQuiet("ramp: drop stale %s d3d=%p '%s': no longer that engine texture", RsxrTex_FamilyName(c.family), c.d3d,
+                 c.path);
         RsxrCand_Retire(&c, c.d3d, true);
         RsxrSwap_UpdateV6("stale candidate dropped");
         return;
@@ -268,7 +270,7 @@ void Process(IDirect3DDevice9* dev, RsxrCand& c, RsxrCandState prev) {
     void* const d3d = c.d3d;
 
     c.state = RsxrCandState::Active;  // last: stock/ours are complete
-    LogQuiet("ramp: active %s d3d=%p '%s' -> copy %p", FamilyName(name.family), d3d, name.path,
+    LogQuiet("ramp: active %s d3d=%p '%s' -> copy %p", RsxrTex_FamilyName(name.family), d3d, name.path,
              static_cast<void*>(ours));
     UpdateV6For(name, "active");
 }
@@ -294,7 +296,8 @@ void RetireGone() {
             }
         }
 
-        LogQuiet("ramp: release %s d3d=%p '%s': gone from the engine list", FamilyName(c->family), d3d, c->path);
+        LogQuiet("ramp: release %s d3d=%p '%s': gone from the engine list", RsxrTex_FamilyName(c->family), d3d,
+                 c->path);
 
         if (RsxrCand_Retire(c, d3d, true)) {
             ReleaseBoth(ours, stock);
@@ -392,13 +395,7 @@ void Recolour() {
         }
 
         auto* ours = static_cast<IDirect3DTexture9*>(c->ours);
-        bool seen = false;
-
-        for (unsigned k = 0; k < nDone; ++k) {
-            seen = seen || done[k] == ours;
-        }
-
-        if (seen) {
+        if (std::find(done, done + nDone, ours) != done + nDone) {
             continue;
         }
 
@@ -414,13 +411,7 @@ void Recolour() {
     unsigned dropped = 0;
 
     for (unsigned i = 0; i < g_ramp.copyCount;) {
-        bool used = false;
-
-        for (unsigned k = 0; k < nDone; ++k) {
-            used = used || done[k] == g_ramp.copies[i].tex;
-        }
-
-        if (used) {
+        if (std::find(done, done + nDone, g_ramp.copies[i].tex) != done + nDone) {
             ++i;
             continue;
         }
@@ -439,17 +430,17 @@ void Recolour() {
 
 namespace rsxrswap {
 IDirect3DBaseTexture9* OnSet(IDirect3DDevice9* dev, DWORD stage, IDirect3DBaseTexture9* tex) {
-    if (dev == g_hook.dev && g_hook.overlayDrawing) {
+    if (dev == g_hook.vt.dev && g_hook.overlayDrawing) {
         return tex;
     }
 
-    if (stage < kStages && dev == g_hook.dev) {
+    if (stage < kStages && dev == g_hook.vt.dev) {
         g_hook.bound[stage] = {};
     }
     if (g_ramp.retireReq) {
         RetireGone();
     }
-    if (dev == g_hook.dev &&
+    if (dev == g_hook.vt.dev &&
         (g_ramp.recolourReq || (g_ramp.recolourFailed && int32_t(GetTickCount() - g_ramp.recolourRetryAtMs) >= 0))) {
         Recolour();
     }
@@ -464,11 +455,11 @@ IDirect3DBaseTexture9* OnSet(IDirect3DDevice9* dev, DWORD stage, IDirect3DBaseTe
         return OnForeign(dev, stage, tex);
     }
 
-    if (dev != g_hook.dev) {
+    if (dev != g_hook.vt.dev) {
         if (g_hook.deviceOk) {
             g_hook.deviceOk = false;
             LogQuiet("ramp: candidate d3d=%p bound on device %p, hooked %p: pass-through, swapping off", tex,
-                     static_cast<void*>(dev), static_cast<void*>(g_hook.dev));
+                     static_cast<void*>(dev), static_cast<void*>(g_hook.vt.dev));
         }
 
         RsxrSwap_UpdateV6("SetTexture on another device");
@@ -561,13 +552,13 @@ void RsxrSwap_SetEngine(CRITICAL_SECTION* listLock, uintptr_t lo, uintptr_t hi) 
 }
 
 void RsxrSwap_UpdateV6(const char* reason) {
-    RsxrRamp_UpdateV6(g_hook.installed, g_hook.deviceOk, reason);
+    RsxrRamp_UpdateV6(g_hook.vt.installed, g_hook.deviceOk, reason);
 }
 
 void RsxrSwap_Stats(RsxrSwapStats* out) {
     RsxrSwapStats st{};
 
-    st.installed = g_hook.installed;
+    st.installed = g_hook.vt.installed;
     st.deviceOk = g_hook.deviceOk;
     st.copies = g_ramp.copyCount;
     st.rgb[0] = g_ramp.cfg.rgb[0];

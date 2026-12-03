@@ -1,5 +1,5 @@
 """Old-vs-new equivalence of the sites converted from naked stubs to C++ mid-hook callbacks (cold sites in full mode,
-the hot BD1-BD4, TF1 and V2 in light mode; the N-slot chord sites are in test_midhook_nslot.py).
+the hot BD1-BD4 and TF1 in light mode; the N-slot chord sites are in test_midhook_nslot.py).
 
 See midhook_oracle.py for what is compared (GPRs, EFLAGS, next EIP, x87, XMM, live stack, data, every
 machine write, settings, complete helper inputs) and docs/ARCHITECTURE.md ("Mid-hook conversion").
@@ -12,8 +12,8 @@ import itertools
 
 import pytest
 
-from emu_harness import needs_emu
-from emu_harness import DLL, SNAPSHOT, DATA, STACK, site_target
+from emu_harness import DLL, HAVE_DIAG, SNAPSHOT, DATA, STACK, site_target
+from game_requirements import requires_emu
 from midhook_oracle import Case, Helper, Spec, Sym, oracle_tests
 
 from unicorn.x86_const import (
@@ -25,7 +25,7 @@ from unicorn.x86_const import (
     UC_X86_REG_ESI,
 )
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 SETTINGS = (0, 1, 2, 0x80000000, 0xFFFFFFFF)  # switches are dwords: noncanonical values too
 D = DATA + 0x2000  # scratch objects below (page-aligned, zeroed per run)
@@ -134,15 +134,18 @@ def profile(count: int) -> bytes:
 
 for sid, reg, other in (("N1", UC_X86_REG_EAX, UC_X86_REG_ECX), ("N21", UC_X86_REG_ECX, UC_X86_REG_EAX)):
     register(
-        Spec(sid, 7, pushed=8, flags="dead", words={"g_rsxr_publish_ports": 0, "g_rsxr_s7_on": 0}),
+        Spec(sid, 7, pushed=8, flags="dead", words={"g_rsxr_publish_ports": 0, "g_rsxr_string7_on": 0}),
         [
             Case(
                 f"count{n}-ports{p:x}-s7{s:x}",
                 regs={reg: D + 0x700, other: 0xC0FFEE00 + n},
                 mem={D + 0x700: profile(n)},
-                words={"g_rsxr_publish_ports": p, "g_rsxr_s7_on": s},
+                words={"g_rsxr_publish_ports": p, "g_rsxr_string7_on": s},
             )
             for n, p, s in itertools.product(COUNTS, (0, 1, 0x80000000), (0, 1, 0xFFFFFFFF))
+            # The frozen stub turned 6 into 7 for the 7th string line without the ports. That fallback is removed, so
+            # these cases differ on purpose (test_n1_pool_emu.py checks the new count).
+            if not (n == 6 and p == 0 and s != 0)
         ],
     )
 
@@ -182,7 +185,8 @@ register(
 )
 
 
-# ---- PSA2: the PegSet's sized free, native table entry cleared (ownership table g_rsxr_pegsets) ------
+# ---- the PegSet ownership table the frozen PSL1 stub scans (g_rsxr_pegsets, retired: midhook_oracle.RETIRED_TABLES) ----
+# PSA2, PSD1/PSD2, PSU1-PSU3 and PSM1/PSM2 are byte sites now: every PegSet is native while the Pegs group is written.
 def peg_table(entries: dict[int, int]) -> bytes:
     raw = bytearray(64 * 4)
     for index, value in entries.items():
@@ -194,38 +198,16 @@ PEG = D + 0xA00
 OTHERS = {i: 0x5D700000 + 0x100 * i for i in range(64)}
 PEG_TABLES = {
     "empty": ({}, PEG),
-    "other-entries": ({3: 0x5D700100, 40: 0x5D700200}, PEG),
-    "owned-first": ({0: PEG, 5: 0x5D700100}, PEG),
     "owned-middle": ({17: PEG, 2: 0x5D700100, 60: 0x5D700200}, PEG),
-    "owned-last": ({63: PEG, 0: 0x5D700100}, PEG),
     "table-full-other": (dict(OTHERS), PEG),
-    "table-full-owned": ({**OTHERS, 33: PEG}, PEG),
     "null-pegset": ({7: 0x5D700100}, 0),
 }
-register(
-    Spec("PSA2", 5, pushed=4, flags="dead"),
-    [
-        Case(name, regs={UC_X86_REG_ESI: ps}, mem={Sym("g_rsxr_pegsets"): peg_table(entries)})
-        for name, (entries, ps) in PEG_TABLES.items()
-    ],
-)
 
 
-# ---- PSD1 / PSD2 / PSU3: the PegSet destructor and unload counts, selected by table membership -------
-def peg_cases(reg, extra_regs=None, extra_mem=None):
-    return [
-        Case(
-            name,
-            regs={reg: ps, **(extra_regs or {})},
-            mem={Sym("g_rsxr_pegsets"): peg_table(entries), **(extra_mem or {})},
-        )
-        for name, (entries, ps) in PEG_TABLES.items()
-    ]
+def native(entries: dict[int, int], ps: int) -> int:
+    """g_rsxr_native_pegset for a case: the frozen stub's table decision (the PegSet registered) as the switch."""
+    return int(bool(ps) and ps in entries.values())
 
-
-register(Spec("PSD1", 7, flags="dead"), peg_cases(UC_X86_REG_EAX))
-register(Spec("PSD2", 6, flags="dead"), peg_cases(UC_X86_REG_EAX, {UC_X86_REG_EDI: 0xD1D1D1D1}))
-register(Spec("PSU3", 5, flags="dead"), peg_cases(UC_X86_REG_EDI, {UC_X86_REG_ECX: 0xC1C1C1C1}))
 
 # ---- PSC1: PegSet constructor tail (EDI = PegSet; replayed: mov eax,edi; pop ebx; mov esp,ebp) -----
 register(
@@ -247,45 +229,17 @@ register(
             f"count{n}-head{h:x}-load{ld:x}-{name}",
             regs={UC_X86_REG_EDI: INFO, UC_X86_REG_EBX: ps, UC_X86_REG_EAX: 0xAAAA0001, UC_X86_REG_ECX: 0xCCCC0002},
             mem={INFO: bytes(0x0B) + bytes([n]) + bytes(4), Sym("g_rsxr_pegsets"): peg_table(entries)},
-            words={"g_rsxr_head_on": h, "g_rsxr_peg_load": ld},
+            words={"g_rsxr_head_on": h, "g_rsxr_peg_load": ld, "g_rsxr_native_pegset": native(entries, ps)},
         )
         for n, h, ld, (name, (entries, ps)) in itertools.product(
             (0, 4, 5, 6, 7),
             (0, 1, 0x80000000),
             (7, 8, 0x12345678),
-            [
-                (k, v)
-                for k, v in PEG_TABLES.items()
-                if k in ("empty", "owned-middle", "table-full-other", "null-pegset")
-            ],
+            PEG_TABLES.items(),
         )
     ],
 )
 
-
-# ---- PSM2: peg mesh collection pass latch `cmp bl,6; jb loop` (PegSet = [[ebp+8]+8]) ----------------
-# A native PegSet compares against 8; every other PegSet keeps the stock compare. Flags are exact on all
-# paths and both branch exits are reached. (PSU1, PSU2, PSM1 stay hand-written: operand-size prefix.)
-PEGSET = D + 0x2400
-HOLDER = D + 0x2800
-JUNK = 0x5A5A0000
-register(
-    Spec("PSM2", 9, exits=("resume", "target")),
-    [
-        Case(
-            f"bl{v:x}-{name}",
-            regs={UC_X86_REG_EBX: JUNK | v, UC_X86_REG_EAX: 0xEA000001},
-            mem={
-                HOLDER: bytes(8) + PEGSET.to_bytes(4, "little"),
-                Sym("g_rsxr_pegsets"): peg_table({i: (PEGSET if x == PEG else x) for i, x in entries.items()}),
-            },
-            ebp={8: HOLDER},
-        )
-        for v, (name, (entries, ps)) in itertools.product(
-            (0, 1, 5, 6, 7, 8, 9, 0xFF), [(k, PEG_TABLES[k]) for k in ("empty", "owned-middle", "table-full-other")]
-        )
-    ],
-)
 
 # ---- PSR1: colour reset loop bound: the PegSet's active count word (flags untouched) ---------------
 SESS, PA, PB, PP = D + 0x3000, D + 0x3100, D + 0x3200, D + 0x3300
@@ -452,13 +406,18 @@ for sid, (string_reg, (base_reg, base), join) in BEND_SITES.items():
 
 # ---- D5: gem position log of strings 0 and 6 (diagnostics); replays `fld [ebx+14h]; mov eax,[esp+10h]` ------
 GEM = D + 0x4800
-register(
-    Spec("D5", 7, helpers={"Rsxr_DiagGemPos": Helper(2, deref=((0, 0x20), (1, 12)))}),
-    [
-        Case(f"string{v:x}", regs={UC_X86_REG_EBX: GEM}, mem={GEM: bytes(blob(0x0C, 91)) + bytes([v]) + blob(0x13, 92)})
-        for v in STRINGS
-    ],
-)
+if HAVE_DIAG:  # private extras
+    register(
+        Spec("D5", 7, helpers={"Rsxr_DiagGemPos": Helper(2, deref=((0, 0x20), (1, 12)))}),
+        [
+            Case(
+                f"string{v:x}",
+                regs={UC_X86_REG_EBX: GEM},
+                mem={GEM: bytes(blob(0x0C, 91)) + bytes([v]) + blob(0x13, 92)},
+            )
+            for v in STRINGS
+        ],
+    )
 
 # ---- B1: chord frame marks after Rnd_GemGeom_Ctor; replays `mov esi,[ebp+18h]; push eax; call <stdcall 1>` -------
 register(
@@ -476,24 +435,10 @@ register(
 
 
 # ---- mid-hook set 2 (stubs frozen at 24bfba8) -------------------------------------------
-# N12: section mask guard `cmp cl,6; jae skip`; string 6 goes on to the stock write with [neck] string7_line. The old
-# stub left the flags of its own compare of g_rsxr_s7_on there, the hook the incoming ones ("free", exits checked).
-register(
-    Spec("N12", 5, flags="free", exits=("resume", "target")),
-    [
-        Case(
-            f"string{v:x}-on{on:x}",
-            regs={UC_X86_REG_ECX: 0xABCD0000 | v},
-            words={"g_rsxr_s7_on": on},
-            frozen=v != 7,  # string 7: bit 7 since eight strings are always on
-        )
-        for v, on in itertools.product(STRINGS, SETTINGS)
-    ],
-)
 
 # ---- N13: back-fill loop bound `cmp cl,6; jb loop`; after string 5 the string-6 back-fill (ESI = song, EDI = level) --
 register(
-    Spec("N13", 9, flags="free", helpers={"Rsxr_S7MaskBackfill": Helper(2)}, exits=("resume", "target")),
+    Spec("N13", 9, flags="free", helpers={"Rsxr_String7MaskBackfill": Helper(2)}, exits=("resume", "target")),
     [
         Case(f"string{v:x}", regs={UC_X86_REG_ECX: 0xABCD0000 | v, UC_X86_REG_ESI: D + 0x5000, UC_X86_REG_EDI: 3})
         for v in STRINGS
@@ -560,24 +505,11 @@ register(
     ],
 )
 
-# V2: the slide end cell `al * row + ecx + edx + 3Ch` with the stock and the native row stride (light).
-register(
-    Spec("V2", 15, flags="free", words={"g_rsxr_fg_row": 0x1CC}),
-    [
-        Case(
-            f"al{a:x}-row{r:x}",
-            regs={UC_X86_REG_EAX: 0xEAEAEA00 | a, UC_X86_REG_ECX: 0x40000000, UC_X86_REG_EDX: 0x4C * 6},
-            words={"g_rsxr_fg_row": r},
-        )
-        for a, r in itertools.product((0, 1, 23, 0xFF), (0x1CC, 0x264))
-    ],
-)
-
 # ---- mid-hook set 2b (stubs frozen at 6d1a62c) ------------------------------------------
 # N5: per-frame driver, then the replay `mov eax,[ebx+18h]; test eax,eax` (flags exact).
 GUITAR = D + 0x7000
 register(
-    Spec("N5", 5, helpers={"Rsxr_S7Update": Helper(1)}),
+    Spec("N5", 5, helpers={"Rsxr_GuitarFrame": Helper(1)}),
     [
         Case(f"gs{g:x}", regs={UC_X86_REG_EBX: GUITAR}, mem={GUITAR: blob(0x18, 111) + g.to_bytes(4, "little")})
         for g in (0, D + 0x7100)
@@ -602,7 +534,7 @@ for sid, length, join, amount_at in (("N18", 9, 0x10, -0x64),):
             sid,
             length,
             flags="free",
-            helpers={"Rsxr_S7BendTarget": Helper(4)},
+            helpers={"Rsxr_String7BendTarget": Helper(4)},
             exits=("resume", "target", ("resume", join)),
         ),
         [
@@ -616,7 +548,7 @@ for sid, length, join, amount_at in (("N18", 9, 0x10, -0x64),):
                 },
                 mem={BEND_INFO: info_with(n)},
                 ebp={amount_at: 0x3F000000},
-                rets={"Rsxr_S7BendTarget": r},
+                rets={"Rsxr_String7BendTarget": r},
             )
             for v, n, f, r in itertools.product(STRINGS, COUNTS, (3, 0xFF), (0, BEND_OBJ))
             if not (v == 6 and n > 6)  # C-lite counts: fixed behaviour, test_emu_bends / test_emu_chordloops
@@ -624,21 +556,27 @@ for sid, length, join, amount_at in (("N18", 9, 0x10, -0x64),):
     )
 
 # N19 / N20 (light): the release shape `cmp <string>,[info+0Bh]; jae`, join at resume + 7. The old stubs called
-# Rsxr_S7BendTarget (kind 1, no log), which now calls the split-off Rsxr_S7BendObject the light hooks call directly:
-# the real Rsxr_S7BendTarget runs in the old run, so both runs record the same Rsxr_S7BendObject calls.
+# Rsxr_String7BendTarget (kind 1, no log), which now calls the split-off Rsxr_String7BendObject the light hooks call directly:
+# the real Rsxr_String7BendTarget runs in the old run, so both runs record the same Rsxr_String7BendObject calls.
 RELEASE_SITES = {  # sid -> (string register, info register, GuitarStrings register)
     "N19": (UC_X86_REG_EAX, UC_X86_REG_EDX, UC_X86_REG_ECX),
     "N20": (UC_X86_REG_EAX, UC_X86_REG_EDX, UC_X86_REG_ECX),
 }
 for sid, (string_reg, info_reg, gs_reg) in RELEASE_SITES.items():
     register(
-        Spec(sid, 5, flags="free", helpers={"Rsxr_S7BendObject": Helper(2)}, exits=("resume", "target", ("resume", 7))),
+        Spec(
+            sid,
+            5,
+            flags="free",
+            helpers={"Rsxr_String7BendObject": Helper(2)},
+            exits=("resume", "target", ("resume", 7)),
+        ),
         [
             Case(
                 f"string{v:x}-count{n}-obj{r:x}",
                 regs={string_reg: 0xABCD0000 | v, info_reg: BEND_INFO, gs_reg: BEND_GS},
                 mem={BEND_INFO: info_with(n)},
-                rets={"Rsxr_S7BendObject": r},
+                rets={"Rsxr_String7BendObject": r},
             )
             for v, n, r in itertools.product(STRINGS, COUNTS, (0, BEND_OBJ))
             if not (v == 6 and n > 6)  # C-lite counts: fixed behaviour, test_emu_bends / test_emu_chordloops

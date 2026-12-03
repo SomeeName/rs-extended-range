@@ -1,17 +1,11 @@
 #include "dinput_wrap.h"
-#include <cctype>
-#include <cerrno>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
+#include "dinput_mask.h"
+#include "dinput_pipe.h"
 #include <cstring>
-#include <deque>
 #define DIRECTINPUT_VERSION 0x0800
-#include "features/window/window.h"
-#include "overlay/capture.h"
-#include "overlay/overlaycmd.h"
+#include "features/extras/extras.h"
 #include "platform/log.h"
-#include "platform/protect.h"
+#include "platform/vtpatch.h"
 #include <dinput.h>
 
 DWORD RsxrDinput_CoopFlags(DWORD devType, DWORD flags, bool background) {
@@ -21,64 +15,6 @@ DWORD RsxrDinput_CoopFlags(DWORD devType, DWORD flags, bool background) {
     }
 
     return (flags & ~DWORD(DISCL_BACKGROUND)) | DISCL_FOREGROUND;
-}
-
-bool RsxrDinput_ParseKeyLine(const char* line, uint8_t* dik, bool* down) {
-    if (!line || *line != 'k') {
-        return false;
-    }
-
-    const char* p = line + 1;
-    auto number = [&](int base, unsigned long max, unsigned long* value) {
-        while (std::isspace(static_cast<unsigned char>(*p))) {
-            ++p;
-        }
-
-        if (*p == '-') {
-            return false;
-        }
-
-        char* end = nullptr;
-
-        errno = 0;
-        const unsigned long n = std::strtoul(p, &end, base);
-        if (end == p || errno == ERANGE || n > max) {
-            return false;
-        }
-
-        p = end;
-        *value = n;
-
-        return true;
-    };
-    unsigned long code = 0, d = 0;
-    if (!number(16, 0xFF, &code) || code == 0 || !number(10, 1, &d)) {
-        return false;
-    }
-
-    while (std::isspace(static_cast<unsigned char>(*p))) {
-        ++p;
-    }
-
-    if (*p) {
-        return false;
-    }
-
-    *dik = uint8_t(code);
-    *down = d != 0;
-
-    return true;
-}
-
-void RsxrDinput_MaskMouseState(void* state, DWORD cb) {
-    // DIMOUSESTATE / DIMOUSESTATE2: lX, lY, lZ, then the buttons. Movement stays, wheel and buttons go.
-    if (state && cb > DIMOFS_Z) {
-        std::memset(static_cast<uint8_t*>(state) + DIMOFS_Z, 0, cb - DIMOFS_Z);
-    }
-}
-
-bool RsxrDinput_IsMouseClickOrWheel(DWORD ofs) {
-    return ofs >= DIMOFS_Z;
 }
 
 namespace {
@@ -95,75 +31,12 @@ using GetState_t = HRESULT(WINAPI*)(void*, DWORD, void*);
 using GetData_t = HRESULT(WINAPI*)(void*, DWORD, DIDEVICEOBJECTDATA*, DWORD*, DWORD);
 
 // One entry per patched vtable (the A and W interfaces have their own).
-struct Slot {
-    void** vt;
-    void* orig;
-};
-
-Slot g_create[2], g_coop[2], g_acquire[2], g_state[2], g_data[2];
-SRWLOCK g_slotsLock = SRWLOCK_INIT;
+RsxrVtSlot g_create[2], g_coop[2], g_acquire[2], g_state[2], g_data[2];
 volatile LONG g_logBudget = 16;
 
-// Injected keyboard (background test driving): fed by the pipe thread, read by the game thread.
-void* volatile g_kbd;  // the game's keyboard device
-CRITICAL_SECTION g_lock;
-uint8_t g_keys[256];                       // current injected key state (0x80 = down)
-std::deque<DIDEVICEOBJECTDATA>* g_events;  // buffered events not yet read by GetDeviceData
-DWORD g_seq;
+// The game's keyboard device, which also returns the keys injected through the pipe (dinput_pipe.h).
+void* volatile g_kbd;
 volatile LONG g_injectLogged;
-
-// The game's mouse and keyboard: their input is masked while the overlay uses it.
-void* volatile g_mouse;
-void* volatile g_keyboard;
-
-void* OrigFor(Slot* slots, void** vt) {
-    AcquireSRWLockShared(&g_slotsLock);
-    void* orig = nullptr;
-
-    for (int i = 0; i < 2; ++i) {
-        if (slots[i].vt == vt) {
-            orig = slots[i].orig;
-            break;
-        }
-    }
-
-    ReleaseSRWLockShared(&g_slotsLock);
-
-    return orig;
-}
-
-// Replaces vt[index] with `hook` once per vtable; false when the slot table is full or the write fails.
-bool PatchSlotLocked(Slot* slots, void** vt, int index, void* hook) {
-    for (int i = 0; i < 2; ++i) {
-        if (slots[i].vt == vt) {
-            return true;
-        }
-
-        if (!slots[i].vt) {
-            DWORD old = 0;
-            if (!Rsxr_Protect(&vt[index], sizeof(void*), PAGE_READWRITE, &old)) {
-                return false;
-            }
-
-            slots[i].orig = vt[index];
-            slots[i].vt = vt;
-            InterlockedExchangePointer(&vt[index], hook);
-            Rsxr_Protect(&vt[index], sizeof(void*), old, &old);
-            return true;
-        }
-    }
-
-    return false;
-}
-
-bool PatchSlot(Slot* slots, void** vt, int index, void* hook) {
-    AcquireSRWLockExclusive(&g_slotsLock);
-    const bool ok = PatchSlotLocked(slots, vt, index, hook);
-
-    ReleaseSRWLockExclusive(&g_slotsLock);
-
-    return ok;
-}
 
 void** Vt(void* obj) {
     return *static_cast<void***>(obj);
@@ -173,109 +46,8 @@ bool Injecting(void* dev) {
     return dev && dev == g_kbd && RsxrWindow_Background();
 }
 
-// The overlay uses the mouse / the keyboard right now, so the game must not see `dev`'s input.
-bool OverlayOwns(void* dev, bool* mouse) {
-    *mouse = dev == g_mouse;
-
-    if (*mouse) {
-        return RsxrOverlay_WantsMouse();
-    }
-
-    return dev == g_keyboard && RsxrOverlay_WantsKeys();
-}
-
-void MaskState(void* dev, DWORD cb, void* data) {
-    bool mouse;
-    if (!OverlayOwns(dev, &mouse)) {
-        return;
-    }
-
-    if (mouse) {
-        RsxrDinput_MaskMouseState(data, cb);
-    } else {
-        std::memset(data, 0, cb);
-    }
-}
-
-// Drops the events the overlay owns from out[0..n); returns the number kept.
-DWORD MaskEvents(void* dev, DIDEVICEOBJECTDATA* out, DWORD n) {
-    bool mouse;
-    if (!out || !OverlayOwns(dev, &mouse)) {
-        return n;
-    }
-
-    DWORD kept = 0;
-
-    for (DWORD i = 0; i < n; ++i) {
-        if (mouse && !RsxrDinput_IsMouseClickOrWheel(out[i].dwOfs)) {
-            out[kept++] = out[i];
-        }
-    }
-
-    return kept;
-}
-
-void Push(uint8_t dik, bool down) {
-    EnterCriticalSection(&g_lock);
-    g_keys[dik] = down ? 0x80 : 0;
-    DIDEVICEOBJECTDATA e{};
-
-    e.dwOfs = dik;
-    e.dwData = down ? 0x80 : 0;
-    e.dwTimeStamp = GetTickCount();
-    e.dwSequence = ++g_seq;
-    if (g_events->size() < 256) {
-        g_events->push_back(e);
-    }
-    LeaveCriticalSection(&g_lock);
-}
-
-// \\.\pipe\rsxr: lines "k <DIK hex> <1 down|0 up>" (scripts/rsdrive.py) and overlay
-// commands "o ..." (overlay/overlaycmd.h, tools/rsoverlay.py). Same-user only
-// (default pipe security). Only started in background mode.
-DWORD WINAPI PipeThread(LPVOID) {
-    for (;;) {
-        const HANDLE p = CreateNamedPipeW(L"\\\\.\\pipe\\rsxr", PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
-                                          PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                                          1, 0, 4096, 0, nullptr);
-
-        if (p == INVALID_HANDLE_VALUE) {
-            RsxrLog("dinput: cannot create the key pipe (%lu) - no injected keys", GetLastError());
-            return 0;
-        }
-
-        if (ConnectNamedPipe(p, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED) {
-            char buf[512], line[400];
-            size_t n = 0;
-            DWORD got = 0;
-
-            while (ReadFile(p, buf, sizeof(buf), &got, nullptr) && got) {
-                for (DWORD i = 0; i < got; ++i) {
-                    if (buf[i] == '\n' || n + 1 >= sizeof(line)) {
-                        line[n] = 0;
-                        n = 0;
-                        uint8_t dik;
-                        bool down;
-
-                        if (RsxrDinput_ParseKeyLine(line, &dik, &down)) {
-                            Push(dik, down);
-                        } else if (line[0] == 'o' && line[1] == ' ') {
-                            RsxrCmd_Post(line);  // overlay (overlaycmd.h)
-                        }
-                    } else if (buf[i] != '\r') {
-                        line[n++] = buf[i];
-                    }
-                }
-            }
-        }
-
-        DisconnectNamedPipe(p);
-        CloseHandle(p);
-    }
-}
-
 HRESULT WINAPI AcquireHook(void* dev) {
-    const auto orig = reinterpret_cast<Acquire_t>(OrigFor(g_acquire, Vt(dev)));
+    const auto orig = reinterpret_cast<Acquire_t>(RsxrVt_Orig(g_acquire, Vt(dev)));
     if (!orig) {
         return DIERR_GENERIC;
     }
@@ -287,7 +59,7 @@ HRESULT WINAPI AcquireHook(void* dev) {
 }
 
 HRESULT WINAPI GetStateHook(void* dev, DWORD cb, void* data) {
-    const auto orig = reinterpret_cast<GetState_t>(OrigFor(g_state, Vt(dev)));
+    const auto orig = reinterpret_cast<GetState_t>(RsxrVt_Orig(g_state, Vt(dev)));
     if (!orig) {
         return DIERR_GENERIC;
     }
@@ -295,7 +67,7 @@ HRESULT WINAPI GetStateHook(void* dev, DWORD cb, void* data) {
     HRESULT hr = orig(dev, cb, data);
 
     if (SUCCEEDED(hr) && data) {
-        MaskState(dev, cb, data);
+        RsxrDinputMask_State(dev, cb, data);
     }
     if (!Injecting(dev) || !data) {
         return hr;
@@ -310,19 +82,13 @@ HRESULT WINAPI GetStateHook(void* dev, DWORD cb, void* data) {
         hr = DI_OK;
     }
 
-    EnterCriticalSection(&g_lock);
-
-    for (DWORD i = 0; i < cb && i < 256; ++i) {
-        static_cast<uint8_t*>(data)[i] |= g_keys[i];
-    }
-
-    LeaveCriticalSection(&g_lock);
+    RsxrDinputPipe_OrKeys(data, cb);
 
     return hr;
 }
 
 HRESULT WINAPI GetDataHook(void* dev, DWORD cbObj, DIDEVICEOBJECTDATA* out, DWORD* inOut, DWORD flags) {
-    const auto orig = reinterpret_cast<GetData_t>(OrigFor(g_data, Vt(dev)));
+    const auto orig = reinterpret_cast<GetData_t>(RsxrVt_Orig(g_data, Vt(dev)));
     if (!orig) {
         return DIERR_GENERIC;
     }
@@ -334,7 +100,7 @@ HRESULT WINAPI GetDataHook(void* dev, DWORD cbObj, DIDEVICEOBJECTDATA* out, DWOR
         const HRESULT stock = orig(dev, cbObj, out, inOut, flags);
 
         if (SUCCEEDED(stock)) {
-            *inOut = MaskEvents(dev, out, *inOut);
+            *inOut = RsxrDinputMask_Events(dev, out, *inOut);
         }
 
         return stock;
@@ -345,31 +111,17 @@ HRESULT WINAPI GetDataHook(void* dev, DWORD cbObj, DIDEVICEOBJECTDATA* out, DWOR
     }
     const DWORD cap = *inOut;
     HRESULT hr = orig(dev, cbObj, out, inOut, flags);
-    DWORD used = SUCCEEDED(hr) ? MaskEvents(dev, out, *inOut) : 0;
+    const DWORD used = SUCCEEDED(hr) ? RsxrDinputMask_Events(dev, out, *inOut) : 0;
 
     hr = DI_OK;
-    EnterCriticalSection(&g_lock);
-    const bool peek = (flags & DIGDD_PEEK) != 0;
-    size_t i = 0;
-
-    for (; i < g_events->size() && (!out || used < cap); ++i, ++used) {
-        if (out) {
-            out[used] = (*g_events)[i];
-        }
-    }
-
-    if (!peek) {
-        g_events->erase(g_events->begin(), g_events->begin() + std::ptrdiff_t(i));
-    }
-    LeaveCriticalSection(&g_lock);
-    *inOut = used;
+    *inOut = RsxrDinputPipe_ReadEvents(out, used, cap, (flags & DIGDD_PEEK) != 0);
 
     return hr;
 }
 
 HRESULT WINAPI SetCoopHook(void* dev, HWND hwnd, DWORD flags) {
     void** vt = Vt(dev);
-    const auto orig = reinterpret_cast<SetCoop_t>(OrigFor(g_coop, vt));
+    const auto orig = reinterpret_cast<SetCoop_t>(RsxrVt_Orig(g_coop, vt));
     if (!orig) {
         return DIERR_GENERIC;
     }
@@ -391,33 +143,22 @@ HRESULT WINAPI SetCoopHook(void* dev, HWND hwnd, DWORD flags) {
 
     if (type == DI8DEVTYPE_MOUSE || type == DI8DEVTYPE_KEYBOARD) {
         // One vtable per interface: the reads of every device go through the hooks below.
-        const bool ok = PatchSlot(g_state, vt, kGetState, reinterpret_cast<void*>(&GetStateHook)) &&
-                        PatchSlot(g_data, vt, kGetData, reinterpret_cast<void*>(&GetDataHook));
+        const bool ok = RsxrVt_Patch(g_state, vt, kGetState, reinterpret_cast<void*>(&GetStateHook)) &&
+                        RsxrVt_Patch(g_data, vt, kGetData, reinterpret_cast<void*>(&GetDataHook));
 
-        (type == DI8DEVTYPE_MOUSE ? g_mouse : g_keyboard) = ok ? dev : nullptr;
+        RsxrDinputMask_SetDevice(type == DI8DEVTYPE_MOUSE, ok ? dev : nullptr);
         RsxrLog("dinput: %s %p: hidden from the game while the overlay uses it %s",
                 type == DI8DEVTYPE_MOUSE ? "mouse" : "keyboard", dev, ok ? "ON" : "OFF (hook failed)");
     }
 
     if (type == DI8DEVTYPE_KEYBOARD && RsxrWindow_Background()) {
-        const bool ok = g_keyboard && PatchSlot(g_acquire, vt, kAcquire, reinterpret_cast<void*>(&AcquireHook));
+        const bool ok = RsxrDinputMask_HasKeyboard() &&
+                        RsxrVt_Patch(g_acquire, vt, kAcquire, reinterpret_cast<void*>(&AcquireHook));
 
         if (ok) {
             // The lock, queue and pipe thread are set up once; the device follows the game's
             // latest keyboard (it can recreate the device, e.g. after a device reset).
-            static bool started;
-
-            if (!started) {
-                started = true;
-                InitializeCriticalSection(&g_lock);
-                g_events = new std::deque<DIDEVICEOBJECTDATA>();
-                const HANDLE t = CreateThread(nullptr, 0, PipeThread, nullptr, 0, nullptr);
-
-                if (t) {
-                    CloseHandle(t);
-                }
-            }
-
+            RsxrDinputPipe_Start();
             g_kbd = dev;
         }
 
@@ -428,14 +169,15 @@ HRESULT WINAPI SetCoopHook(void* dev, HWND hwnd, DWORD flags) {
 }
 
 HRESULT WINAPI CreateDeviceHook(void* di, REFGUID guid, void** out, LPUNKNOWN outer) {
-    const auto orig = reinterpret_cast<CreateDevice_t>(OrigFor(g_create, Vt(di)));
+    const auto orig = reinterpret_cast<CreateDevice_t>(RsxrVt_Orig(g_create, Vt(di)));
     if (!orig) {
         return DIERR_GENERIC;
     }
 
     const HRESULT hr = orig(di, guid, out, outer);
 
-    if (SUCCEEDED(hr) && out && *out && !PatchSlot(g_coop, Vt(*out), kSetCoop, reinterpret_cast<void*>(&SetCoopHook))) {
+    if (SUCCEEDED(hr) && out && *out &&
+        !RsxrVt_Patch(g_coop, Vt(*out), kSetCoop, reinterpret_cast<void*>(&SetCoopHook))) {
         RsxrLog("dinput: cannot hook SetCooperativeLevel - cooperative levels left stock");
     }
 
@@ -448,7 +190,7 @@ void RsxrDinput_Wrap(void* directInput8) {
         return;
     }
 
-    if (!PatchSlot(g_create, Vt(directInput8), kCreateDevice, reinterpret_cast<void*>(&CreateDeviceHook))) {
+    if (!RsxrVt_Patch(g_create, Vt(directInput8), kCreateDevice, reinterpret_cast<void*>(&CreateDeviceHook))) {
         RsxrLog("dinput: cannot hook CreateDevice - cooperative levels left stock");
     }
 }

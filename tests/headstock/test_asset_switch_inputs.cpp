@@ -49,9 +49,53 @@ void InputConfigure(const std::string& text) {
 }  // namespace
 
 TEST(asset_inputs_invalid_switch_does_not_enable_headstock) {
-    for (const auto& value : std::vector<std::string>{"-1", "2", "1junk", std::string(1000, '9')}) {
-        InputConfigure("[assets]\r\nheadstock7=" + value + "\r\n");
-        CHECK_EQ(g_rsxr_asset_on, uintptr_t(0));
-        CHECK(InputLogged("invalid integer"));
+    for (const char* key : {"headstocks", "headstock7"}) {
+        for (const auto& value : std::vector<std::string>{"-1", "2", "1junk", std::string(1000, '9')}) {
+            InputConfigure("[assets]\r\n" + std::string(key) + "=" + value + "\r\n");
+            CHECK_EQ(g_rsxr_asset_on, uintptr_t(0));
+            CHECK(InputLogged("invalid integer"));
+        }
     }
+}
+
+// headstocks was called headstock7 until 1.0.0-beta.7: the old name still counts while the new one is not set.
+TEST(asset_inputs_switch_old_name) {
+    const auto read = [](const std::string& text) {
+        const auto p = InputIni(text);
+        const int v = RsxrAsset_ReadSwitch(p.c_str());
+
+        std::filesystem::remove(p);
+
+        return v;
+    };
+
+    CHECK_EQ(read("[assets]\r\n"), 1);
+    CHECK_EQ(read("[assets]\r\nheadstock7=0\r\n"), 0);
+    CHECK_EQ(read("[assets]\r\nheadstocks=0\r\n"), 0);
+    CHECK_EQ(read("[assets]\r\nheadstock7=0\r\nheadstocks=1\r\n"), 1);
+    CHECK_EQ(read("[assets]\r\nheadstock7=1\r\nheadstocks=0\r\n"), 0);
+    CHECK_EQ(read("[assets]\r\nheadstocks=junk\r\n"), 0);
+
+    InputConfigure("[assets]\r\nheadstock7=0\r\n");
+    CHECK_EQ(g_rsxr_asset_on, uintptr_t(0));
+}
+
+// RSMods.ini: [Toggle Switches] Headstock = on (any case) is RSMods' Remove Headstock option.
+TEST(asset_inputs_rsmods_remove_headstock) {
+    const auto removes = [](const std::string& text) {
+        const auto p = InputIni(text);
+        const bool v = RsxrAsset_RsmodsRemovesHeadstock(p.c_str());
+
+        std::filesystem::remove(p);
+
+        return v;
+    };
+
+    CHECK(removes("[Toggle Switches]\r\nHeadstock = on\r\nRemoveHeadstockWhen = song\r\n"));
+    CHECK(removes("[Toggle Switches]\r\nHeadstock=ON\r\n"));
+    CHECK(!removes("[Toggle Switches]\r\nHeadstock = off\r\n"));
+    CHECK(!removes("[Toggle Switches]\r\n"));
+    CHECK(!removes("[Other]\r\nHeadstock = on\r\n"));
+    CHECK(!RsxrAsset_RsmodsRemovesHeadstock(nullptr));
+    CHECK(!RsxrAsset_RsmodsRemovesHeadstock(L""));
 }

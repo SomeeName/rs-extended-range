@@ -8,7 +8,6 @@
 #include "platform/log.h"
 #include "platform/midhook.h"
 #include "platform/patch.h"
-#include "platform/pattern.h"
 #include "platform/resolve.h"
 #include "platform/retry.h"
 #include "platform/settings.h"
@@ -53,7 +52,12 @@ struct MidEntry {
     RsxrMid::Hook* hook = nullptr;
 };
 
-MidEntry g_mid[4];
+// Resolve accepts at most this many units, so it bounds both the mid-hook entries and the compare-exchange results.
+constexpr size_t kMaxUnits = 4;
+// Marks a unit with no compare-exchange result to report.
+constexpr RsxrCasResult kCasNone = RsxrCasResult(-1);
+
+MidEntry g_mid[kMaxUnits];
 RsxrMid::Hook g_midPool[32];
 size_t g_midUsed = 0;
 size_t g_midLimit = 0;  // tests: 0 = the whole pool
@@ -133,22 +137,18 @@ std::string Resolve(const RsxrPlainHost& host, const RsxrSite* sites, int count,
         Unit u;
 
         u.site = &s;
-        RsxrPattern pat, exp;
-        if (!Rsxr_ParsePattern(s.pattern, pat) || !Rsxr_ParsePattern(s.expect, exp)) {
-            return std::string(s.id) + ": bad pattern";
+        size_t off = 0;
+        std::string why;
+
+        // The bytes at the site are not compared with `expect`: the enabler may have written the site already.
+        if (!Rsxr_LocateSite(s, text, textSize, nullptr, &off, &u.original, &why)) {
+            return std::string(s.id) + ": " + why;
+        }
+        if (s.targetRelAt >= 0 && size_t(s.targetRelAt) + 4 > u.original.size()) {
+            return std::string(s.id) + ": branch target field runs past expect";
         }
 
-        const auto hits = Rsxr_FindAll(text, textSize, pat, 2);
-
-        if (hits.size() != 1) {
-            char m[64];
-
-            std::snprintf(m, sizeof m, "%s: %zu matches (need 1)", s.id, hits.size());
-            return m;
-        }
-
-        u.addr = textVa + hits[0] + size_t(s.offset);
-        u.original = exp.bytes;
+        u.addr = textVa + off;
         u.hook = host.findHook(s.id);
         if (!u.hook || !(u.hook->stub || u.hook->IsMid()) || u.original.size() < 5 || size_t(i) >= std::size(g_mid)) {
             return std::string(s.id) + ": no stub";
@@ -160,10 +160,7 @@ std::string Resolve(const RsxrPlainHost& host, const RsxrSite* sites, int count,
             return std::string(s.id) + ": mid-hook entry rejected";
         }
 
-        u.ours[0] = s.kind == RsxrKind::Call ? 0xE8 : 0xE9;
-        const int32_t rel = int32_t(ours - (u.addr + 5));
-
-        std::memcpy(u.ours + 1, &rel, 4);
+        Rsxr_EncodeBranch(u.ours, s.kind == RsxrKind::Call ? 0xE8 : 0xE9, u.addr, ours);
         g_unit.push_back(u);
     }
 
@@ -256,13 +253,13 @@ RsxrPatchOps CasPatchOps(const RsxrGroupPolicy* groups) {
     // The CAS writes run under the same thread freeze as the main batch (ops.range), so the
     // CDLC enabler's threads and the loaders are stopped and none stands inside a site; the compare-exchange
     // still guards against an enabler that wrote before the freeze. Inside the freeze: no logging.
-    static RsxrCasResult casResult[8];
+    static RsxrCasResult casResult[kMaxUnits];
 
     ops.apply = [](size_t i) {
         const Unit& u = g_unit[i];
         const RsxrCasResult r = Rsxr_CasCode(u.addr, u.original.data(), u.ours, sizeof u.ours);
 
-        if (i < 8) {
+        if (i < kMaxUnits) {
             casResult[i] = r;
         }
 
@@ -284,10 +281,10 @@ RsxrPatchOps CasPatchOps(const RsxrGroupPolicy* groups) {
         return RsxrRange{g_unit[i].addr, g_unit[i].addr + sizeof g_unit[i].ours};
     };
     ops.log = [](const std::string& m) {
-        for (size_t i = 0; i < g_unit.size() && i < 8; ++i) {  // after the freeze: why a CAS failed
+        for (size_t i = 0; i < g_unit.size() && i < kMaxUnits; ++i) {  // after the freeze: why a CAS failed
             const RsxrCasResult r = casResult[i];
 
-            if (r != RsxrCasResult::Written && r != RsxrCasResult(-1)) {
+            if (r != RsxrCasResult::Written && r != kCasNone) {
                 RsxrLog("plain psarc: %s compare-exchange failed (%s)", g_unit[i].site->id,
                         r == RsxrCasResult::Mismatch                ? "the bytes changed"
                         : r == RsxrCasResult::Unsupported           ? "no atomic window"
@@ -296,14 +293,14 @@ RsxrPatchOps CasPatchOps(const RsxrGroupPolicy* groups) {
                                                                     : "protection");
             }
 
-            casResult[i] = RsxrCasResult(-1);
+            casResult[i] = kCasNone;
         }
 
         RsxrLog("plain psarc: %s", m.c_str());
     };
 
     for (auto& r : casResult) {
-        r = RsxrCasResult(-1);
+        r = kCasNone;
     }
 
     return ops;

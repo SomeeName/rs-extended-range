@@ -49,3 +49,39 @@ TEST(d3d_recheck_rolls_back_when_the_second_slot_write_fails) {
     CHECK(slots.Ours(vt));
     CHECK(VirtualFree(pages, 0, MEM_RELEASE));
 }
+
+TEST(d3d_vt_hook_installs_rechecks_and_uninstalls_one_device) {
+    auto** vt = static_cast<void**>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+
+    CHECK(vt != nullptr);
+    if (!vt) {
+        return;
+    }
+
+    void** otherVt = vt + 8;
+    void* device = &vt;  // a device is a pointer to its vtable
+    void* other = &otherVt;
+    const rsxrd3d::VtSlotPair slots{"test", 2, {0x3000, 0x4000}};
+    Slots mem;
+    rsxrd3d::VtHook hook;
+
+    vt[2] = reinterpret_cast<void*>(mem.values[0]);
+    vt[3] = reinterpret_cast<void*>(mem.values[1]);
+    CHECK(hook.Begin(slots, device) == rsxrd3d::VtInstall::New);
+    CHECK(hook.orig.lo == mem.values[0] && hook.orig.hi == mem.values[1]);
+    CHECK(hook.Finish(slots));
+    CHECK(hook.installed && hook.dev == device && hook.vt == vt);
+    CHECK(slots.Ours(vt));
+    CHECK(hook.Begin(slots, device) == rsxrd3d::VtInstall::Done);
+    CHECK(hook.Begin(slots, other) == rsxrd3d::VtInstall::Refused);
+    // The reader reports d3d9's entry points: the slots are written again.
+    vt[2] = reinterpret_cast<void*>(mem.values[0]);
+    vt[3] = reinterpret_cast<void*>(mem.values[1]);
+    hook.Recheck(slots, mem);
+    CHECK(slots.Ours(vt));
+    CHECK(!hook.foreignLogged);
+    hook.Uninstall(slots);
+    CHECK(vt[2] == reinterpret_cast<void*>(mem.values[0]) && vt[3] == reinterpret_cast<void*>(mem.values[1]));
+    CHECK(!hook.installed && !hook.dev && !hook.vt);
+    CHECK(VirtualFree(vt, 0, MEM_RELEASE));
+}

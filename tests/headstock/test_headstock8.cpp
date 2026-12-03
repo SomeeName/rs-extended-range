@@ -50,6 +50,13 @@ TEST(headstock8_model_files_follow_eight) {
     CHECK_EQ(eight.pegs, 8u);
 }
 
+TEST(headstock8_missing_8_peg_model_falls_back_to_the_7_peg_model) {
+    CHECK_EQ(rsxrasset::PickModelPegs(true, true), 8u);
+    CHECK_EQ(rsxrasset::PickModelPegs(true, false), 8u);
+    CHECK_EQ(rsxrasset::PickModelPegs(false, true), 7u);  // an older package, selfbuild=0 or a failed build
+    CHECK_EQ(rsxrasset::PickModelPegs(false, false), 0u);
+}
+
 TEST(headstock8_load_count_seats_the_eighth_peg_only_on_the_8_peg_model) {
     CHECK_EQ(LoadCount(8, true, true, 7, 8, 1), 8u);
     CHECK_EQ(LoadCount(8, true, true, 7, 7, 1), 7u);   // the 7-peg model: no Locator_Peg_8

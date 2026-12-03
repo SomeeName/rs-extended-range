@@ -4,10 +4,10 @@ import struct
 
 import pytest
 from unicorn.x86_const import *
-from emu_harness import needs_emu
 from emu_harness import Emu, CODE, DATA, STACK, RET_MAGIC, site_va, FLAGS_MASK, DLL, SNAPSHOT
+from game_requirements import requires_emu
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 GS, INFO, GUITAR, CN, TPL = (DATA + x for x in (0x10000, 0x12000, 0x14000, 0x20000, 0x30000))
 
 
@@ -355,7 +355,9 @@ def test_single_note_bends_join_the_native_string_6_and_7(pair, sid, join, s):
     """Eight strings (C-lite counts 8): a single-note bend / release on string 6 or 7 joins the stock code with that
     string's native object (string 7 was left without a bend)."""
     if s == 6 and sid == "N18":
-        pytest.skip("string 6 bends go through Rsxr_S7BendTarget, which logs through the OS once (test_midhook_cold)")
+        pytest.skip(
+            "string 6 bends go through Rsxr_String7BendTarget, which logs through the OS once (test_midhook_cold)"
+        )
     e = pair[1]
     setup(e, 8)
     e.uc.mem_write(INFO + 0xB, bytes([8]))

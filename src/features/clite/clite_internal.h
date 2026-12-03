@@ -3,12 +3,23 @@
 
 #include "features/clite/clite.h"
 #include "platform/field.h"
+#include "platform/log.h"
 #include <windows.h>
 
 namespace rsxrclite::internal {
 // Log line cap of the clite log lines (g_lines); the watcher stops once it is reached.
 constexpr long kLogCap = 400;
 extern volatile long g_lines;
+
+// A clite log line under the shared cap: logs while g_lines is below kLogCap. The arguments are passed to RsxrLog as
+// they are.
+template <class... A>
+void CliteLog(const char* fmt, A... args) {
+    if (RsxrLog_Upto(&g_lines, kLogCap)) {
+        RsxrLog(fmt, args...);
+    }
+}
+
 extern volatile LONG64 g_selQpc;
 extern volatile uint32_t g_loadPlayer;
 extern volatile long g_rebuilds[2];  // per player

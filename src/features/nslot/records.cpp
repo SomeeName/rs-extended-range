@@ -1,9 +1,7 @@
 // The native N-slot chord data's records (nslot.h): T8 / C8 built from the stock template / ChordNotes record and the
 // extended columns, and the tracker eval's N-slot tails. Bytes in, bytes out; reads the eight-string preparation
 // switches only.
-#include "features/diagrams/diagrams.h"
 #include "features/nslot/nslot.h"
-#include "features/publish/publish.h"
 #include "model/tuning.h"
 #include <cstring>
 

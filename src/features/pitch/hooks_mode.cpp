@@ -1,15 +1,7 @@
-#include "features/allocstats/allocstats.h"
 #include "features/bass/bass.h"
-#include "features/chords/chords.h"
-#include "features/colours/colours.h"
-#include "features/diag/diag.h"
 #include "features/extras/extras.h"
-#include "features/frets/frets.h"
-#include "features/headstock/headstock.h"
-#include "features/nextgrid/nextgrid.h"
 #include "features/pitch/pitch.h"
 #include "features/pitch/pitch_internal.h"
-#include "features/publish/publish.h"
 #include "features/string7/string7.h"
 #include "model/instrument.h"
 #include "model/slots.h"
@@ -21,6 +13,14 @@
 namespace {
 using rsxrp::UncheckedField;
 
+// Runs the song-setup table's rows of one step, in table order (src/registry.cpp).
+void RunSongStep(RsxrSongStep step, void* session, void* det, const RsxrInt16Vec* tuning) {
+    for (size_t i = 0; i < kRsxrSongHooks.count; ++i) {
+        if (kRsxrSongHooks.rows[i].step == step) {
+            kRsxrSongHooks.rows[i].fn(session, det, tuning);
+        }
+    }
+}
 }  // namespace
 
 extern "C" int __cdecl Rsxr_Base6(const void* tuningKey) {
@@ -52,7 +52,7 @@ extern "C" void __cdecl Rsxr_OnSongTuning(void* session, void* det, const RsxrIn
 
         RsxrStatus_SetSong(n, strings, bass, active, tuning->begin);  // overlay status panel
         RsxrPrivate_OnSongTuning(session, tuning->begin, n, bass);  // the private extras (src/features/extras/extras.h)
-        RsxrChord_OnSong();                                         // chord statistics, frame marks
+        RunSongStep(RsxrSongStep::Tuning, session, det, tuning);
 
         void* input = Rsxr_SafeRead<void*>(det, rsxr::kDetOwner);
         void* matcher = Rsxr_SafeRead<void*>(input, rsxr::kInputMatcher);
@@ -63,22 +63,12 @@ extern "C" void __cdecl Rsxr_OnSongTuning(void* session, void* det, const RsxrIn
             RsxrStore_Set(static_cast<uint8_t*>(matcher) + rsxr::kMatcherTuning, linked ? e : RsxrEntry{false, 0});
         }
 
-        RsxrDiag_Reset();
-        RsxrNeck_ResetLog();
-        RsxrS7_ResetLog();
-        RsxrFrets_ResetLog();
-        RsxrPitch_ResetBends();
-        RsxrHead_ResetLog();
-        // The 7th string line is per guitar: this session's Rnd_Guitar (session+37Ch, the guitar
-        // 0x460550 dims and 0x7DFB50 / 0x7E0040 start and stop). In native mode (C-lite + the publication ports) the
-        // guitar's build count decides everything it shows and nothing is marked per song; the S4 mark only drives the
-        // per-song rule while the ports are off at runtime.
+        RunSongStep(RsxrSongStep::Reset, session, det, tuning);
+        // This session's Rnd_Guitar (session+37Ch): its build count decides everything it shows (C-lite + the
+        // publication ports); nothing is marked per song. Read for the log line.
         void* guitar = Rsxr_SafeRead<void*>(session, rsxr::kSessionGuitar);
 
-        if (!g_rsxr_native_publish) {
-            RsxrS7_SetGuitarMode(guitar, active);
-        }
-        RsxrSong_WidenDetector(session, det, tuning);       // C-lite: the song's detector width (publish_state.h)
+        RunSongStep(RsxrSongStep::Detector, session, det, tuning);
         RsxrPitch_DetFloor(static_cast<uint8_t*>(det), 0);  // the floor follows the song's lowest open string
         InterlockedExchange(&g_rsxr_any7, RsxrStore_AnyActive() ? 1 : 0);  // log/diagnostics only
         const uint8_t* ginfo = rsxr::GuitarInfo(guitar);
@@ -87,8 +77,7 @@ extern "C" void __cdecl Rsxr_OnSongTuning(void* session, void* det, const RsxrIn
                 "guitar %p built with %d strings; extended bass %u strings",
                 session, det, matcher, linked ? "" : " (not linked, not registered)", n, bass ? ", bass" : "",
                 active ? "ON" : "off", e.t6, guitar, ginfo ? int(ginfo[rsxr::kInfoStrings]) : -1, bassStrings);
-        RsxrRamp_LogStats();
-        RsxrAlloc_Snapshot("song start");  // leak audit ([debug] alloc_stats)
+        RunSongStep(RsxrSongStep::Done, session, det, tuning);
     } catch (...) {
         // Never let an exception cross into the game frames.
     }
@@ -129,7 +118,7 @@ extern "C" void __cdecl RsxrPitch_BassDetector(uint8_t* det) {
     }
 
     const auto* tuning = &UncheckedField<int16_t>(det, rsxr::kDetTuning);
-    const bool tailed = RsxrPitch_Tailed(det, 1) != 0;
+    const bool tailed = RsxrPitch_Tailed(det, rsxrp::kTailDetector) != 0;
 
     for (uint32_t s = rsxrbass::kStockStrings; s < 6; ++s) {
         const int base = rsxrbass::ExtraBase(s, strings);

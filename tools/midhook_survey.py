@@ -21,7 +21,8 @@ from unicorn import UC_ARCH_X86, UC_MODE_32, UC_PROT_ALL, Uc
 from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ESP
 
 import sitecheck
-from sitetable import load
+from rsxrlib.pe import text_section
+from rsxrlib.sitetable import load
 
 REPO = Path(__file__).resolve().parents[1]
 DLL = REPO / "bin" / "Release" / "dinput8.dll"
@@ -95,7 +96,7 @@ def survey(text: bytes, text_va: int, sites, relocate: Relocator) -> list[tuple[
 
 def game_text(exe: Path) -> tuple[bytes, int]:
     pe = pefile.PE(str(exe), fast_load=True)
-    return sitecheck.text_section(pe)
+    return text_section(pe)
 
 
 def main(argv: list[str]) -> int:

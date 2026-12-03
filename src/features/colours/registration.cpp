@@ -12,7 +12,7 @@ constexpr RsxrHook kColourRows[] = {
     // The per-player bass low-B slot (hooks_bass.cpp), with the CM ports that let slot 6 through the getters.
     Rsxr_Mid("CBUV", &Rsxr_Mid_CBUV).Light(),
     Rsxr_Mid("CBRGB", &Rsxr_Mid_CBRGB).Light(),
-    Rsxr_Mid("CBSTR", &Rsxr_Mid_CBSTR).Light(),
+    Rsxr_Mid("CBSTR", &Rsxr_Mid_CBUV).Light(),
 };
 // Every generated colour row and the bass ports share this gate. Apply it here, where the
 // registration is owned, without changing the generated ABI/site definitions.
@@ -40,7 +40,5 @@ const RsxrHook kRefHooks[] = {
 
 extern const RsxrHookTable kRsxrColourHooks = {Rsxr_Group(RsxrFeature::Colours), kColourHooks.data(),
                                                kColourHooks.size()};
-extern const RsxrHookTable kRsxrGlowHooks = {Rsxr_Group(RsxrFeature::Glow), kGlowHooks,
-                                             sizeof kGlowHooks / sizeof kGlowHooks[0]};
-extern const RsxrHookTable kRsxrColourRefHooks = {Rsxr_Group(RsxrFeature::Core), kRefHooks,
-                                                  sizeof kRefHooks / sizeof kRefHooks[0]};
+extern const RsxrHookTable kRsxrGlowHooks = {Rsxr_Group(RsxrFeature::Glow), kGlowHooks, std::size(kGlowHooks)};
+extern const RsxrHookTable kRsxrColourRefHooks = {Rsxr_Group(RsxrFeature::Core), kRefHooks, std::size(kRefHooks)};

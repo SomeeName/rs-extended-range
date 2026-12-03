@@ -5,7 +5,6 @@
 struct RsxrHookTable;
 // The native FretGrid hooks (group Fretgrid): the FGR<va> layout sites, FGRB, FGHK, FGCT.
 extern const RsxrHookTable kRsxrFretgridHooks;
-extern const RsxrHookTable kRsxrFretgridCoreHooks;  // V2 (group Core)
 
 // Native capacity-8 Rnd_FretGrid (docs/ARCHITECTURE.md section 1), a member of the native 7-string unit (no ini
 // switch).
@@ -28,7 +27,7 @@ extern const RsxrHookTable kRsxrFretgridCoreHooks;  // V2 (group Core)
 extern "C" {
 // The native FretGrid is on (set by startup before any site is patched; a deferred write failure clears it).
 __declspec(dllexport) extern uintptr_t g_rsxr_native_fretgrid;
-// The row stride of a FretGrid cell row: 1CCh stock, 264h native. Read by the R1 / V2 stubs and the C++ readers.
+// The row stride of a FretGrid cell row: 1CCh stock, 264h native. Read by the R1 stub and the C++ readers.
 __declspec(dllexport) extern uintptr_t g_rsxr_fg_row;
 // FGHK (mid-hook at the Rnd_Guitar per-frame update 0x592AC0, [esp+4] = guitar): see rsxrfg::OnGuitarUpdate.
 __declspec(dllexport) void __cdecl Rsxr_Mid_FGHK(RsxrMid::Context& c);
@@ -88,6 +87,8 @@ void OnGridCreated(uint8_t* grid) noexcept;    // FGCT: registers once the layou
 bool OnGuitarUpdate(uint8_t* guitar);
 // Tests: replace the game allocator/constructor boundary; null restores each game function.
 void SetGridAllocatorForTests(void* (*allocate)(uint32_t), void* (*construct)(void*), void (*free)(void*, uint32_t));
+// Tests: replace the millisecond clock of the deferred-write retry (GetTickCount); null restores it.
+void SetTickSourceForTests(uint32_t (*tick)());
 
 inline uint32_t RowStride() {
     return static_cast<uint32_t>(g_rsxr_fg_row);
@@ -101,3 +102,7 @@ inline uint8_t* Cell(uint8_t* grid, uint32_t f, uint32_t s) {
 // Pure: cells 6/7 of the first `frets` rows from cells 0/1 (native layout). Returns the rows filled.
 int FillExtraCells(uint8_t* grid, uint32_t frets);
 }  // namespace rsxrfg
+
+// At startup, before any site is patched: the native FretGrid switch goes on (mandatory since 1.0) with the deferred
+// layout write (rsxrfg::ConfigureDeferred).
+void RsxrFg_Configure();

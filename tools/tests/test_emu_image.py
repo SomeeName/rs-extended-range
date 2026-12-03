@@ -6,9 +6,11 @@ import struct
 
 import pefile
 
-from emu_harness import DLL, needs_emu
+from emu_harness import DLL
+from game_requirements import requires_emu
+from rsxrlib.pe import text_header
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 
 def test_exports_are_direct(emus):
@@ -21,7 +23,7 @@ def test_exports_are_direct(emus):
     for name, addr in stubs.items():
         assert patched.read(addr, 1)[0] != 0xE9, f"{name} is an ILT thunk"
     pe = pefile.PE(str(DLL), fast_load=True)
-    text = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".text")
+    text = text_header(pe)
     assert text.get_data()[:5][0] != 0xE9 or text.get_data()[5] != 0xE9, ".text starts with an ILT"
 
 

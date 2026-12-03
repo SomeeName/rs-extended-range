@@ -71,6 +71,13 @@ RsxrWriteResult Rsxr_WriteJmp(uintptr_t site, size_t length, uintptr_t dest) {
     return Rsxr_WriteBytes(site, buf, length);
 }
 
+void Rsxr_EncodeBranch(uint8_t out[5], uint8_t op, uintptr_t at, uintptr_t dest) {
+    const int32_t rel = Rel(at + 5, dest);
+
+    out[0] = op;
+    std::memcpy(out + 1, &rel, 4);
+}
+
 RsxrWriteResult Rsxr_WriteJmpAtomic8(uintptr_t site, uintptr_t dest) {
     const uintptr_t q = site & ~uintptr_t(7);
     const size_t off = site - q;

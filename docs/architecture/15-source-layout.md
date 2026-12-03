@@ -36,6 +36,9 @@ whole ([chapter 3](03-the-string-count-model.md)). That model is a layer of its 
 the platform (`src/platform/`: patching, resolve, mid-hook, protection, log, config), so no feature
 duplicates it.
 
+The name "7-string unit" is older than eight-string and bass support. The unit covers every extended instrument:
+seven- and eight-string guitar and five- and six-string bass.
+
 A feature may include another feature's public header (`features/<name>/<name>.h`), but never its internal
 headers. `tools/check_layout.py` checks this.
 
@@ -67,16 +70,21 @@ between the game's registers or memory and that logic. The site list stays in on
   and slot ranges), tuning, stringcolour, extblock (extension block), nativesng and nativemanifest (the
   converters of the [native format](../NATIVE-FORMAT.md)), status (overlay status board), groups
   (`RsxrFeature`, `Rsxr_Group`, the 7-string unit).
-- `features/`: allocstats, arrangements, bass, chords, clite, colours, diag, diagrams, extras, fretgrid,
-  frets, headstock, menuload, native, nextgrid, nslot, pitch, psarc, publish, scene, songend, spacing,
-  string7, strings, testdrive, tuner, window. Each feature has its hook table(s) and settings table where
-  it needs them. Its tests are in `tests/<name>/`. `extras` holds the no-op hooks that the public build
-  uses for the private-only features. Every hook row lives in its feature, and a row's group is its
+- `features/`: arrangements, bass, chords, clite, colours, console, diagrams, extras, fretgrid,
+  frets, headstock, menuload, native, nextgrid, nslot, pitch, psarc, publish, scene, spacing,
+  string7, strings, tuner. Each feature has its hook table(s) and settings table where
+  it needs them. Its tests are in `tests/<name>/`. The maintainer's test aids are a few more feature folders
+  that exist only in the private repository. `extras` holds the no-op hooks that the public build uses in
+  their place. Every hook row lives in its feature, and a row's group is its
   table's group (data references are Core). So `Rsxr_FeatureOf` has no id or flag rules.
 - App layer: `startup.cpp` / `startup_sites.cpp`, `registry.cpp` (table list, `Rsxr_FindHook`,
   `kRsxrGroups`), `hook_rules.cpp` (`Rsxr_DisableFeature` cascade as a table, `Rsxr_ShouldPatch`),
   `settings_tables.cpp`, `settings_removed.cpp`, `dinput_wrap`, `d3d/`, `overlay/`. The plain-PSARC unit
   gets the lookup and the groups from startup (`RsxrPlainHost`), so no feature includes the app layer.
+  `api.cpp` is the host interface (`include/rsxr_api.h`) that starts all of this.
+- Proxy shell: `dllmain.cpp`, `proxy.cpp` and `proxy.def` build `dinput8.dll` (`rsxr.vcxproj`). Everything else
+  is the static library `rsxr_core.vcxproj`, which another DLL can host
+  ([embedding in RSMods](../PORTING-RSMODS.md)).
 
 ## Adding a feature
 

@@ -12,10 +12,10 @@ import pytest
 from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_EDI, UC_X86_REG_EDX, UC_X86_REG_ESI
 
 from callin_oracle import FLAG_PATTERNS, Case, Machine, Spec, check, diff, flags_dead, matrix
-from emu_harness import needs_emu
 from emu_harness import CALLINS, DATA, DLL, SNAPSHOT, Emu
+from game_requirements import requires_emu, requires_exe
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 D = DATA + 0x2000  # scratch objects
 SPECS: dict[str, tuple[Spec, list[Case]]] = {}
@@ -54,20 +54,6 @@ register(
             stock=False,
         )
         for r in (0, 0x305, 0xFFFFFFFF)
-    ],
-)
-
-# ---- PubWireCount (PUBWU 0x58E7A2, `mov [ebp+8],6`): [ebp+8] = the count byte [[[edi]]+24h]+0Bh ---------------------
-register(
-    Spec("PubWireCount", "Rsxr_Call_PubWireCount", 0x58E7A2, 7),
-    [
-        Case(
-            f"n{n}",
-            regs={UC_X86_REG_EDI: D},
-            mem={D: struct.pack("<I", D + 0x100), D + 0x124: struct.pack("<I", D + 0x200), D + 0x20B: bytes([n])},
-            stock=n == 6,
-        )
-        for n in (4, 6, 7, 8, 0xFF)
     ],
 )
 
@@ -186,6 +172,18 @@ def test_every_callin_has_a_spec():
     assert set(CALLINS) == set(SPECS) | set(STRINGS) | {"ShapeDone"}
 
 
+def _built(header: str, prefix: str) -> tuple[str, dict]:
+    """A generated copy header and its copies built from the unpacked exe (tools/rsxrlib/codecopy.py)."""
+    from emu_common import REPO
+    from rsxrlib import codecopy
+    from rsxrlib.pe import load_text
+
+    text = (REPO / header).read_text()
+    image, base = load_text()
+    return text, codecopy.copies(text, prefix, lambda va, n: image[va - base : va - base + n])
+
+
+@requires_exe
 def test_pitch_callin_flags_are_dead():
     """After the pitch copies' synthetic calls the generated code rewrites every arithmetic flag before a read: PUBAN
     `add esp,4` after ReverseTail, PUBAC `mov edi,-2; xor eax,eax` after the chord tail."""
@@ -193,13 +191,10 @@ def test_pitch_callin_flags_are_dead():
 
     import capstone
 
-    from emu_common import REPO
-
-    text = (REPO / "src/features/publish/publish_pitch.generated.h").read_text()
+    text, built = _built("src/features/publish/publish_pitch.generated.h", "kPitch")
     md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
     for ident, sym, after in (("PUBAN", "ReverseTail", ["add"]), ("PUBAC", "PubChordTail", ["mov", "xor"])):
-        code = re.search(rf"kPitchCode_{ident}\[\] = \{{(.*?)\}};", text, re.S).group(1)
-        code = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", code))
+        code = built[ident][2]
         off = int(re.search(rf"\{{(\d+), 0, &g_rsxr_callin_{sym}\}}", text).group(1))
         insns = list(md.disasm(code[off + 4 : off + 4 + 16], 0))
         assert [i.mnemonic for i in insns[: len(after)]] == after, (ident, [i.mnemonic for i in insns[:3]])
@@ -225,20 +220,17 @@ def _flags_dead_after(code: bytes, start: int) -> bool:
     return False
 
 
+@requires_exe
 def test_tuner_session_calls_flags_are_dead():
     """flags="free" for Tu8Advance / Tu8First: after every synthetic call of them in the session copies
     (tuner8s.generated.h, kTu8Sym + 0 / + 2) the generated code rewrites all arithmetic flags before reading one
     (`test eax,eax` after a step)."""
     import re
 
-    from emu_common import REPO
-
-    text = (REPO / "src/features/tuner/tuner8s.generated.h").read_text()
+    text, built = _built("src/features/tuner/tuner8s.generated.h", "kTu8")
     sites = 0
-    for ident, body, rels in re.findall(
-        r"kTu8Code_(\w+)\[\] = \{(.*?)\};\s*static const Tu8Rel kTu8Rel_\1\[\] = \{(.*?)\};", text, re.S
-    ):
-        code = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", body))
+    for ident, rels in re.findall(r"static const Tu8Rel kTu8Rel_(\w+)\[\] = \{(.*?)\};", text, re.S):
+        code = built[ident][2]
         for off, k in re.findall(r"\{(\d+), kTu8Sym \+ (\d+), 0\}", rels):
             if k in ("0", "2"):  # SYMS: g_rsxr_callin_Tu8Advance, g_rsxr_callin_Tu8First
                 assert code[int(off) - 1] == 0xE8, (ident, off)

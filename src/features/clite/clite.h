@@ -1,5 +1,7 @@
 #pragma once
+#include "features/tuner/tuner.h"
 #include "model/instrument.h"
+#include "platform/build.h"
 #include <cstdint>
 
 // C-lite (docs/ARCHITECTURE.md), the way 7-string support works; a member of the native 7-string unit (no ini switch
@@ -84,19 +86,21 @@ bool AllowedCaller(uint32_t ret);
 // UI_TunerManager_Update 0x5B5850 -> 0x5B0660 -> Rnd_Guitar_ApplyTransforms 0x593020 then used (hs33 crash .mdmp:
 // AV at Entity_SetTranslation 0x7ADF7E reading [0+D8h], fret bar entity of the freed guitar 1A567F30).
 struct ModeEntryRet {
-    uint32_t ret;
+    RsxrVA ret;
     const char* name;  // log text
 };
 
 constexpr ModeEntryRet kRetModeEntries[] = {
-    {0x60726C, "Guitarcade"},    // Guitarcade game entry (0x606F10)
-    {0x60C7D5, "Guitarcade"},    // Guitarcade game entry (0x60C580)
-    {0x613928, "Lessons"},       // Lessons / guided experience (0x613700, GE_Song_LessonSongId, PreGame_GETuner)
-    {0x6DBD09, "Session Mode"},  // Session Mode via its pre-session tuner (0x6DBBF0, SessionMode_PreSMTuner[MP])
-    {0x6DBD63, "Session Mode"},
-    {0x6F44BE, "Session Mode"},  // Session Mode StartSession (0x6F4390, both before the harmony setup call 0x6F471A)
-    {0x6F44FA, "Session Mode"},
-    {0x73D904, "Technique hub"},  // Technique hub / first encounter (0x73D7D0, GE_TechniqueHub)
+    {RsxrVA{0x60726C}, "Guitarcade"},  // Guitarcade game entry (0x606F10)
+    {RsxrVA{0x60C7D5}, "Guitarcade"},  // Guitarcade game entry (0x60C580)
+    {RsxrVA{0x613928}, "Lessons"},     // Lessons / guided experience (0x613700, GE_Song_LessonSongId, PreGame_GETuner)
+    {RsxrVA{0x6DBD09},
+     "Session Mode"},  // Session Mode via its pre-session tuner (0x6DBBF0, SessionMode_PreSMTuner[MP])
+    {RsxrVA{0x6DBD63}, "Session Mode"},
+    {RsxrVA{0x6F44BE},
+     "Session Mode"},  // Session Mode StartSession (0x6F4390, both before the harmony setup call 0x6F471A)
+    {RsxrVA{0x6F44FA}, "Session Mode"},
+    {RsxrVA{0x73D904}, "Technique hub"},  // Technique hub / first encounter (0x73D7D0, GE_TechniqueHub)
 };
 // The mode a return address of 0x5B6030 enters (kRetModeEntries' log text), nullptr if it is not a mode entry.
 const char* ModeEntry(uint32_t ret);
@@ -117,14 +121,15 @@ unsigned RebuildTarget(uint32_t ret, uint32_t player, unsigned want, unsigned wa
 // while a player tuner holds a guitar (tunerLive) and never while a song is loaded (songLive: an SNG registered in
 // features/nslot; HYPOTHESIS that the menu is not reachable from a song's pause menu - its navigation lives in the
 // packed UI assets - so the song guard keeps a rebuild from pulling the guitar out from under a paused song).
-constexpr uint32_t kRetTunerMenu[] = {0x745E46, 0x745EC3};
+constexpr RsxrVA kRetTunerMenu[] = {RsxrVA{0x745E46}, RsxrVA{0x745EC3}};
 bool TunerMenu(uint32_t ret);
 // The return address of 0x742270's store (tuner cancel, see above): not a mode entry, no rebuild.
-constexpr uint32_t kRetTunerCancel = 0x74236F;
+constexpr RsxrVA kRetTunerCancel{0x74236F};
 // Tuner manager (CONFIRMED static: global 0x135F5D4, vtable 0x11ACB10, cleared by its destructor 0x5B57C0;
 // UI_TunerManager_Update 0x5B5850 walks 4 player tuners at +10h; a tuner with +10h != 0 is updated every frame and
 // 0x5B0660 runs Rnd_Guitar_ApplyTransforms on its Rnd_Guitar* at +2Ch; one with +10h == 0 is deleted there).
-constexpr uint32_t kTunerMgrGlobal = 0x135F5D4, kTunerMgrSlots = 0x10, kTunerGuitar = 0x2C;
+constexpr RsxrVA kTunerMgrGlobal{0x135F5D4};
+constexpr uint32_t kTunerMgrSlots = 0x10, kTunerGuitar = rsxrtu::kTunerSessionGuitar;
 constexpr unsigned kTunerSlotCount = 4;
 // Number of player tuners of the manager `mgr` (0 = none) that hold a guitar (+2Ch != 0); SEH-guarded reads (an
 // unreadable manager counts as one: no rebuild). The first such guitar goes to *guitar when given.
@@ -139,15 +144,17 @@ constexpr unsigned HeadstockLoopCount(unsigned n, unsigned instrument = 1) {
     return (n & 0xFFu) > stock ? stock : (n & 0xFFu);
 }
 
-constexpr uint32_t kGKH1Resume = 0x58E1BF, kGKH2Resume = 0x58E373;
-constexpr uint32_t kGKCResume = 0x593CCB, kGKBResume = 0x593D3E;
-constexpr uint32_t kGKENotEqual = 0x596558;
-constexpr uint32_t kEnsureForPlayer = 0x596030, kGuitarAttach = 0x4B24F0;
-constexpr uint32_t kRetSetFromManifest = 0x697A24;  // after `call 0x5B6030` at 0x697A1F
+constexpr RsxrVA kGKH1Resume{0x58E1BF}, kGKH2Resume{0x58E373};
+constexpr RsxrVA kGKCResume{0x593CCB}, kGKBResume{0x593D3E};
+constexpr RsxrVA kGKENotEqual{0x596558};
+constexpr RsxrVA kEnsureForPlayer{0x596030}, kGuitarAttach{0x4B24F0};
+constexpr RsxrVA kRetSetFromManifest{0x697A24};  // after `call 0x5B6030` at 0x697A1F
 // Guitar manager: +0Ch profile loader, +10h/+14h the per-player guitar holder (0x20 bytes, 0x4B2110):
 // holder +04h Rnd_Guitar, +08h its profile, +10h load state (+28h == 3: ready).
 constexpr uint32_t kMgrSlots = 0x10, kHolderGuitar = 0x04, kHolderProfile = 0x08, kHolderState = 0x10,
                    kStateReady = 0x28, kProfileCount = 0x38, kProfileType = 0x18;
+// The profile's peg pool request word (+3Ah), written next to kProfileCount when a guitar loads.
+constexpr uint32_t kProfilePegWord = 0x3A;
 using rsxr::kGuitarInfo;
 }  // namespace rsxrclite
 

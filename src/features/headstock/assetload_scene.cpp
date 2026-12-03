@@ -54,7 +54,7 @@ uint8_t* FindAlt(uint8_t* root, const char* altName) {  // breadth-first, first 
 
         for (; head < end; ++head) {
             uint8_t* n = q[head];
-            if (!rsxrs7d::IsKindOf(n, "NiNode")) {
+            if (!rsxrscene::IsKindOf(n, "NiNode")) {
                 continue;
             }
 
@@ -63,7 +63,7 @@ uint8_t* FindAlt(uint8_t* root, const char* altName) {  // breadth-first, first 
             EachChild(n, [&](uint8_t* c) {
                 char name[16] = {};
 
-                rsxrs7d::NameOfNode(c, name, sizeof name);
+                rsxrscene::NameOfNode(c, name, sizeof name);
 
                 if (!std::strcmp(name, altName)) {
                     found = c;
@@ -96,11 +96,11 @@ uint8_t* FindByName(uint8_t* root, const char* want) {  // depth-first, at most 
         uint8_t* n = stack[--sp];
         char name[48] = {};
 
-        rsxrs7d::NameOfNode(n, name, sizeof name);
+        rsxrscene::NameOfNode(n, name, sizeof name);
         if (!std::strcmp(name, want)) {
             return n;
         }
-        if (!rsxrs7d::IsKindOf(n, "NiNode")) {
+        if (!rsxrscene::IsKindOf(n, "NiNode")) {
             continue;
         }
 

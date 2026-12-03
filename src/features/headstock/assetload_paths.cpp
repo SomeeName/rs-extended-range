@@ -1,6 +1,7 @@
 #include "features/headstock/assetload.h"
 #include <cstring>
 #include <cwchar>
+#include <iterator>
 #include <string>
 
 // The pure name and path rules of the 7-string headstock model: which game resources are candidates, where the
@@ -13,6 +14,7 @@ namespace {
 struct NifName {
     std::string low, base;
     size_t slash;
+    bool lh;  // the base name ends in "_lh" (a left-handed model)
 };
 
 bool ParseNifName(const char* name, NifName& out) {
@@ -33,6 +35,7 @@ bool ParseNifName(const char* name, NifName& out) {
 
     out.slash = out.low.find_last_of('/');
     out.base = out.low.substr(out.slash + 1, out.low.size() - out.slash - 1 - 4);
+    out.lh = out.base.size() >= 3 && out.base.compare(out.base.size() - 3, 3, "_lh") == 0;
 
     return !out.base.empty();
 }
@@ -103,6 +106,9 @@ std::wstring RsxrAsset_EditedPath(const char* name, const std::wstring& dir, con
     return out;
 }
 
+// The bass frame folders, the counterpart of kLayouts below: the 2x2 folder and the in-line one.
+const char* const kBassFolders[] = {"/gameplay/guitar_bass/", "/gameplay/guitar_bass_inline/"};
+
 // Extended bass: the bass headstock frames (base name bass_*, not the pegs) of the in-line and the 2x2 folder get our
 // own in-line model, rsxr_bass<n>[_lh].nif in dir, n = 6 for a bass built with six strings, else 5 (tools:
 // rsxr-headstock). A 2x2 frame gets the in-line one too (there is no 2+2 model), like a 3+3 guitar gets the 7-string
@@ -116,12 +122,18 @@ std::wstring RsxrAsset_BassPath(const char* name, const std::wstring& dir, unsig
     }
 
     const std::string folder = n.low.substr(0, n.slash + 1);
-    const bool lh = n.base.size() >= 3 && n.base.compare(n.base.size() - 3, 3, "_lh") == 0;
+    const bool lh = n.lh;
     const auto in = [&](const char* f) {
         return folder.size() >= std::strlen(f) &&
                folder.compare(folder.size() - std::strlen(f), std::strlen(f), f) == 0;
     };
-    if (!in("/gameplay/guitar_bass/") && !in("/gameplay/guitar_bass_inline/")) {
+    bool known = false;
+
+    for (const char* f : kBassFolders) {
+        known = known || in(f);
+    }
+
+    if (!known) {
         return {};
     }
 
@@ -160,7 +172,24 @@ const HeadLayout kLayouts[] = {
     {"3+3", "/gameplay/guitar_standard/", "LP_RH", "LP_LH", "peg_bakelite"},
 };
 
-static_assert(sizeof kLayouts / sizeof kLayouts[0] == kLayoutCount, "kLayoutCount");
+static_assert(std::size(kLayouts) == kLayoutCount, "kLayoutCount");
+
+namespace {
+// The layout row whose folder directly holds the parsed name `n`, or nullptr.
+const HeadLayout* LayoutOfParsed(const NifName& n) {
+    for (const HeadLayout& l : kLayouts) {
+        const size_t flen = std::strlen(l.folder);
+        const size_t at = n.low.find(l.folder);
+        if (at == std::string::npos || n.slash != at + flen - 1) {
+            continue;  // directly in that folder
+        }
+
+        return &l;
+    }
+
+    return nullptr;
+}
+}  // namespace
 
 const HeadLayout* RsxrAsset_LayoutOf(const char* name, bool* leftHanded) {
     NifName n;
@@ -169,22 +198,13 @@ const HeadLayout* RsxrAsset_LayoutOf(const char* name, bool* leftHanded) {
         return nullptr;
     }
 
-    const bool lh = n.base.size() >= 3 && n.base.compare(n.base.size() - 3, 3, "_lh") == 0;
+    const HeadLayout* l = LayoutOfParsed(n);
 
-    for (const HeadLayout& l : kLayouts) {
-        const size_t flen = std::strlen(l.folder);
-        const size_t at = n.low.find(l.folder);
-        if (at == std::string::npos || n.slash != at + flen - 1) {
-            continue;  // directly in that folder
-        }
-
-        if (leftHanded) {
-            *leftHanded = lh;
-        }
-        return &l;
+    if (l && leftHanded) {
+        *leftHanded = n.lh;
     }
 
-    return nullptr;
+    return l;
 }
 
 bool RsxrAsset_IsRhCandidate(const char* name) {
@@ -194,15 +214,15 @@ bool RsxrAsset_IsRhCandidate(const char* name) {
 }
 
 bool RsxrAsset_IsLayoutPeg(const char* name) {
-    bool lh = false;
-    const HeadLayout* l = RsxrAsset_LayoutOf(name, &lh);
-    if (!l || !l->peg) {
+    NifName n;
+
+    if (!ParseNifName(name, n)) {
         return false;
     }
 
-    NifName n;
+    const HeadLayout* l = LayoutOfParsed(n);
 
-    return ParseNifName(name, n) && n.base == l->peg;
+    return l && l->peg && n.base == l->peg;
 }
 
 // The left-handed twin: the same folders, base name ending in "_lh" (epi_whilshire_cherry_lh.nif,
@@ -248,4 +268,10 @@ std::string RsxrAsset_FolderOf(const char* name) {
     const size_t k = s.find_last_of("/\\");
 
     return k == std::string::npos ? std::string() : s.substr(0, k + 1);
+}
+
+std::wstring RsxrAsset_FolderOfPath(const std::wstring& path) {
+    const size_t k = path.find_last_of(L"\\/");
+
+    return k == std::wstring::npos ? std::wstring() : path.substr(0, k + 1);
 }

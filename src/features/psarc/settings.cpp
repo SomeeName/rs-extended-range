@@ -2,6 +2,7 @@
 // at startup.
 #include "platform/settings.h"
 #include "features/psarc/psarc.h"
+#include <iterator>
 
 namespace {
 using T = RsxrSetType;
@@ -15,4 +16,4 @@ const RsxrSetDef kDefs[] = {
 };
 }  // namespace
 
-const RsxrSetTable kRsxrPsarcSettings = {kDefs, int(sizeof kDefs / sizeof kDefs[0]), nullptr};
+const RsxrSetTable kRsxrPsarcSettings = {kDefs, int(std::size(kDefs)), nullptr};

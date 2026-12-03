@@ -1,3 +1,5 @@
+#include "executable.h"
+#include "features/psarc/hooks.h"
 #include "features/psarc/psarc.h"
 #include "generated/sites.generated.h"
 #include "hook_rules.h"
@@ -9,38 +11,12 @@
 #include <cstring>
 #include <string>
 
-extern "C" uintptr_t g_rsxr_target_PP_SNGD;
-extern "C" bool __cdecl Rsxr_Stub_PP_SNGD(const uint8_t*, uint32_t, const char*, uint32_t, uint8_t*, uint32_t);
-
 namespace {
 const uint8_t kSngfStock[11] = {0x83, 0x7C, 0x24, 0x68, 0x03, 0x0F, 0x85, 0x36, 0x06, 0x00, 0x00};
 const uint8_t kSngfOurs[5] = {0xE9, 0x11, 0x22, 0x33, 0x44};
 
-struct ExecPage {
-    uint8_t* p;
-
-    ExecPage() {
-        p = static_cast<uint8_t*>(
-            rsxrtest::Must(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE), "VirtualAlloc"));
-        std::memset(p, 0xCC, 4096);
-    }
-
-    ~ExecPage() { VirtualFree(p, 0, MEM_RELEASE); }
-
-    void Seal() {
-        DWORD old;
-
-        VirtualProtect(p, 4096, PAGE_EXECUTE_READ, &old);
-    }
-
-    int Call(size_t off) { return reinterpret_cast<int(__cdecl*)()>(p + off)(); }
-};
-
-void EmitReturn(uint8_t* at, uint32_t value) {  // mov eax, imm32; ret
-    at[0] = 0xB8;
-    std::memcpy(at + 1, &value, 4);
-    at[5] = 0xC3;
-}
+using rsxrtest::EmitReturn;
+using rsxrtest::ExecPage;
 
 void Jmp(uint8_t* out, const uint8_t* from, const uint8_t* to) {
     out[0] = 0xE9;

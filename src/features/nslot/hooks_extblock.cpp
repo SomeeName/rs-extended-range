@@ -1,6 +1,12 @@
 // The extension block per loaded song (nslot.h): XB1 hands the SNG body's trailing bytes to the parser
 // (model/extblock.h) and keeps the result for the song's T8 / C8 build (hooks.cpp), the chord diagrams and the leak
 // audit.
+//
+// The stock loader SNG_Song_Load 0x558BD0 inflates the whole body (only check: inflated size == header size,
+// 0x558DC9), reads the stock sections from a memory stream and returns after MetaData.maxDifficulty (0x55922A)
+// without comparing the stream position with its size: trailing bytes are never read (CONFIRMED, static + in
+// game). XB1 (0x55922C, before the stream's destructor frees the body) hands us the stream: the bytes between its
+// position and size are the block.
 #include "features/nslot/hooks.h"
 #include "features/nslot/nslot.h"
 #include "platform/log.h"

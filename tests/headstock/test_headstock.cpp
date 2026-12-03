@@ -50,7 +50,6 @@ TEST(head_init_tail_gives_slots_6_7_slot_0s_defaults_and_moves_pegcolor) {
     std::vector<uint8_t> before = m;
 
     InitTail(m.data());
-    CHECK(!IsNative(m.data()));  // the layout alone is not ownership (review #1)
     CHECK_EQ(*reinterpret_cast<const uint32_t*>(&m[kMagicOff]), kMagic);  // diagnostic only
     CHECK(std::memcmp(m.data(), before.data(), kStockColours) == 0);      // header + slots 0-5 untouched
 
@@ -90,106 +89,27 @@ TEST(head_letter_seat_borrows_a_taken_slot_for_an_empty_one) {
     CHECK(rsxrhead::LetterSeat(nullptr, 4) == 0u);
 }
 
-TEST(head_not_native_without_the_tail) {
-    ResetOwners();
-    std::vector<uint8_t> m = StockCtorImage();
+// Every PegSet is native while the Pegs group is written: the batch writes PSA1 / PSC1 before the first PegSet is
+// constructed. IsNative never reads the PegSet.
+TEST(head_native_follows_the_pegs_switch) {
+    const uintptr_t saved = g_rsxr_native_pegset;
+    const uint8_t* unreadable = reinterpret_cast<const uint8_t*>(uintptr_t(0x20));
 
-    CHECK(!IsNative(m.data()));
+    g_rsxr_native_pegset = 1;
+    CHECK(IsNative(unreadable));  // no read of the PegSet
     CHECK(!IsNative(nullptr));
+    g_rsxr_native_pegset = 0;
+    CHECK(!IsNative(unreadable));
+    g_rsxr_native_pegset = saved;
 }
 
-// ---- ownership registry (review #1) ----
-
-namespace {
-const uint8_t* Fake(uintptr_t a) {
-    return reinterpret_cast<const uint8_t*>(a);
-}
-}  // namespace
-
-TEST(head_owner_registry_own_disown) {
-    ResetOwners();
-    std::vector<uint8_t> m = StockCtorImage();
-
-    CHECK(Own(m.data()));
-    CHECK(IsNative(m.data()));
-    CHECK(Own(m.data()));  // already registered: no second entry
-    CHECK_EQ(OwnedCount(), 1u);
-    CHECK(Disown(m.data()));
-    CHECK(!IsNative(m.data()));
-    CHECK(!Disown(m.data()));
-    CHECK(!Own(nullptr));
-    CHECK_EQ(OwnedCount(), 0u);
-}
-
-TEST(head_owner_identification_ignores_the_pegset_memory) {
-    ResetOwners();
-    // A stock PegSet with the native tail bytes beyond it (stale or coincidental): not native.
-    std::vector<uint8_t> m = StockCtorImage();
-
-    m[kTail] = uint8_t(kCapacity);
-    *reinterpret_cast<uint32_t*>(&m[kMagicOff]) = kMagic;
-    CHECK(!IsNative(m.data()));
-    // Unreadable addresses: decided without a read (an access would fault here).
-    CHECK(!IsNative(Fake(0x10)));
-    CHECK(Own(Fake(0x20)));
-    CHECK(IsNative(Fake(0x20)));
-    CHECK(Disown(Fake(0x20)));
-    ResetOwners();
-}
-
-TEST(head_owner_ctor_registers_then_converts) {
-    ResetOwners();
+TEST(head_ctor_converts_every_pegset) {
     std::vector<uint8_t> m = StockCtorImage();
 
     Rsxr_PegSetCtor(m.data());
-    CHECK(IsNative(m.data()));
     CHECK_EQ(int(m[kTail]), kCapacity);
-    ResetOwners();
-}
-
-TEST(head_owner_full_table_leaves_the_pegset_stock) {
-    ResetOwners();
-
-    for (unsigned i = 0; i < kOwners; ++i) {
-        CHECK(Own(Fake(0x1000 + i * 0x10)));
-    }
-
-    CHECK_EQ(OwnedCount(), kOwners);
-    std::vector<uint8_t> m = StockCtorImage();
-    const std::vector<uint8_t> before = m;
-
-    CHECK(!Own(m.data()));
-    Rsxr_PegSetCtor(m.data());
-    CHECK(!IsNative(m.data()));
-    CHECK(m == before);                      // stock layout kept: every stub keeps the stock counts
-    CHECK(Disown(Fake(0x1000 + 7 * 0x10)));  // a free makes room again
-    CHECK(Own(m.data()));
-    ResetOwners();
-}
-
-TEST(head_owner_table_and_disown_decide_by_the_table) {
-    // IsNative is what the PS* mid-hooks ask (PSU1 / PSU2 / PSM1 used an asm scan of the same table before).
-    ResetOwners();
-    std::vector<uint8_t> m = StockCtorImage();
-    const uint8_t* ps = m.data();
-
-    CHECK(!IsNative(ps));          // not registered: stock
-    CHECK(!IsNative(nullptr));     // null never matches a free (0) entry
-    CHECK(!IsNative(Fake(0x30)));  // no read of the PegSet
-    CHECK(Own(ps));
-
-    for (unsigned i = 0; i < kOwners - 1; ++i) {
-        CHECK(Own(Fake(0x2000 + i * 0x10)));  // first .. last entry
-    }
-
-    CHECK(IsNative(ps));
-    CHECK(IsNative(Fake(0x2000)));
-    CHECK(IsNative(Fake(0x2000 + (kOwners - 2) * 0x10)));
-    CHECK(Disown(ps));  // PSA2 (mid-hook callback): native, and it leaves the table
-    CHECK(!IsNative(ps));
-    CHECK(!Disown(ps));
-    CHECK_EQ(OwnedCount(), kOwners - 1);
-    ResetOwners();
+    CHECK_EQ(*reinterpret_cast<const uint32_t*>(&m[kMagicOff]), kMagic);
+    Rsxr_PegSetCtor(nullptr);
 }
 
 TEST(head_loaded_counts_keep_the_load_and_start_with_six) {

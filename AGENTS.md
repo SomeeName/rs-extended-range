@@ -5,8 +5,9 @@
 [Contributing](CONTRIBUTING.md) · [Development](docs/DEVELOPMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Extension block](docs/architecture/extension-block.md) · [Chart tools](docs/release/CHART-TOOLS.md) · [Releasing](docs/RELEASING.md) · **Agents**
 
 RS Extended Range is a `dinput8.dll` mod that adds seven- and eight-string guitar and five- and six-string bass support to Rocksmith 2014
-Remastered (Steam, September 2022 build, 32-bit Windows). It patches the running game at byte-pattern
-sites (`sites.json`) with naked stubs and mid-hooks. It ships no Ubisoft data.
+Remastered (Steam, September 2022 and Learn & Play builds, 32-bit Windows). It patches the running game at byte-pattern
+sites (`sites.json`) with naked stubs and mid-hooks. [Start here](docs/GETTING-STARTED.md) explains both terms.
+It ships no Ubisoft data.
 
 Read these first: [README.md](README.md), [CONTRIBUTING.md](CONTRIBUTING.md),
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (build, tools, debug settings) and
@@ -15,7 +16,10 @@ Read these first: [README.md](README.md), [CONTRIBUTING.md](CONTRIBUTING.md),
 ## Rules
 
 > [!IMPORTANT]
-> - **Work only in `SomeeName/rs-extended-range-dev`.** The public repository (`SomeeName/rs-extended-range`, named `SomeeName/rs7string` until the release) is read-only. Never push or make changes there.
+> - **Where to work.** Outside contributors fork the public repository (`SomeeName/rs-extended-range`) and open a
+>   pull request there. The maintainer's own agents work in the private development repository, where unfinished work
+>   lives. Accepted pull requests are merged on the public repository and brought into the private one before the next
+>   release (docs/RELEASING.md). Agents never push to the public repository.
 > - **Never commit to `main`.** Work on a branch (`fix/...`, `feat/...`, `docs/...`) and open a pull request.
 > - Commit messages and author/co-author fields must not contain AI assistant names or attribution.
 > - **Do not push, tag or publish a release** unless the maintainer asked for it.

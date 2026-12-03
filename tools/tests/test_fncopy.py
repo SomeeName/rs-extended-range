@@ -12,10 +12,11 @@ from unicorn import UC_ARCH_X86, UC_HOOK_CODE, UC_MODE_32, UC_PROT_ALL, Uc
 from unicorn.x86_const import UC_X86_REG_EDI, UC_X86_REG_ESP
 
 import gen_fncopy
-from emu_common import needs_exe, run_checked
+from emu_common import run_checked
 from emu_harness import install_teb
+from game_requirements import requires_exe
 
-pytestmark = needs_exe
+pytestmark = requires_exe
 
 
 def test_generated_header_is_current():

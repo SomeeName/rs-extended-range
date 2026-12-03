@@ -5,10 +5,10 @@ import struct
 import pytest
 from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import *
-from emu_harness import needs_emu
 from emu_harness import Emu, DATA, STACK, DLL, SNAPSHOT, site_va
+from game_requirements import requires_emu
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 
 @pytest.fixture(scope="module")
@@ -17,13 +17,13 @@ def emu():
 
 
 @pytest.mark.parametrize(
-    "count,s7,ports,want", [(6, 0, 0, 6), (6, 1, 0, 7), (6, 0, 1, 8), (6, 1, 1, 8), (4, 1, 1, 4), (4, 0, 0, 4)]
+    "count,s7,ports,want", [(6, 0, 0, 6), (6, 1, 0, 6), (6, 0, 1, 8), (6, 1, 1, 8), (4, 1, 1, 4), (4, 0, 0, 4)]
 )
 @pytest.mark.parametrize("site,reg", [("N1", UC_X86_REG_EAX), ("N21", UC_X86_REG_ECX)])
 def test_pool_request_count(emu, site, reg, count, s7, ports, want):
     e = emu
     put = lambda a, v: e.uc.mem_write(a, struct.pack("<I", v))
-    put(e.exports["g_rsxr_s7_on"], s7)
+    put(e.exports["g_rsxr_string7_on"], s7)
     put(e.exports["g_rsxr_publish_ports"], ports)
     profile = DATA + 0x100
     e.uc.mem_write(profile + 0x38, bytes([count]))
@@ -32,6 +32,6 @@ def test_pool_request_count(emu, site, reg, count, s7, ports, want):
         e.run(va, va + 7, {reg: profile, UC_X86_REG_ESP: STACK + 0x80000})
         seen = e.uc.reg_read(reg)
     finally:
-        put(e.exports["g_rsxr_s7_on"], 0)
+        put(e.exports["g_rsxr_string7_on"], 0)
         put(e.exports["g_rsxr_publish_ports"], 0)
     assert seen == want

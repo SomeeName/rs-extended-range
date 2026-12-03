@@ -7,6 +7,7 @@
 #include "d3d/swap_ramp.h"
 #include "features/colours/colours.h"
 #include "platform/seh.h"
+#include "platform/xinputmodule.h"
 #include <cstdio>
 #include <cstring>
 
@@ -53,9 +54,13 @@ const rsxrd3d::VtSlotPair kSlots{
     kSlotGet,
     {reinterpret_cast<uintptr_t>(&Rsxr_Thunk_GetTexture), reinterpret_cast<uintptr_t>(&Rsxr_Thunk_SetTexture)}};
 
-// d3d9's entry points of slots 64/65.
-rsxrd3d::SlotValues Orig() {
-    return {reinterpret_cast<uintptr_t>(g_hook.origGet), reinterpret_cast<uintptr_t>(g_hook.origSet)};
+// d3d9's entry points of slots 64 (GetTexture) and 65 (SetTexture).
+rsxrswap::GetTex OrigGet() {
+    return reinterpret_cast<rsxrswap::GetTex>(g_hook.vt.orig.lo);
+}
+
+rsxrswap::SetTex OrigSet() {
+    return reinterpret_cast<rsxrswap::SetTex>(g_hook.vt.orig.hi);
 }
 
 // The destination of the jump at an inline-hooked entry point (E9 / EB / FF25), or 0.
@@ -110,15 +115,16 @@ extern "C" HRESULT __stdcall Rsxr_SetTextureHook(IDirect3DDevice9* dev, DWORD st
         rsxrswap::AfterFault();
     }
 
-    return g_hook.origSet(dev, stage, bind);
+    return OrigSet()(dev, stage, bind);
 }
 
 // Hide the swap: whoever asks (RSMods' CaptureNoteColorRamp / stem CRCs) gets the stock texture.
 extern "C" HRESULT __stdcall Rsxr_GetTextureHook(IDirect3DDevice9* dev, DWORD stage, IDirect3DBaseTexture9** out) {
-    const HRESULT hr = g_hook.origGet(dev, stage, out);
+    const HRESULT hr = OrigGet()(dev, stage, out);
 
     __try {
-        if (SUCCEEDED(hr) && out && *out && dev == g_hook.dev && stage < kStages && g_hook.bound[stage].ours == *out) {
+        if (SUCCEEDED(hr) && out && *out && dev == g_hook.vt.dev && stage < kStages &&
+            g_hook.bound[stage].ours == *out) {
             (*out)->Release();  // cannot free: the candidate holds a reference
             *out = g_hook.bound[stage].stock;
             (*out)->AddRef();
@@ -136,78 +142,50 @@ bool RsxrSwap_InstallOn(void* device) {
         return false;
     }
 
-    void** vt = *static_cast<void***>(device);
-    if (kSlots.Ours(vt)) {
-        return true;  // idempotent
-    }
-
-    if (g_hook.installed) {
-        LogQuiet("ramp: device %p has another vtable %p (hooked %p): not hooked", device, static_cast<void*>(vt),
-                 static_cast<void*>(g_hook.vt));
-        return false;
+    const rsxrd3d::VtInstall start = g_hook.vt.Begin(kSlots, device);
+    if (start != rsxrd3d::VtInstall::New) {
+        return start == rsxrd3d::VtInstall::Done;
     }
 
     char bodySet[MAX_PATH + 32], bodyGet[MAX_PATH + 32];
 
-    DescribeBody(reinterpret_cast<uintptr_t>(vt[kSlotSet]), bodySet, sizeof bodySet);
-    DescribeBody(reinterpret_cast<uintptr_t>(vt[kSlotGet]), bodyGet, sizeof bodyGet);
-    g_hook.origGet = reinterpret_cast<rsxrswap::GetTex>(vt[kSlotGet]);
-    g_hook.origSet = reinterpret_cast<rsxrswap::SetTex>(vt[kSlotSet]);
-    g_hook.dev = static_cast<IDirect3DDevice9*>(device);
-    g_hook.vt = vt;
+    DescribeBody(g_hook.vt.orig.hi, bodySet, sizeof bodySet);
+    DescribeBody(g_hook.vt.orig.lo, bodyGet, sizeof bodyGet);
     g_hook.deviceOk = true;
-
-    if (!kSlots.Write(device, vt, Orig())) {
-        g_hook.dev = nullptr;
-        g_hook.vt = nullptr;
+    if (!g_hook.vt.Finish(kSlots)) {
         return false;
     }
 
-    g_hook.installed = true;
     LogQuiet("ramp: device %p vtable %p: SetTexture slot %p (body %s) GetTexture slot %p (body %s) -> hooked; "
              "RSMods (xinput1_3.dll) %s",
-             device, static_cast<void*>(vt), reinterpret_cast<void*>(g_hook.origSet), bodySet,
-             reinterpret_cast<void*>(g_hook.origGet), bodyGet,
-             GetModuleHandleW(L"xinput1_3.dll") ? "present" : "absent");
+             device, static_cast<void*>(g_hook.vt.vt), reinterpret_cast<void*>(OrigSet()), bodySet,
+             reinterpret_cast<void*>(OrigGet()), bodyGet, Rsxr_XinputModuleLoaded() ? "present" : "absent");
 
     return true;
 }
 
 void RsxrSwap_Recheck() {
-    static bool foreignLogged = false;
-    if (!g_hook.installed || !g_hook.vt) {
-        return;
-    }
-
-    kSlots.Recheck(g_hook.dev, g_hook.vt, Orig(), g_hook.mem, &foreignLogged);
+    g_hook.vt.Recheck(kSlots, g_hook.mem);
 }
 
 void RsxrSwap_SetOverlayDrawing(IDirect3DDevice9* dev, bool drawing) {
-    if (dev == g_hook.dev) {
+    if (dev == g_hook.vt.dev) {
         g_hook.overlayDrawing = drawing;
     }
 }
 
 void RsxrSwap_UninstallForTests() {
-    if (g_hook.vt) {
-        kSlots.Restore(g_hook.vt, Orig());
-    }
-
+    g_hook.vt.Uninstall(kSlots);
     rsxrswap::ResetRamp();
 
     for (auto& b : g_hook.bound) {
         b = {};
     }
 
-    g_hook.vt = nullptr;
-    g_hook.dev = nullptr;
-    g_hook.origSet = nullptr;
-    g_hook.origGet = nullptr;
-    g_hook.installed = false;
     g_hook.deviceOk = true;
     g_hook.overlayDrawing = false;
 }
 
 HRESULT RsxrSwap_RawGetTextureForTests(IDirect3DDevice9* dev, DWORD stage, IDirect3DBaseTexture9** out) {
-    return g_hook.origGet ? g_hook.origGet(dev, stage, out) : dev->GetTexture(stage, out);
+    return OrigGet() ? OrigGet()(dev, stage, out) : dev->GetTexture(stage, out);
 }

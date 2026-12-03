@@ -2,82 +2,8 @@
 // of its stack arguments between an optional before and an after callback, so both see the caller's own arguments.
 #include "platform/midhook.h"
 #include "platform/midhook_emit.h"
-#include <initializer_list>
 
-namespace {
-// A bounded byte writer: a write past the capacity only sets `failed`.
-struct Writer {
-    uint8_t* out;
-    size_t capacity;
-    uintptr_t va;
-    size_t n = 0;
-    bool failed = false;
-
-    bool Room(size_t k) {
-        failed = failed || n + k > capacity;
-
-        return !failed;
-    }
-
-    void Bytes(std::initializer_list<uint8_t> bytes) {
-        if (!Room(bytes.size())) {
-            return;
-        }
-
-        for (const uint8_t b : bytes) {
-            out[n++] = b;
-        }
-    }
-
-    void Dword(uint32_t v) {
-        if (Room(4)) {
-            RsxrMidEmit::Dword(out + n, v);
-            n += 4;
-        }
-    }
-
-    uintptr_t Here() const { return va + n; }
-
-    // lea esp, [esp + delta]: moves ESP without touching the flags (nothing for 0).
-    void LeaEsp(int32_t delta) {
-        if (delta >= -128 && delta <= 127) {
-            if (delta) {
-                Bytes({0x8d, 0x64, 0x24, uint8_t(delta)});
-            }
-
-            return;
-        }
-
-        Bytes({0x8d, 0xa4, 0x24});
-        Dword(uint32_t(delta));
-    }
-
-    // push dword [esp + disp]
-    void PushStackDword(uint32_t disp) {
-        if (disp <= 127) {
-            Bytes({0xff, 0x74, 0x24, uint8_t(disp)});
-            return;
-        }
-
-        Bytes({0xff, 0xb4, 0x24});
-        Dword(disp);
-    }
-
-    // call / jmp rel32 (op E8 / E9)
-    void Rel32(uint8_t op, uintptr_t target) {
-        Bytes({op});
-        Dword(uint32_t(target - (Here() + 4)));
-    }
-
-    // push next; push callback; jmp thunk: the callback runs with `jump` = the byte after the 15-byte entry.
-    void Callback(uintptr_t callback, void (*thunk)()) {
-        if (callback && Room(15)) {
-            RsxrMidEmit::Entry(out + n, Here(), Here() + 15, callback, thunk);
-            n += 15;
-        }
-    }
-};
-}  // namespace
+using RsxrMidEmit::Writer;
 
 extern "C" size_t __cdecl RsxrMid_BuildWrap(uint8_t* out, size_t capacity, uintptr_t destVa, uintptr_t callee,
                                             const uint8_t* source, uintptr_t sourceVa, size_t length, uintptr_t before,

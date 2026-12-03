@@ -54,6 +54,8 @@ try {
         if ($LASTEXITCODE) { $bad++ }
         uv run ruff check @py
         if ($LASTEXITCODE) { $bad++ }
+        uv run python tools/format_sites.py --check
+        if ($LASTEXITCODE) { $bad++ }
         if ($bad) { Write-Error 'format check failed: run .\scripts\format.ps1' -ErrorAction Continue; exit 1 }
         Write-Host "format ok ($($cpp.Count) C++ files, $($py.Count) Python files)"
     } else {
@@ -68,5 +70,7 @@ try {
         if ($LASTEXITCODE) { throw 'ruff format failed' }
         uv run ruff check --fix @py
         if ($LASTEXITCODE) { throw 'ruff check found problems it cannot fix' }
+        uv run python tools/format_sites.py
+        if ($LASTEXITCODE) { throw 'format_sites failed' }
     }
 } finally { Pop-Location }

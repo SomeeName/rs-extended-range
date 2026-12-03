@@ -3,7 +3,10 @@
 // it; the handle of the open call goes from the before to the after callback in WrapFrame::user. Full mode: measured in
 // game, TJ about 194 calls per song-list build, TU one per song start, TN one every 2-3 s in a tuner, none per frame
 // (ARCHITECTURE.md section 14). Converted from naked stubs (frozen at b72bc52, tools/tests/test_midhook_wrap_sites.py).
+// TSUM (Wrap) and TFLT (After) move extended charts out of the stock tuning groups and filters; they run about as often
+// as TJ (tools/tests/test_midhook_tunesort.py).
 #include "features/tuner/hooks.h"
+#include "platform/safecopy.h"
 
 using RsxrMid::Context;
 using RsxrMid::Frame;
@@ -67,6 +70,45 @@ __declspec(dllexport) void __cdecl Rsxr_Mid_TN(Context& c) {
 
     if (f.user) {
         Rsxr_TnArrayPost(RsxrMid::Ptr<void>(f.Arg(0)), f.user);
+    }
+}
+
+// TSUM - entry of 0x56D0B0, which writes a song row's tuning sum (+180h) and key (+168h) for the sort and the group
+// headers ([esp+4] = owned Tuning JSON, [esp+8] = int* sum, [esp+12] = key string; cdecl, void). Before: classify the
+// Tuning (the original releases it); after the original: move the sum and key of an extended chart (tuningsort.h).
+__declspec(dllexport) void __cdecl Rsxr_Mid_TSUMBefore(Context& c) {
+    const RsxrMid::GameFcw fcw(c);  // game code runs below: the game's x87 control word
+
+    if (g_rsxr_tn_on) {
+        RsxrMid::WrapFrame& f = Frame(c, kRsxrWrapTSUM);
+
+        f.user = Rsxr_TnSortKind(RsxrMid::Ptr<void>(f.Arg(0)));
+    }
+}
+
+__declspec(dllexport) void __cdecl Rsxr_Mid_TSUM(Context& c) {
+    const RsxrMid::GameFcw fcw(c);  // game code runs below: the game's x87 control word
+
+    RsxrMid::WrapFrame& f = Frame(c, kRsxrWrapTSUM);
+
+    if (f.user) {
+        Rsxr_TnSortPost(f.user, RsxrMid::Ptr<int>(f.Arg(1)), RsxrMid::Ptr<void>(f.Arg(2)));
+    }
+}
+
+// TFLT - after the call at 0x4ED667 in the tuning filter 0x4ED5B0, which compares the song's string0..5 with the
+// selected filter entry (AL = 0: the song matches). The filter entries are the stock six-string tunings, so an extended
+// chart is a mismatch for all of them (AL = 1). ANY TUNING never gets here. [ebp-4] = the song's Tuning JSON.
+__declspec(dllexport) uintptr_t g_rsxr_target_TFLT = 0;
+
+__declspec(dllexport) void __cdecl Rsxr_Mid_TFLT(Context& c) {
+    const RsxrMid::GameFcw fcw(c);  // game code runs below: the game's x87 control word
+
+    uint32_t json = 0;
+
+    if (g_rsxr_tn_on && Rsxr_SafeCopy(&json, RsxrMid::Ptr<void>(c.ebp - 4), sizeof json) &&
+        Rsxr_TnSortKind(RsxrMid::Ptr<void>(json))) {
+        c.eax = (c.eax & ~0xFFu) | 1u;
     }
 }
 }

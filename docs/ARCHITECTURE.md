@@ -16,13 +16,20 @@ For build, test and tooling, see [DEVELOPMENT.md](DEVELOPMENT.md). Player docume
 > [!IMPORTANT]
 > **Addresses** are for the Steam Rocksmith 2014 Remastered executable of September 2022 (PE checksum
 > `0x00B13D7C`, image base `0x400000`, 32-bit, VMProtect-packed on disk, unpacked in memory at run
-> time). Function names such as `Rnd_FretGrid_GetCellPos` are our own labels from reverse
+> time). The Learn & Play build has its own tables with every address at the same preferred base, plus the load
+> offset at run time ([Learn & Play](architecture/learn-and-play.md)). Function names such as `Rnd_FretGrid_GetCellPos` are our own labels from reverse
 > engineering, not Ubisoft names. The mod ships no Ubisoft data and uses no Ubisoft keys.
 
 Older notes, per-job reports and review logs from the development of 1.0 were removed from the tree
 before the repository went public. They remain only in the maintainer's private development history. Commit
 hashes elsewhere in these docs also point into that history, for example those of the frozen stub fixtures in
 chapter 14. The fixture files themselves are in the tree.
+
+Native tone registration findings and the isolated E..Z resource-preload design are tracked in
+[tone implementation notes](agents/tones-notes.md#native-registration). Full shared-store reader integration
+is deferred until its aliases and lifetime are mapped; playback retains the full-object apply path and reads
+the stock per-player Tone Plan override properties. The editor's dynamic rows and viewport limit are recorded
+in the [demo-first editor notes](agents/tones-notes.md#demo-first-editor-implementation).
 
 ## Find a topic
 
@@ -70,8 +77,9 @@ its own timed retry.
 | Chapter | What it explains |
 |---|---|
 | [10. Plain PSARC loading](architecture/10-plain-psarc-loading.md) | Unencrypted custom packages and enabler coexistence. |
-| [Native format](NATIVE-FORMAT.md) | The supported extended chart format: N-string packages, manifests and charts, translated at load. |
+| [Native format](NATIVE-FORMAT.md) | How the mod implements the native chart format: N-string packages, manifests and charts, translated at load. The format itself is specified in [release/NATIVE-FORMAT.md](release/NATIVE-FORMAT.md). |
 | [11. Window, input, overlay and logging](architecture/11-window-input-overlay-logging.md) | Window handling, F9 and diagnostics. |
 | [13. Known limitations and open risks](architecture/13-known-limitations-and-open-risks.md) | Outstanding checks and release-candidate risks. |
 | [14. Mid-hook contract](architecture/14-mid-hook-contract-and-cold-site-conversion.md) | CPU state, callbacks, relocation and conversion tests. |
 | [15. Source layout](architecture/15-source-layout.md) | Code layers and how to add a feature. |
+| [Embedding in RSMods](PORTING-RSMODS.md) | The mod library, the host interface and what overlaps with RSMods. |

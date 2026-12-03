@@ -101,44 +101,24 @@ bool SessionAlive(const uint8_t* session) {
 }
 }  // namespace
 
-bool RsxrTuner_SevenFor(const int* offs, int* t6) {
-    if (!offs) {
+bool RsxrTuner_KeyFor(const int* offs, Key* out) {
+    *out = Key{};
+
+    const Key* k = offs ? g_state.keys.Find(offs) : nullptr;
+    if (!k) {
         return false;
     }
 
-    const Key* k = g_state.keys.Find(offs);
+    *out = *k;
 
-    if (k && k->found) {
-        *t6 = k->t6;
-        return true;
+    // RsxrString7 counts only next to RsxrString6, and an extended bass only without it.
+    if (k->found) {
+        out->bass = 0;
+    } else {
+        out->found7 = false;
     }
 
-    return false;
-}
-
-int RsxrTuner_BassFor(const int* offs) {
-    if (!offs) {
-        return 0;
-    }
-
-    const Key* k = g_state.keys.Find(offs);
-
-    return k && !k->found ? k->bass : 0;
-}
-
-bool RsxrTuner_EighthFor(const int* offs, int* t7) {
-    if (!offs) {
-        return false;
-    }
-
-    const Key* k = g_state.keys.Find(offs);
-
-    if (k && k->found && k->found7) {
-        *t7 = k->t7;
-        return true;
-    }
-
-    return false;
+    return true;
 }
 
 namespace {
@@ -301,7 +281,7 @@ void PublishedTarget(const uint8_t* session, int* n, int extra[2]) {
         }
 
         uint8_t* det = static_cast<uint8_t*>(GetDetector(Rsxr_SafeRead<uint32_t>(session, rsxrtu::kDetectorId)));
-        const bool tail = det && RsxrPitch_Tailed(det, 1);
+        const bool tail = det && RsxrPitch_Tailed(det, rsxrp::kTailDetector);
 
         for (int s = *n; s < published; ++s) {
             extra[s - 6] = tail ? Rsxr_SafeRead<int16_t>(det, rsxrp::kDetTuning8 + 2 * uint32_t(s)) : 0;

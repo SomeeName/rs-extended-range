@@ -10,3 +10,5 @@ bool Rsxr_Protect(void* addr, size_t len, DWORD newProt, DWORD* oldProt);
 const char* Rsxr_ProtectMethod();
 // Tests: calls touching [lo, hi) fail until reset with (0, 0); protection != 0 restricts the new protection.
 void Rsxr_ProtectInjectFailure(uintptr_t lo, uintptr_t hi, DWORD protection = 0);
+// The NtProtectVirtualMemory syscall number read from ntdll.dll on disk; 0 under Wine or when it is unknown.
+DWORD Rsxr_ProtectSyscallNumber();

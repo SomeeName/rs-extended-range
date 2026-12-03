@@ -1,6 +1,8 @@
 #include "features/bass/bass.h"
+#include "features/colours/state.h"
 #include "features/fretgrid/fretgrid.h"
 #include "features/nslot/nslot.h"
+#include "features/pitch/hooks.h"
 #include "features/pitch/pitch.h"
 #include "features/publish/publish.h"
 #include "features/strings/strings.h"
@@ -131,6 +133,9 @@ TEST(bass_mode_leaves_guitar_detectors_stock) {
     CHECK_EQ(f.Get<int>(rsxr::kDetFloor), rsxrp::kStockFloor);
     CHECK_EQ(f.Get<int>(rsxr::kDetLowestOpen), 28);
     CHECK_EQ(g_rsxr_bass_strings, 0u);
+    CHECK_EQ(rsxrcolour::g_colour.bassLowB, 1);  // Emulated Bass: the chart's low B still shows the bass grey
+    CHECK_EQ(f.Song(-1, 0), 0u);
+    CHECK_EQ(rsxrcolour::g_colour.bassLowB, 0);
     RsxrExt_Store(f.song.data(), nullptr);
 }
 
@@ -216,6 +221,31 @@ TEST(bass_players_keep_each_detector_in_coop) {
     CHECK_EQ(MaxStrings(t), 0u);
 }
 
+TEST(bass_chart_strings_ignore_the_detector) {
+    CHECK_EQ(ChartStrings(true, rsxrext::kInstrumentBass, 6), 6u);
+    CHECK_EQ(ChartStrings(true, rsxrext::kInstrumentBass, 4), 0u);
+    CHECK_EQ(ChartStrings(true, rsxrext::kInstrumentGuitar, 7), 0u);
+    CHECK_EQ(ChartStrings(false, rsxrext::kInstrumentBass, 5), 0u);
+}
+
+TEST(bass_players_emulated_bass_keeps_the_chart_colours) {
+    Players t{};
+    int det = 0, guitarDet = 0;
+
+    // Emulated Bass: a 6-string bass chart on a guitar detector. No pitch mode, but the chart is a bass.
+    SetupPlayer(t, &det, 1, 0, 1000, 6);
+    CHECK_EQ(MaxStrings(t), 0u);
+    CHECK_EQ(MaxChartStrings(t), 6u);
+    CHECK(!AnyGuitar(t));
+
+    SetupPlayer(t, &guitarDet, 1, 0, 1005);  // a guitar chart next to it: slot 4 stays the guitar's
+    CHECK(AnyGuitar(t));
+
+    SetupPlayer(t, &det, 2, 5, 9000, 5);  // a real bass: chart and pitch agree
+    CHECK_EQ(MaxStrings(t), 5u);
+    CHECK_EQ(MaxChartStrings(t), 5u);
+}
+
 TEST(bass_players_two_basses_and_a_full_table) {
     Players t{};
     int a = 0, b = 0, c = 0;
@@ -229,9 +259,6 @@ TEST(bass_players_two_basses_and_a_full_table) {
     CHECK_EQ(StringsOf(t, &b), 6u);
     CHECK_EQ(StringsOf(t, nullptr), 0u);
 }
-
-extern "C" void __cdecl Rsxr_Mid_I1(RsxrMid::Context& c);
-extern "C" uintptr_t g_rsxr_resume_I1;
 
 TEST(bass_mistake_fret_of_the_low_b_and_high_c) {
     rsxrtest::Restore restoreStrings(g_rsxr_bass_strings);

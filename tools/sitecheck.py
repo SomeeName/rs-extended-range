@@ -15,10 +15,11 @@ import itertools
 from pathlib import Path
 
 import capstone
-import game_files
+from rsxrlib import game_files
 import pefile
 
-from sitetable import REF_KINDS, Site, load, parse_pattern
+from rsxrlib.pe import text_section
+from rsxrlib.sitetable import REF_KINDS, Site, load, parse_pattern
 
 # [neck] switches that choose between site variants (overlap check: every combination). A site
 # field "native" means written only when the switch is 1, "" always (the "legacy" variants went in 1.0).
@@ -200,14 +201,6 @@ def inbound_branches(text: bytes, text_va: int, ranges: list[tuple[int, int, str
             if _instruction_start(text, text_va, int(src[k]), md):
                 hits.append((sid, int(src[k]), int(tgt[k])))
     return hits
-
-
-def text_section(pe: pefile.PE) -> tuple[bytes, int]:
-    """(bytes, virtual address) of the exe's .text; an exit with a message if the image has none (a packed exe)."""
-    sec = next((s for s in pe.sections if s.Name.rstrip(b"\0") == b".text"), None)
-    if sec is None:
-        sys.exit("no .text section in the image (packed exe? use the unpacked or analysis exe)")
-    return sec.get_data()[: sec.Misc_VirtualSize], pe.OPTIONAL_HEADER.ImageBase + sec.VirtualAddress
 
 
 def main(argv: list[str]) -> int:

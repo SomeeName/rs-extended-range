@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <string>
 
 // Seven- and eight-string tuning names (tuningname.h): the name tables and the display forms. Values in and out
@@ -47,8 +48,8 @@ constexpr Family kFamilies8[] = {
     {-2, "E Standard", "E Drop D"},    {-3, "Eb Standard", "Eb Drop Db"}, {-4, "D Standard", "D Drop C"},
     {-5, "Db Standard", "Db Drop B"},  {-6, "C Standard", "C Drop Bb"},   {-7, "B Standard", "B Drop A"},
     {-8, "Bb Standard", "Bb Drop Ab"}, {-9, "A Standard", "A Drop G"}};
-constexpr size_t kFamilyCount = sizeof kFamilies / sizeof kFamilies[0];
-static_assert(kFamilyCount == sizeof kFamilies8 / sizeof kFamilies8[0], "one deep-drop table row per family");
+constexpr size_t kFamilyCount = std::size(kFamilies);
+static_assert(kFamilyCount == std::size(kFamilies8), "one deep-drop table row per family");
 
 // Deeper drops: the lowest string 3..5 semitones below its family. "Drop <note>" in the family the instrument is
 // named after (k = 0: 7-string "Drop G", 8-string "Drop D"), "<family note> Drop <note>" otherwise ("A Drop F"). Low

@@ -101,7 +101,7 @@ IDirect3DTexture9* BuildForeign(IDirect3DDevice9* dev, IDirect3DTexture9* t, con
 namespace rsxrswap {
 // Render thread, stage 1, not a stock candidate: an RSMods ramp gets its copy bound instead.
 IDirect3DBaseTexture9* OnForeign(IDirect3DDevice9* dev, DWORD stage, IDirect3DBaseTexture9* tex) {
-    if (!g_ramp.cfg.rsmods || g_foreign.off || stage != 1 || dev != g_hook.dev || g_rsxr_v6[0] == 0.0f) {
+    if (!g_ramp.cfg.rsmods || g_foreign.off || stage != 1 || dev != g_hook.vt.dev || g_rsxr_v6[0] == 0.0f) {
         return tex;
     }
 

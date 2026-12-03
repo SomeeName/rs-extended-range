@@ -20,10 +20,10 @@ from unicorn.x86_const import (
 )
 
 from callin_oracle import Case, Spec, check, flags_dead, matrix
-from emu_harness import needs_emu
 from emu_harness import CALLINS, DATA, DLL, SNAPSHOT, Emu
+from game_requirements import requires_emu
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 D = DATA + 0x2000  # scratch objects
 PATTERN = bytes((i * 13 + 5) & 255 for i in range(0x1400))

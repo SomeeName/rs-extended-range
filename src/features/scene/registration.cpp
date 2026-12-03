@@ -2,6 +2,7 @@
 // as every data reference.
 #include "features/scene/scene.h"
 #include "model/groups.h"
+#include <iterator>
 
 namespace {
 const RsxrHook kHooks[] = {
@@ -11,4 +12,4 @@ const RsxrHook kHooks[] = {
 };
 }  // namespace
 
-extern const RsxrHookTable kRsxrSceneHooks = {Rsxr_Group(RsxrFeature::Core), kHooks, sizeof kHooks / sizeof kHooks[0]};
+extern const RsxrHookTable kRsxrSceneHooks = {Rsxr_Group(RsxrFeature::Core), kHooks, std::size(kHooks)};

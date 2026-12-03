@@ -61,7 +61,7 @@ TEST(colours2_active_count_is_the_build_count_with_the_ports) {
 
         info[0x0B] = c.built;
         info[0x40] = 6;  // a stale active count does not matter
-        rsxrgs::RefreshCounts(info, false);
+        rsxrgs::RefreshCounts(info);
         CHECK_EQ(int(info[0x40]), int(c.active));
         CHECK_EQ(int(info[0x41]), int(c.loaded));
     }
@@ -70,14 +70,14 @@ TEST(colours2_active_count_is_the_build_count_with_the_ports) {
 
     info[0x0B] = 7;
     info[0x20] = 2;
-    rsxrgs::RefreshCounts(info, false);  // the tail's mode[6] / mode[7] mirror string 0's
+    rsxrgs::RefreshCounts(info);  // the tail's mode[6] / mode[7] mirror string 0's
     CHECK_EQ(int(info[0x38]), 2);
     CHECK_EQ(int(info[0x3C]), 2);
     uint8_t bass[0x48] = {};
 
     bass[0x0B] = 4;
     bass[0x20] = 2;
-    rsxrgs::RefreshCounts(bass, false);
+    rsxrgs::RefreshCounts(bass);
     CHECK_EQ(int(bass[0x38]), 0);
 
     // Extended bass: the low B takes the E's bend direction, the high C the G's; a four-string bass is unchanged.
@@ -90,7 +90,7 @@ TEST(colours2_active_count_is_the_build_count_with_the_ports) {
         ext[0x20 + 4 * 3] = 0;  // G
         ext[0x20 + 4 * 4] = 7;  // stale
         ext[0x20 + 4 * 5] = 7;
-        rsxrgs::RefreshCounts(ext, false);
+        rsxrgs::RefreshCounts(ext);
         CHECK_EQ(int(ext[0x20 + 4 * 4]), n >= 5 ? 1 : 7);
         CHECK_EQ(int(ext[0x20 + 4 * 5]), n == 6 ? 0 : 7);
     }

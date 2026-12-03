@@ -3,6 +3,7 @@
 #include "features/psarc/psarc.h"
 #include "model/groups.h"
 #include <cstdint>
+#include <iterator>
 
 extern "C" {
 void Rsxr_Mid_PP_TOC(RsxrMid::Context&);  // hooks_mid.cpp
@@ -19,4 +20,4 @@ const RsxrHook kHooks[] = {
 };
 }  // namespace
 
-extern const RsxrHookTable kRsxrPsarcHooks = {Rsxr_Group(RsxrFeature::Psarc), kHooks, sizeof kHooks / sizeof kHooks[0]};
+extern const RsxrHookTable kRsxrPsarcHooks = {Rsxr_Group(RsxrFeature::Psarc), kHooks, std::size(kHooks)};

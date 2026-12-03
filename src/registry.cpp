@@ -1,9 +1,9 @@
-// The hook table list (kTables) and the group lookup over it (hook_rules.h), the groups as isolate's policy.
+// The hook table list (kTables) and the group lookup over it (hook_rules.h), the groups as isolate's policy, and the
+// song-setup table (features/pitch/pitch.h).
 #include "features/arrangements/arrangements.h"
 #include "features/chords/chords.h"
 #include "features/clite/clite.h"
 #include "features/colours/colours.h"
-#include "features/diag/diag.h"
 #include "features/diagrams/diagrams.h"
 #include "features/extras/extras.h"
 #include "features/fretgrid/fretgrid.h"
@@ -17,31 +17,96 @@
 #include "features/psarc/psarc.h"
 #include "features/publish/publish.h"
 #include "features/scene/scene.h"
-#include "features/songend/songend.h"
 #include "features/string7/string7.h"
 #include "features/strings/strings.h"
-#include "features/testdrive/testdrive.h"
+#include "features/tones/tones.h"
 #include "features/tuner/tuner.h"
 #include "hook_rules.h"
 #include "platform/isolate.h"
 #include <cstring>
+#include <iterator>
 
 namespace {
 // One line per feature table (src/features/<name>/registration.cpp).
+// clang-format off: the RSXR_PRIVATE_* macros expand to table entries (src/features/extras/extras.h)
 const RsxrHookTable* const kTables[] = {
-    &kRsxrColourRefHooks,  &kRsxrDiagHooks,          &kRsxrSongEndHooks,     &kRsxrLoadProbeHooks,
-    &kRsxrCliteHooks,      &kRsxrPsarcHooks,         &kRsxrTunerHooks,       &kRsxrTunerCoreHooks,
-    &kRsxrColourHooks,     &kRsxrGlowHooks,          &kRsxrChordHooks,       &kRsxrDiagramHooks,
-    &kRsxrHeadstockHooks,  &kRsxrHeadstockCoreHooks, &kRsxrPublishHooks,     &kRsxrFretgridHooks,
-    &kRsxrNextgridHooks,   &kRsxrFretHooks,          &kRsxrStringsHooks,     &kRsxrSceneHooks,
-    &kRsxrString7Hooks,    &kRsxrPitchHooks,         &kRsxrPitchCoreHooks,   &kRsxrNslotHooks,
-    &kRsxrChordFrameHooks, &kRsxrFretgridCoreHooks,  &kRsxrTestVariantHooks, &kRsxrArrangementHooks,
-    &kRsxrNslotEightHooks, &kRsxrMenuLoadHooks,      &kRsxrNativeHooks,
-#if RSXR_PRIVATE
-    &kRsxrPrivateHooks,  // the private extras (src/features/extras/extras.h)
-#endif
+    &kRsxrColourRefHooks,
+    RSXR_PRIVATE_DIAG_HOOKS
+    &kRsxrCliteHooks,
+    &kRsxrPsarcHooks,
+    &kRsxrTunerHooks,
+    &kRsxrTunerCoreHooks,
+    &kRsxrColourHooks,
+    &kRsxrGlowHooks,
+    &kRsxrChordHooks,
+    &kRsxrDiagramHooks,
+    &kRsxrHeadstockHooks,
+    &kRsxrHeadstockCoreHooks,
+    &kRsxrPublishHooks,
+    &kRsxrFretgridHooks,
+    &kRsxrNextgridHooks,
+    &kRsxrFretHooks,
+    &kRsxrStringsHooks,
+    &kRsxrSceneHooks,
+    &kRsxrString7Hooks,
+    &kRsxrPitchHooks,
+    &kRsxrPitchCoreHooks,
+    &kRsxrNslotHooks,
+    &kRsxrChordFrameHooks,
+    RSXR_PRIVATE_TEST_HOOKS
+    &kRsxrArrangementHooks,
+    &kRsxrNslotEightHooks,
+    &kRsxrMenuLoadHooks,
+    &kRsxrNativeHooks,
+    &kRsxrToneHooks,
+    RSXR_PRIVATE_HOOKS  // the private extras (src/features/extras/extras.h), also the two above
 };
-constexpr size_t kTableCount = sizeof kTables / sizeof kTables[0];
+// clang-format on
+constexpr size_t kTableCount = std::size(kTables);
+
+// A song-setup row for a feature function that takes no arguments.
+template <void (*F)()>
+void NoArgs(void*, void*, const RsxrInt16Vec*) {
+    F();
+}
+
+void AllocSongStart(void*, void*, const RsxrInt16Vec*) {
+    RsxrAlloc_Snapshot("song start");  // leak audit ([debug] alloc_stats)
+}
+
+// The per-song work of the features, in the order song setup runs it (features/pitch/pitch.h RsxrSongStep).
+// clang-format off: one row per line
+const RsxrSongHook kSongHooks[] = {
+    {RsxrSongStep::Tuning, &NoArgs<&RsxrChord_OnSong>},  // chord statistics, frame marks
+    {RsxrSongStep::Reset, &NoArgs<&RsxrDiag_Reset>},
+    {RsxrSongStep::Reset, &NoArgs<&RsxrNeck_ResetLog>},
+    {RsxrSongStep::Reset, &NoArgs<&RsxrString7_ResetLog>},
+    {RsxrSongStep::Reset, &NoArgs<&RsxrFrets_ResetLog>},
+    {RsxrSongStep::Reset, &NoArgs<&RsxrPitch_ResetBends>},
+    {RsxrSongStep::Reset, &NoArgs<&RsxrHead_ResetLog>},
+    {RsxrSongStep::Detector, &RsxrSong_WidenDetector},  // C-lite: the song's detector width (publish_state.h)
+    {RsxrSongStep::Done, &NoArgs<&RsxrRamp_LogStats>},
+    {RsxrSongStep::Done, &AllocSongStart},
+};
+// clang-format on
+
+// The per-guitar work of the features (features/string7/string7.h). The frame rows keep this order: the edited
+// headstock model comes before the peg, which reads the peg locators the model moved.
+void (*const kGuitarFrame[])(const RsxrGuitarFrame&) = {
+    [](const RsxrGuitarFrame& f) { RsxrFrets_Frame(f.guitar, f.extended); },      // F2: the fret bars
+    [](const RsxrGuitarFrame& f) { RsxrAsset_HeadFrame(f.guitar, f.extended); },  // the edited headstock model
+    [](const RsxrGuitarFrame& f) { RsxrHead_Width(f.guitar, f.extended); },       // [neck] spacing_*
+    [](const RsxrGuitarFrame& f) { RsxrHead_Frame(f.guitar, f.want); },           // the added tuning peg
+    [](const RsxrGuitarFrame& f) { RsxrGs_Frame(f.guitar, f.gs); },               // the added string objects
+};
+
+void (*const kGuitarGone[])(const uint8_t*) = {
+    &RsxrAsset_ForgetGuitar,
+    &RsxrFrets_Forget,
+    [](const uint8_t* guitar) { RsxrPublish_GridForget(guitar); },
+};
+
+void (*const kStringsFreed[])(const uint8_t*) = {&RsxrAsset_ForgetStrings};
 
 // kRsxrGroups: the platform's integer groups to and from RsxrFeature.
 RsxrGroup OfSite(const char* id) {
@@ -83,3 +148,8 @@ RsxrFeature Rsxr_FeatureOf(const RsxrHook& h) {
 
 const RsxrGroupPolicy kRsxrGroups = {size_t(RsxrFeature::Count), &OfSite, &IsUnit, &Disable, &Disabled, &Name};
 const RsxrPlainHost kRsxrPlainHost = {&Rsxr_FindHook, &kRsxrGroups};
+const RsxrSongHooks kRsxrSongHooks = {kSongHooks, std::size(kSongHooks)};
+void(__cdecl* const kRsxrGsFreed)(void* gs) = &Rsxr_GuitarStringsFreed;
+void (*const kRsxrNsSongFreed)(void* song) = &RsxrDiagram_Drop;
+const RsxrGuitarHooks kRsxrGuitarHooks = {kGuitarFrame,           std::size(kGuitarFrame), kGuitarGone,
+                                          std::size(kGuitarGone), kStringsFreed,           std::size(kStringsFreed)};

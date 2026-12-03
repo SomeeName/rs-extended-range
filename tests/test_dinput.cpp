@@ -1,8 +1,11 @@
 #include "test.h"
 #include <windows.h>
 #define DIRECTINPUT_VERSION 0x0800
+#include "dinput_pipe.h"
 #include "dinput_wrap.h"
 #include <dinput.h>
+#include <string>
+#include <vector>
 
 namespace {
 volatile LONG g_createCalls = 0;
@@ -136,4 +139,23 @@ TEST(dinput_mouse_click_or_wheel_events_are_wheel_and_buttons_only) {
     CHECK(RsxrDinput_IsMouseClickOrWheel(DIMOFS_Z));
     CHECK(RsxrDinput_IsMouseClickOrWheel(DIMOFS_BUTTON0));
     CHECK(RsxrDinput_IsMouseClickOrWheel(DIMOFS_BUTTON7));
+}
+
+// A pipe line longer than the buffer is passed on in parts; the byte that did not fit starts the next part instead of
+// being dropped. '\r' is dropped and '\n' ends a line.
+TEST(dinput_pipe_lines_keep_the_byte_after_an_overflow) {
+    RsxrPipeLineSplitter lines;
+    std::vector<std::string> got;
+    const auto collect = [&](const char* line) {
+        got.emplace_back(line);
+    };
+    const std::string longLine = "o " + std::string(397, 'x');
+    const std::string input = longLine + "Z\r\nk 1E 1\n";
+
+    lines.Feed(input.data(), 2, collect);  // a line may arrive in several reads
+    lines.Feed(input.data() + 2, input.size() - 2, collect);
+    CHECK_EQ(got.size(), size_t(3));
+    CHECK(got[0] == longLine);
+    CHECK(got[1] == "Z");
+    CHECK(got[2] == "k 1E 1");
 }

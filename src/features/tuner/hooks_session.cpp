@@ -6,6 +6,7 @@
 #include "features/tuner/tuner.h"
 #include "model/instrument.h"
 #include "model/tuning.h"
+#include "platform/build.h"
 #include "platform/log.h"
 #include "platform/safecopy.h"
 #include "platform/seh.h"
@@ -21,6 +22,10 @@
 
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_native_tuner = 0;
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_tu8_labels[8] = {};
+
+void RsxrTuner8_Configure() {
+    g_rsxr_native_tuner = 1;
+}
 
 namespace {
 using rsxrtuner::g_state;
@@ -71,12 +76,20 @@ int SlotOf(const uint8_t* session) {
     }
 
     for (int slot = 0; slot < kSessions; ++slot) {
-        if (g_state.sessions[slot] == session) {
+        if (g_state.slots[slot].session == session) {
             return slot;
         }
     }
 
     return -1;
+}
+
+// The registry slot of `session` when it is a registered grown session with the magic, otherwise -1. No SEH: callers
+// guard.
+int GrownSlot(const uint8_t* session) {
+    const int slot = SlotOf(session);
+
+    return slot >= 0 && UncheckedRead<uint32_t>(session, rsxrtu::kMagicOff) == rsxrtu::kMagic ? slot : -1;
 }
 }  // namespace
 
@@ -95,10 +108,8 @@ extern "C" void __cdecl RsxrTuner8_InitSession(uint8_t* session) {
 
     if (!registered) {
         for (int slot = 0; slot < kSessions; ++slot) {
-            if (!g_state.sessions[slot]) {
-                g_state.sessions[slot] = session;
-                g_state.sessionFailed[slot] = false;
-                g_state.pending[slot] = rsxrtuner::Target{};
+            if (!g_state.slots[slot].session) {
+                g_state.slots[slot].Reset(session);
                 registered = true;
                 break;
             }
@@ -124,8 +135,7 @@ extern "C" uint32_t __cdecl RsxrTuner8_FreeSessionSize(uint8_t* session) {
     const int slot = SlotOf(session);
 
     if (slot >= 0) {
-        g_state.sessions[slot] = nullptr;
-        g_state.pending[slot] = rsxrtuner::Target{};
+        g_state.slots[slot].Reset(nullptr);
         return rsxrtu::kSessionSize;
     }
 
@@ -167,10 +177,10 @@ void rsxrtuner::SetLabels(const uint8_t* session) {  // game thread (SelectStrin
     }
 
     for (int s = 6; s < 8; ++s) {
-        char* label = g_state.extraLabel[slot][s - 6];
+        char* label = g_state.slots[slot].label[s - 6];
         const int midi = UncheckedRead<int>(session, rsxrtu::kOpen + 4 * s);
 
-        std::snprintf(label, sizeof g_state.extraLabel[0][0], "%s", rsxrtu::NoteName(midi));
+        std::snprintf(label, sizeof g_state.slots[0].label[0], "%s", rsxrtu::NoteName(midi));
         g_rsxr_tu8_labels[s] = reinterpret_cast<uintptr_t>(label);
     }
 }
@@ -178,7 +188,9 @@ void rsxrtuner::SetLabels(const uint8_t* session) {  // game thread (SelectStrin
 int RsxrTuner8_WrongEntries(RsxrWrongEnt* out, int max) {
     int n = 0;
 
-    for (const uint8_t* s : g_state.sessions) {
+    for (const rsxrtuner::SessionSlot& slot : g_state.slots) {
+        const uint8_t* s = slot.session;
+
         if (s && n < max && RsxrTuner8_IsNative(s)) {
             out[n++] = RsxrWrongEnt{const_cast<uint8_t*>(s), rsxrtuner::WrongThreshold(rsxrtuner::LowestOpen(s))};
         }
@@ -264,6 +276,34 @@ void WriteTarget(uint8_t* session, const int* offs, int n, const int extra[2], b
     rsxrtu::Order(n, session + rsxrtu::kOrder, bass);
     UncheckedField<uint8_t>(session, rsxrtu::kNative) = 1;
 }
+
+// The target's string count, and in `extBass` whether it is an extended bass: the song's keys (the guitar is often
+// not bound yet when the target arrives) or the guitar. A 5-string bass tunes five strings (six offsets in the
+// target).
+int TargetCount(const uint8_t* session, int n, int bassStrings, unsigned built, bool* extBass) {
+    const bool builtBass = GuitarIsBass(session) && rsxr::IsExtendedBass(built);
+
+    *extBass = rsxr::IsExtendedBass(bassStrings) || builtBass;
+
+    if (*extBass) {
+        return builtBass ? int(built) : bassStrings;
+    }
+
+    return n;
+}
+
+// Keeps the target in `pending` until the session's next method dispatch. False when the arrays cannot be read.
+bool KeepPending(rsxrtuner::Target& pending, const int* offs, const int extra[2], int n, bool extBass) {
+    if (!Rsxr_SafeCopyZero(pending.offsets, offs, sizeof pending.offsets) ||
+        !Rsxr_SafeCopyZero(pending.extra, extra, sizeof pending.extra)) {
+        return false;
+    }
+
+    pending.count = n;
+    pending.bass = extBass ? n : 0;
+
+    return true;
+}
 }  // namespace
 
 bool RsxrTuner8_Apply(uint8_t* session, const int* offs, int n, const int extra[2], int bassStrings) {
@@ -272,9 +312,9 @@ bool RsxrTuner8_Apply(uint8_t* session, const int* offs, int n, const int extra[
     }
 
     __try {
-        const int slot = SlotOf(session);
+        const int slot = GrownSlot(session);
 
-        if (slot < 0 || UncheckedRead<uint32_t>(session, rsxrtu::kMagicOff) != rsxrtu::kMagic) {
+        if (slot < 0) {
             if (n > 6 || bassStrings) {
                 rsxrtuner::Log(
                     "tuner8: session %p is not a grown 380h session - %d-string target (extended bass %d) -> "
@@ -286,17 +326,13 @@ bool RsxrTuner8_Apply(uint8_t* session, const int* offs, int n, const int extra[
         }
 
         const bool was = UncheckedRead<uint8_t>(session, rsxrtu::kNative) != 0;
-        auto& pending = g_state.pending[slot];
+        auto& pending = g_state.slots[slot].pending;
 
         pending = rsxrtuner::Target{};
         const unsigned built = RsxrTuner8_GuitarCount(session);
-        // An extended bass: the song's keys (the guitar is often not bound yet when the target arrives) or the guitar.
-        const bool builtBass = GuitarIsBass(session) && rsxr::IsExtendedBass(built);
-        const bool extBass = rsxr::IsExtendedBass(bassStrings) || builtBass;
+        bool extBass = false;
 
-        if (extBass) {
-            n = builtBass ? int(built) : bassStrings;  // a 5-string bass tunes five strings (six offsets in the target)
-        }
+        n = TargetCount(session, n, bassStrings, built, &extBass);
         // A 6-string target on a stock session runs the game's code - unless the guitar is built with 7/8 strings
         // (the stock methods loop to InstrumentInfo +0Bh over six-slot arrays).
         if (!rsxrtu::GoesNative(n, was, extBass ? unsigned(n) : built, extBass)) {
@@ -307,21 +343,13 @@ bool RsxrTuner8_Apply(uint8_t* session, const int* offs, int n, const int extra[
             return false;
         }
 
-        if (!Rsxr_SafeCopyZero(pending.offsets, offs, sizeof pending.offsets) ||
-            !Rsxr_SafeCopyZero(pending.extra, extra, sizeof pending.extra)) {
-            return false;
-        }
-
-        pending.count = n;
-        pending.bass = extBass ? n : 0;
-
-        if (!CanGoNative(session, UncheckedRead<uint8_t*>(session, rsxrtu::kGuitar), was, n)) {
+        if (!KeepPending(pending, offs, extra, n, extBass) ||
+            !CanGoNative(session, UncheckedRead<uint8_t*>(session, rsxrtu::kGuitar), was, n)) {
             return false;
         }
 
         if (n <= 6 && !was) {
-            rsxrtuner::Log("tuner8: session %p - %d-string target on a guitar built with %d strings -> native session "
-                           "(fix/menutuner)",
+            rsxrtuner::Log("tuner8: session %p - %d-string target on a guitar built with %d strings -> native session",
                            session, n, int(built));
         }
 
@@ -366,13 +394,13 @@ bool RsxrTuner8_EnsureNative(uint8_t* session, const char* where) {
     }
 
     __try {
-        const int slot = SlotOf(session);
+        const int slot = GrownSlot(session);
 
-        if (slot < 0 || UncheckedRead<uint32_t>(session, rsxrtu::kMagicOff) != rsxrtu::kMagic) {
+        if (slot < 0) {
             return false;
         }
 
-        const rsxrtuner::Target pending = g_state.pending[slot];
+        const rsxrtuner::Target pending = g_state.slots[slot].pending;
 
         if (pending.count) {
             if (!RsxrTuner8_Apply(session, pending.offsets, pending.count, pending.extra, pending.bass)) {
@@ -384,7 +412,7 @@ bool RsxrTuner8_EnsureNative(uint8_t* session, const char* where) {
                 // TS8F1 selects the new lowest string and SelectString repeats the tolerance / detector setup.
                 using EnterCheckFn = void(__thiscall*)(uintptr_t, uint8_t*);
 
-                reinterpret_cast<EnterCheckFn>(g_state.enterCheck)(0, session);
+                reinterpret_cast<EnterCheckFn>(Rsxr_GameVA(uint32_t(g_state.enterCheck)))(0, session);
             }
 
             return true;
@@ -404,14 +432,13 @@ bool RsxrTuner8_EnsureNative(uint8_t* session, const char* where) {
         const int extra[2] = {0, 0};
 
         if (RsxrTuner8_Apply(session, offs, 6, extra)) {
-            RsxrLog("tuner8: session %p was a stock session on a guitar built with %u strings - native before %s "
-                    "(fix/menutuner)",
+            RsxrLog("tuner8: session %p was a stock session on a guitar built with %u strings - native before %s",
                     session, built, where ? where : "?");
             return true;
         }
 
-        if (!g_state.sessionFailed[slot]) {  // game thread: one failure line per registered session
-            g_state.sessionFailed[slot] = true;
+        if (!g_state.slots[slot].failed) {  // game thread: one failure line per registered session
+            g_state.slots[slot].failed = true;
             RsxrLog(
                 "tuner8: session %p on a guitar built with %u strings could NOT be made native before %s - the stock "
                 "six-slot tuner runs: REPORT THIS",
@@ -421,9 +448,4 @@ bool RsxrTuner8_EnsureNative(uint8_t* session, const char* where) {
     }
 
     return false;
-}
-
-// features/pitch/pitch.h: a profile re-apply keeps the song's extra strings while the native tuner is on.
-int RsxrPitch_KeepSongTuning() {
-    return g_rsxr_native_tuner ? 1 : 0;
 }

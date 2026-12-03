@@ -129,6 +129,29 @@ TEST(present_reset_runs_before_and_after_callbacks) {
     RsxrPresent_UninstallForTests();
 }
 
+// The Present hook that startup installs for force_colourblind when the overlay is off has no Reset callbacks.
+TEST(present_hook_with_only_a_present_callback_passes_reset_through) {
+    Device d;
+    if (!rsxrd3d::Have(d)) {
+        return;
+    }
+
+    Begin();
+    RsxrPresentCallbacks cb{};
+
+    cb.onPresent = OnPresent;
+    CHECK(RsxrPresent_InstallOn(d.dev, cb));
+    D3DPRESENT_PARAMETERS pp = Params();
+
+    CHECK(SUCCEEDED(d.dev->Reset(&pp)));
+    CHECK(SUCCEEDED(d.dev->Present(nullptr, nullptr, nullptr, nullptr)));
+    CHECK(SUCCEEDED(d.dev->Present(nullptr, nullptr, nullptr, nullptr)));
+    CHECK_EQ(g_presents, 2);
+    CHECK_EQ(g_before + g_after + g_disabled, 0);
+    CHECK_EQ(RsxrPresent_Faults(), 0ul);
+    RsxrPresent_UninstallForTests();
+}
+
 TEST(present_fault_in_the_callback_is_contained_and_sticky) {
     Device d;
     if (!rsxrd3d::Have(d)) {

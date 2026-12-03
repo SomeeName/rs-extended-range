@@ -2,6 +2,7 @@
 #include "features/tuner/hooks.h"
 #include "features/tuner/state.h"
 #include "features/tuner/tuningname.h"
+#include "features/tuner/tuningsort.h"
 #include "model/gamestring.h"
 #include "model/manifest.h"
 #include "platform/log.h"
@@ -93,6 +94,30 @@ int ReadBass(void* tuning, int t[6]) {
     }
 
     return JsonOffset(tuning, rsxrtn::kKeyBass5, &b) ? 6 : 5;
+}
+
+// The extended tuning of a Tuning object, as the song list (TJ) and the arrangement names (TUT) read it.
+struct Extended {
+    int t[8];    // string0..5, RsxrString6, RsxrString7
+    int bass;    // 5 / 6: a 5/6-string bass chart
+    bool eight;  // an 8-string chart
+};
+
+// A 7/8-string or 5/6-string bass Tuning object: true and *e filled. Anything else: false (stock).
+bool ReadExtended(void* tuning, Extended* e) {
+    *e = Extended{};
+
+    const bool seven = ReadSeven(tuning, e->t);
+
+    e->bass = seven ? 0 : ReadBass(tuning, e->t);
+
+    if (!seven && !e->bass) {
+        return false;
+    }
+
+    e->eight = seven && JsonOffset(tuning, rsxrtn::kKey8, &e->t[7]);
+
+    return true;
 }
 
 // The game's 0x18-byte string: inline 16 bytes at +0 while +14h == &+10h, else the data pointer
@@ -239,7 +264,7 @@ std::string Localise(const std::string& token) {
 std::string Offsets(const int t[7]) {
     char b[96];
 
-    std::snprintf(b, sizeof b, "%d %d %d %d %d %d | 7th %d", t[0], t[1], t[2], t[3], t[4], t[5], t[6]);
+    std::snprintf(b, sizeof b, "%d %d %d %d %d %d | extra %d", t[0], t[1], t[2], t[3], t[4], t[5], t[6]);
 
     return b;
 }
@@ -299,21 +324,19 @@ extern "C" uint32_t __cdecl Rsxr_TnJsonPre(void* raw, void* disp, void* json, in
         return 0;
     }
 
-    int t[7] = {};
-    const bool seven = ReadSeven(json, t);
-    const int bass = seven ? 0 : ReadBass(json, t);  // a 5/6-string bass chart
+    Extended e;
 
-    if (!seven && !bass) {
+    if (!ReadExtended(json, &e)) {
         return 0;
     }
 
     const uint32_t h = Open(raw, disp, cents);
 
     if (NameCall* c = Get(h)) {
-        c->seven = true;
-        c->bass = bass;
-        c->eight = seven && JsonOffset(json, rsxrtn::kKey8, &c->t8);  // an 8-string chart
-        std::memcpy(c->t, t, sizeof t);
+        c->extended = true;
+        c->bass = e.bass;
+        c->eight = e.eight;
+        std::memcpy(c->t, e.t, sizeof e.t);
     }
 
     return h;
@@ -327,8 +350,7 @@ extern "C" void __cdecl Rsxr_TnJsonPost(uint32_t h) {
 
     try {
         const std::string raw0 = StrRead(c->raw), disp0 = StrRead(c->disp);
-        const int t8[8] = {c->t[0], c->t[1], c->t[2], c->t[3], c->t[4], c->t[5], c->t[6], c->t8};
-        const std::string known = KnownFor(t8, c->bass, c->eight, 0, false);
+        const std::string known = KnownFor(c->t, c->bass, c->eight, 0, false);
         std::string raw = raw0, disp;
 
         if (!known.empty()) {
@@ -352,6 +374,39 @@ extern "C" void __cdecl Rsxr_TnJsonPost(uint32_t h) {
     Close(c);
 }
 
+// ---- TSUM / TFLT: sorting and filtering by tuning (tuningsort.h) ----
+extern "C" uint32_t __cdecl Rsxr_TnSortKind(void* json) {
+    if (!g_rsxr_tn_on || !json) {
+        return 0;
+    }
+
+    int t[7] = {};
+
+    if (ReadSeven(json, t)) {
+        int t7 = 0;
+        const bool eight = JsonOffset(json, rsxrtn::kKey8, &t7);
+
+        return rsxrtn::SortPack(eight ? rsxrtn::kSortEight : rsxrtn::kSortSeven, t[6], t7);
+    }
+
+    const int bass = ReadBass(json, t);
+
+    return bass ? rsxrtn::SortPack(bass == 6 ? rsxrtn::kSortBass6 : rsxrtn::kSortBass5, 0, 0) : 0;
+}
+
+extern "C" void __cdecl Rsxr_TnSortPost(uint32_t packed, int* sum, void* key) {
+    int stock = 0;
+
+    if (!packed || !sum || !key || !Rsxr_SafeCopy(&stock, sum, sizeof stock)) {
+        return;
+    }
+
+    const int moved = rsxrtn::SortSum(packed, stock);
+
+    Rsxr_SafeStore(sum, &moved, sizeof moved);
+    Assign(key, rsxrtn::SortKey(packed, StrRead(key)));
+}
+
 // ---- TU / TUT: 0x56C300 ----
 extern "C" uint32_t __cdecl Rsxr_TnUuidPre(void* out) {
     if (!g_rsxr_tn_on || !out) {
@@ -367,7 +422,7 @@ extern "C" void __cdecl Rsxr_TnUuidTuning(void* tuning, void* attributes) {
     for (uint32_t h = g_nameCalls.top; h; h = g_nameCalls.entries[h - 1].previous) {
         NameCall& x = g_nameCalls.entries[h - 1];
 
-        if (!x.raw && !x.seven) {
+        if (!x.raw && !x.extended) {
             c = &x;
             break;
         }
@@ -377,21 +432,19 @@ extern "C" void __cdecl Rsxr_TnUuidTuning(void* tuning, void* attributes) {
         return;
     }
 
-    int t[7] = {};
-    const bool seven = ReadSeven(tuning, t);
-    const int bass = seven ? 0 : ReadBass(tuning, t);  // a 5/6-string bass chart
+    Extended e;
 
-    if (!seven && !bass) {
+    if (!ReadExtended(tuning, &e)) {
         return;
     }
 
     double cents = 0.0;
 
     c->cents = JsonNumber(attributes, "CentOffset", &cents) && cents > -1200.0 && cents < 1200.0 ? int(cents) : 0;
-    std::memcpy(c->t, t, sizeof t);
-    c->seven = true;
-    c->bass = bass;
-    c->eight = seven && JsonOffset(tuning, rsxrtn::kKey8, &c->t8);  // an 8-string chart
+    std::memcpy(c->t, e.t, sizeof e.t);
+    c->extended = true;
+    c->bass = e.bass;
+    c->eight = e.eight;
 }
 
 // TUT - 0x56C408 in 0x56C300: EDI = the arrangement's Tuning object, [ebp-88h] = its Attributes.
@@ -410,10 +463,9 @@ extern "C" void __cdecl Rsxr_TnUuidPost(uint32_t h) {
     }
 
     try {
-        if (c->seven) {
+        if (c->extended) {
             const std::string stock = StrRead(c->disp);
-            const int t8[8] = {c->t[0], c->t[1], c->t[2], c->t[3], c->t[4], c->t[5], c->t[6], c->t8};
-            std::string out = KnownFor(t8, c->bass, c->eight, c->cents, true);
+            std::string out = KnownFor(c->t, c->bass, c->eight, c->cents, true);
 
             if (out.empty()) {
                 const std::string mark = MarkFor(StringCount(c->bass, c->eight));
@@ -440,9 +492,13 @@ extern "C" uint32_t __cdecl Rsxr_TnArrayPre(void* out, const int* offs, uint32_t
         return 0;
     }
 
+    rsxrtuner::Key k{};
     int t[8] = {};
-    const bool seven = RsxrTuner_SevenFor(offs, &t[6]);
-    const int bass = seven ? 0 : RsxrTuner_BassFor(offs);  // a 5/6-string bass arrangement
+
+    RsxrTuner_KeyFor(offs, &k);
+
+    const bool seven = k.found;
+    const int bass = k.bass;  // a 5/6-string bass arrangement
 
     if (!seven && !bass) {
         return 0;
@@ -451,7 +507,14 @@ extern "C" uint32_t __cdecl Rsxr_TnArrayPre(void* out, const int* offs, uint32_t
         return 0;
     }
 
-    const bool eight = seven && RsxrTuner_EighthFor(offs, &t[7]);  // an 8-string arrangement: its own name (Name8)
+    const bool eight = k.found7;  // an 8-string arrangement: its own name (Name8)
+
+    if (seven) {
+        t[6] = k.t6;
+    }
+    if (eight) {
+        t[7] = k.t7;
+    }
 
     try {
         const std::string name = KnownFor(t, bass, eight, 0, false);

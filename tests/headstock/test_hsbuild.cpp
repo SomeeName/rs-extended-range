@@ -330,7 +330,7 @@ TEST(hsbuild_release_template_defaults_build_and_repair_complete_sets) {
         std::ofstream out(ini, std::ios::binary);
 
         // The release template writes all four defaults explicitly, including on existing installations.
-        out << "[assets]\r\nheadstock7=1\r\nselfbuild=1\r\ndir=rsxr\\headstock\\\r\n"
+        out << "[assets]\r\nheadstocks=1\r\nselfbuild=1\r\ndir=rsxr\\headstock\\\r\n"
                "headstock7_file=rsxr_inline7.nif\r\nheadstock8_file=rsxr_inline8.nif\r\n"
                "headstock7_file_lh=rsxr_inline7_lh.nif\r\nheadstock8_file_lh=rsxr_inline8_lh.nif\r\n";
     }
@@ -338,10 +338,10 @@ TEST(hsbuild_release_template_defaults_build_and_repair_complete_sets) {
     Put(root / "rsxr_headstock.bin", rh);
     Put(root / "rsxr_headstock_lh.bin", lh);
     RsxrAsset_Configure(ini.c_str());
-    CHECK(rsxrhead::g_head.sbWanted && rsxrhead::g_head.sbWantedLh);
+    CHECK(rsxrhead::g_head.hands[rsxrhead::kRight].sbWanted && rsxrhead::g_head.hands[rsxrhead::kLeft].sbWanted);
     CHECK(rsxrasset::g_config.sbProtected.empty());
 
-    if (!rsxrhead::g_head.sbWanted || !rsxrhead::g_head.sbWantedLh) {
+    if (!rsxrhead::g_head.hands[rsxrhead::kRight].sbWanted || !rsxrhead::g_head.hands[rsxrhead::kLeft].sbWanted) {
         RsxrAsset_Configure(nullptr);
         std::filesystem::remove_all(root);
         return;
@@ -349,10 +349,10 @@ TEST(hsbuild_release_template_defaults_build_and_repair_complete_sets) {
 
     std::string note;
 
-    if (rsxrhead::g_head.sbWanted) {
+    if (rsxrhead::g_head.hands[rsxrhead::kRight].sbWanted) {
         CHECK(RsxrHs_Ensure(rh, dir, ReadXY, true, note, rsxrasset::g_config.sbProtected) == RsxrHsResult::Built);
     }
-    if (rsxrhead::g_head.sbWantedLh) {
+    if (rsxrhead::g_head.hands[rsxrhead::kLeft].sbWanted) {
         CHECK(RsxrHs_Ensure(lh, dir, ReadXY, true, note, rsxrasset::g_config.sbProtected) == RsxrHsResult::Built);
     }
 
@@ -364,7 +364,7 @@ TEST(hsbuild_release_template_defaults_build_and_repair_complete_sets) {
     CHECK(RsxrAsset_SelfBuild(root.c_str(), dir.c_str(), RsxrHsKit::Guitar));
     CHECK(RsxrAsset_SelfBuild(root.c_str(), dir.c_str(), RsxrHsKit::GuitarLh));
     RsxrAsset_Configure(ini.c_str());
-    CHECK(!rsxrhead::g_head.sbWanted && !rsxrhead::g_head.sbWantedLh);
+    CHECK(!rsxrhead::g_head.hands[rsxrhead::kRight].sbWanted && !rsxrhead::g_head.hands[rsxrhead::kLeft].sbWanted);
     std::vector<rsxrhs::Expected> outputs;
     std::string error;
 
@@ -380,8 +380,8 @@ TEST(hsbuild_release_template_defaults_build_and_repair_complete_sets) {
                     Put(path, {});
                 }
                 RsxrAsset_Configure(ini.c_str());
-                CHECK(rsxrhead::g_head.sbWantedLh);
-                CHECK(rsxrhead::g_head.sbWanted == (package == rh));
+                CHECK(rsxrhead::g_head.hands[rsxrhead::kLeft].sbWanted);
+                CHECK(rsxrhead::g_head.hands[rsxrhead::kRight].sbWanted == (package == rh));
                 CHECK(RsxrHs_Ensure(package, dir, ReadXY, true, note, rsxrasset::g_config.sbProtected) ==
                       RsxrHsResult::Built);
                 CHECK_EQ(Read(path), rsxrhs::Bytes{'x'});
@@ -393,7 +393,7 @@ TEST(hsbuild_release_template_defaults_build_and_repair_complete_sets) {
     Put(dir / "rsxr_inline8.nif", {'o', 'l', 'd'});
     std::filesystem::remove(dir / "rsxr_headstock.bin.stamp");
     RsxrAsset_Configure(ini.c_str());
-    CHECK(rsxrhead::g_head.sbWanted);
+    CHECK(rsxrhead::g_head.hands[rsxrhead::kRight].sbWanted);
     CHECK(RsxrHs_Ensure(rh, dir, ReadXY, true, note, rsxrasset::g_config.sbProtected) == RsxrHsResult::Built);
     CHECK_EQ(Read(dir / "rsxr_inline8.nif"), rsxrhs::Bytes{'x'});
     RsxrAsset_Configure(nullptr);

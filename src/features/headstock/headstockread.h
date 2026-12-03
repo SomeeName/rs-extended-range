@@ -2,6 +2,9 @@
 #include <cstdint>
 #include <vector>
 
+// The largest model or texture file the headstock code reads into memory (64 MiB).
+constexpr uint32_t kRsxrHeadstockMaxFile = 64u << 20;
+
 // Fixed headstock inputs only, read into memory after the game's VFS is ready.
 // Unknown build, unready VFS, read fault or oversized entry: false, empty outputs.
 bool RsxrHeadstockRead_HeadstockTemplates(std::vector<uint8_t>& guitar, std::vector<uint8_t>& peg);

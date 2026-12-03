@@ -223,7 +223,7 @@ Status ParseChdt(const Context& x, Cursor& c) {
 
         c.Get(&f);
         c.Get(&g);
-        if (!(f == -1 || (f >= 0 && f <= kMaxFret)) || g < -1 || g > 4 || (f == -1 && g != -1)) {
+        if (!(f == -1 || (f >= 0 && f <= kMaxFret)) || g < -1 || g > kMaxFinger || (f == -1 && g != -1)) {
             return Fail(Status::Invalid, x.why, x.whyLen, "CHDT template %zu: fret %d finger %d",
                         i / out->strings.size(), f, g);
         }
@@ -325,7 +325,7 @@ Status ParseSection(const Context& x, const uint8_t* p, uint32_t bsize, uint32_t
         return Fail(Status::Invalid, x.why, x.whyLen, "section %.4s twice", reinterpret_cast<const char*>(id));
     }
 
-    if ((!isStrs && !isChdt && !isChnt) || ver != 1) {
+    if ((!isStrs && !isChdt && !isChnt) || ver != kSectionVersion) {
         if (flags & kFlagCritical) {
             return Fail(Status::Unsupported, x.why, x.whyLen, "critical section %.4s v%u",
                         reinterpret_cast<const char*>(id), ver);

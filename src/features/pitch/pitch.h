@@ -39,6 +39,27 @@ extern "C" __declspec(dllexport) void __cdecl RsxrPitch_BassDetector(uint8_t* de
 // Per song (song setup): the low B / high C bend holds of the last song (a new note may reuse an address).
 void RsxrPitch_ResetBends();
 
+// Song setup (Rsxr_OnSongTuning) runs the other features' per-song work from a table, the way the hook tables are
+// listed. Each step runs its rows in table order at one point of the song setup: Tuning after the status panel,
+// Reset after the side store, Detector after the session's guitar is read, Done after the song setup log line.
+enum class RsxrSongStep { Tuning, Reset, Detector, Done };
+
+struct RsxrSongHook {
+    RsxrSongStep step;
+    void (*fn)(void* session, void* detector, const RsxrInt16Vec* tuning);
+};
+
+struct RsxrSongHooks {
+    const RsxrSongHook* rows;
+    size_t count;
+};
+
+// The table (src/registry.cpp).
+extern const RsxrSongHooks kRsxrSongHooks;
+// At startup, before any site is patched: the native pitch storage goes on (mandatory since 1.0) when MSVCR100's
+// _msize is found (g_rsxr_fn_msize), and stays off with a log line when it is not.
+void RsxrPitch_Configure();
+
 // ---- its state per detector / matcher (sidestore.cpp) ----
 // 7-string state per game object, keyed by the address of the object's 6-entry tuning array
 // (detector + 0x1340, matcher + 0x44). Thread-safe.
@@ -92,6 +113,21 @@ constexpr uint32_t kDetOpen6 = 0x134C;   // stock int16 openMidi[6]
 // song7, song6, pause tuner, menu tuner: 34 tail writes): peak 2 registered objects (one matcher, one detector, the
 // same two all session), 0 evictions. 128 = the floor of the margin (at least 4 x the peak, at least 128).
 constexpr unsigned kTailedMax = 128;
+
+// RsxrPitch_Tailed's kind: which of the two objects carries the tail.
+constexpr uint32_t kTailMatcher = 0;
+constexpr uint32_t kTailDetector = 1;
+
+// Where an object keeps its tail: the block size it needs, the magic and the tuning8 offsets.
+struct TailLayout {
+    uint32_t kind;
+    uint32_t size;
+    uint32_t magic;
+    uint32_t tuning8;
+};
+
+constexpr TailLayout kMatTail = {kTailMatcher, kMatSize, kMatMagic, kMatTuning8};
+constexpr TailLayout kDetTail = {kTailDetector, kDetSize, kDetMagic, kDetTuning8};
 }  // namespace rsxrp
 
 extern "C" {
@@ -120,11 +156,10 @@ __declspec(dllexport) void __cdecl RsxrPitch_DetFloor(uint8_t* det, int reset);
 __declspec(dllexport) void __cdecl RsxrPitch_FloorLog(uint8_t* det, int floor, int want, int lowest, int reset);
 __declspec(dllexport) void __cdecl RsxrPitch_MatNew(uint8_t* m);                           // PM0
 __declspec(dllexport) void __cdecl RsxrPitch_MatTuned(uint8_t* m, const RsxrInt16Vec* v);  // PM1
-// Whether a profile re-apply keeps the song's extra strings (features/tuner/hooks_session.cpp: native tuner on).
-int RsxrPitch_KeepSongTuning();
 // PC1-PC4, the publication (strings >= 6 only): 1 = `obj` has a valid tail - the DLL wrote it (the registry of tailed
 // allocations, filled only after _msize saw the native block size, so nothing past a stock-size block is read) and
-// it carries the magic. kind 0 = matcher, 1 = detector. Light-safe: no CRT call, no x87/SSE instruction.
+// it carries the magic. kind: rsxrp::kTailMatcher (0) or kTailDetector (1). Light-safe: no CRT call, no x87/SSE
+// instruction.
 __declspec(dllexport) int __cdecl RsxrPitch_Tailed(uint8_t* obj, uint32_t kind);
 // Empties the registry of tailed allocations (tests).
 void RsxrPitch_ClearTailed();

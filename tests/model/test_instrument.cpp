@@ -4,6 +4,7 @@
 #include "model/tuning.h"
 #include "test.h"
 #include <cstring>
+#include <iterator>
 
 // Catches: a bass check that also matches guitar (0/1) or another instrument code.
 TEST(model_is_bass_kind_matches_only_the_bass_code) {
@@ -65,9 +66,43 @@ TEST(model_slot_limits_and_guitar_strings) {
     const size_t entries[] = {0, 4, 5, 6, 7, 8, 9, 100};
     const unsigned want[] = {6, 6, 6, 6, 7, 8, 6, 6};
 
-    for (size_t i = 0; i < sizeof entries / sizeof entries[0]; ++i) {
+    for (size_t i = 0; i < std::size(entries); ++i) {
         CHECK_EQ(rsxr::GuitarStrings(entries[i]), want[i]);
     }
+}
+
+// Catches: a clamp that uses the other instrument's limits or lets a count outside them through.
+TEST(model_clamp_strings) {
+    const unsigned counts[] = {0, 3, 4, 5, 6, 7, 8, 9, 255};
+    const unsigned bass[] = {4, 4, 4, 5, 6, 6, 6, 6, 6};
+    const unsigned guitar[] = {6, 6, 6, 6, 6, 7, 8, 8, 8};
+
+    for (size_t i = 0; i < std::size(counts); ++i) {
+        CHECK_EQ(rsxr::ClampStrings(true, counts[i]), bass[i]);
+        CHECK_EQ(rsxr::ClampStrings(false, counts[i]), guitar[i]);
+    }
+}
+
+// Catches: a NativeIndex that is not the inverse of NativeSlot, or that accepts a slot the string count does not use.
+TEST(model_native_index_inverts_native_slot) {
+    for (int bass = 0; bass < 2; ++bass) {
+        for (int count = 0; count <= 9; ++count) {
+            const bool valid = rsxr::NativeSlot(bass != 0, count, 0) >= 0;
+
+            for (int i = 0; i < count; ++i) {
+                const int slot = rsxr::NativeSlot(bass != 0, count, i);
+
+                CHECK_EQ(rsxr::NativeIndex(bass != 0, count, slot), valid ? i : -1);
+            }
+
+            CHECK_EQ(rsxr::NativeIndex(bass != 0, count, -1), -1);
+            CHECK_EQ(rsxr::NativeIndex(bass != 0, count, count), -1);
+        }
+    }
+
+    CHECK_EQ(rsxr::NativeIndex(false, 7, 6), 0);
+    CHECK_EQ(rsxr::NativeIndex(false, 8, 7), 0);
+    CHECK_EQ(rsxr::NativeIndex(true, 5, 4), 0);
 }
 
 // Catches: an open-MIDI table edit that breaks the extended strings (guitar low B / F#, bass low B / high C), whose

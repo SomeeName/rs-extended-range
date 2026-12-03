@@ -21,4 +21,7 @@ struct RsxrSite {
     int targetRelSize;       // 1 or 4
     int targetInsnEnd;       // offset of the end of that branch instruction from the site
     const char* write = "";  // Bytes: the bytes written over `expect`, "" otherwise
+    // Byte offsets ("2 9") of 4-byte image addresses in `expect` and `write`, stored at the preferred base: the load
+    // offset is added at run time (platform/build.h). Only the Learn & Play table (ASLR) has them.
+    const char* relocs = "";
 };

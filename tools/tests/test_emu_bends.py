@@ -18,19 +18,19 @@ from emu_harness import (
     ALL_REGS,
     DATA,
     Emu,
-    S7_EBP,
-    S7_MEM,
-    S7_REGS,
+    EXT_EBP,
+    EXT_MEM,
+    EXT_REGS,
     TEXT_VA,
     game_text,
-    needs_emu,
-    run_s7_site,
+    run_ext_site,
     site_target,
     site_va,
     stack,
 )
+from game_requirements import requires_emu
 
-pytestmark = needs_emu
+pytestmark = requires_emu
 
 
 # ---- BD1-BD4: perStringMode (bend direction) guards, string 6 -> string 0's mode ----
@@ -51,7 +51,7 @@ def bend_setup(emu: Emu):
     emu.uc.mem_write(BEND_MEM + 0x100, bytes(info))
     emu.uc.mem_write(BEND_MEM + 0x200, bytes(guitar))
     emu.uc.mem_write(BEND_MEM + 0x300, bytes(session))
-    emu.uc.mem_write(S7_EBP - 0x18, struct.pack("<I", 0xDEAD))
+    emu.uc.mem_write(EXT_EBP - 0x18, struct.pack("<I", 0xDEAD))
 
 
 # sid -> (string register, extra regs, join address of the body, how to read the chosen mode)
@@ -62,7 +62,7 @@ BEND_SITES = {
         UC_X86_REG_EBX,
         {UC_X86_REG_EAX: BEND_MEM + 0x200},
         0x7A7672,
-        lambda e: struct.unpack("<I", e.read(S7_EBP - 0x18, 4))[0],
+        lambda e: struct.unpack("<I", e.read(EXT_EBP - 0x18, 4))[0],
     ),
 }
 
@@ -73,7 +73,7 @@ def run_bend(emu: Emu, sid: str, string: int, until: int):
         reg, regs = UC_X86_REG_ECX, {UC_X86_REG_EAX: BEND_MEM + 0x100}
     else:
         reg, regs, _, _ = BEND_SITES[sid]
-    emu.run(site_va(sid), until, {**S7_REGS, **regs, reg: 0xAB00 | string})
+    emu.run(site_va(sid), until, {**EXT_REGS, **regs, reg: 0xAB00 | string})
     return emu.regs(*ALL_REGS)
 
 
@@ -124,24 +124,24 @@ def test_n18_n19_join_offsets():
 @pytest.mark.parametrize("count", [4, 6])
 @pytest.mark.parametrize("string", [0, 3, 5, 6, 7, 0xFF])
 @pytest.mark.parametrize("fret", [5, 0xFF])
-def test_n18_bend_without_a_7th_string_is_stock(emus, s7_state, string, count, fret):
+def test_n18_bend_without_a_7th_string_is_stock(emus, ext_state, string, count, fret):
     info = bytearray(0x40)
     info[0x0B] = count
     va = site_va("N18")
     until = va + 9 if string < count else site_target("N18")
     out = []
     for emu in emus:
-        emu.uc.mem_write(S7_MEM + 0x400, bytes(info))
-        emu.uc.mem_write(S7_EBP - 0x64, struct.pack("<f", 0.5))
+        emu.uc.mem_write(EXT_MEM + 0x400, bytes(info))
+        emu.uc.mem_write(EXT_EBP - 0x64, struct.pack("<f", 0.5))
         emu.run(
             va,
             until,
             {
-                **S7_REGS,
+                **EXT_REGS,
                 UC_X86_REG_EAX: 0xAB00 | string,
                 UC_X86_REG_EDX: 0xCD00 | fret,
-                UC_X86_REG_ESI: S7_MEM + 0x400,
-                UC_X86_REG_ECX: S7_MEM + 0x180,
+                UC_X86_REG_ESI: EXT_MEM + 0x400,
+                UC_X86_REG_ECX: EXT_MEM + 0x180,
             },
         )
         out.append((emu.regs(*ALL_REGS), emu.fpu_top()))
@@ -151,22 +151,22 @@ def test_n18_bend_without_a_7th_string_is_stock(emus, s7_state, string, count, f
 @pytest.mark.parametrize("sid", ["N19", "N20"])
 @pytest.mark.parametrize("count", [4, 6])
 @pytest.mark.parametrize("string", [0, 3, 5, 6, 7])
-def test_n19_n20_release_without_a_7th_string_is_stock(emus, s7_state, sid, string, count):
+def test_n19_n20_release_without_a_7th_string_is_stock(emus, ext_state, sid, string, count):
     info = bytearray(0x40)
     info[0x0B] = count
     va = site_va(sid)
     until = va + 5 if string < count else site_target(sid)
     out = []
     for emu in emus:
-        emu.uc.mem_write(S7_MEM + 0x400, bytes(info))
+        emu.uc.mem_write(EXT_MEM + 0x400, bytes(info))
         emu.run(
             va,
             until,
             {
-                **S7_REGS,
+                **EXT_REGS,
                 UC_X86_REG_EAX: 0xAB00 | string,
-                UC_X86_REG_EDX: S7_MEM + 0x400,
-                UC_X86_REG_ECX: S7_MEM + 0x180,
+                UC_X86_REG_EDX: EXT_MEM + 0x400,
+                UC_X86_REG_ECX: EXT_MEM + 0x180,
             },
         )
         out.append((emu.regs(*ALL_REGS), emu.fpu_top()))
@@ -177,19 +177,14 @@ def test_n19_n20_release_without_a_7th_string_is_stock(emus, s7_state, sid, stri
 
 
 @pytest.mark.parametrize("count", [4, 6])
-def test_n21_ghost_request_count(emus, s7_state, count):
+def test_n21_ghost_request_count(emus, ext_state, count):
     profile = bytearray(0x40)
     profile[0x38] = count
-    stock, patched = run_s7_site(
-        emus, "N21", {UC_X86_REG_ECX: S7_MEM, UC_X86_REG_EAX: 0xA0A0}, {S7_MEM: bytes(profile)}
+    stock, patched = run_ext_site(
+        emus, "N21", {UC_X86_REG_ECX: EXT_MEM, UC_X86_REG_EAX: 0xA0A0}, {EXT_MEM: bytes(profile)}
     )
-    on = s7_state[0]
     assert stock[0][2] == count
-    if count == 6 and on:  # one spare ghost instance
-        assert patched[0][2] == 7 and patched[0][:2] == stock[0][:2] and patched[0][3:] == stock[0][3:]
-        assert patched[2:] == stock[2:]
-    else:
-        assert patched == stock
+    assert patched == stock  # without the publication ports the request count stays
     assert stock[3][:8] == stack(1, 0xA0A0)  # push eax; push 1
 
 
@@ -199,7 +194,7 @@ def test_n21_ghost_request_count(emus, s7_state, count):
 @pytest.mark.parametrize("sid", ["N18", "N19", "N20"])
 @pytest.mark.parametrize("count", [7, 8])
 @pytest.mark.parametrize("string", [0, 5, 6, 7])
-def test_bend_sites_keep_strings_6_7_off_the_stock_slots(emus, s7_state, sid, string, count):
+def test_bend_sites_keep_strings_6_7_off_the_stock_slots(emus, ext_state, sid, string, count):
     """Without a native string-6 object, strings 6/7 go to the stock target, where the stock bound (string < count) would
     run the stock body and index the ghosts past the six main slots. Strings 0-5 still take the stock body."""
     info = bytearray(0x40)
@@ -208,11 +203,11 @@ def test_bend_sites_keep_strings_6_7_off_the_stock_slots(emus, s7_state, sid, st
     length = 9 if sid == "N18" else 5
     until = va + length if string < 6 else site_target(sid)
     if sid == "N18":
-        reg = {UC_X86_REG_EAX: 0xAB00 | string, UC_X86_REG_EDX: 0xCD05, UC_X86_REG_ECX: S7_MEM + 0x180}
-        reg[UC_X86_REG_ESI] = S7_MEM + 0x400
+        reg = {UC_X86_REG_EAX: 0xAB00 | string, UC_X86_REG_EDX: 0xCD05, UC_X86_REG_ECX: EXT_MEM + 0x180}
+        reg[UC_X86_REG_ESI] = EXT_MEM + 0x400
     else:
-        reg = {UC_X86_REG_EAX: 0xAB00 | string, UC_X86_REG_EDX: S7_MEM + 0x400, UC_X86_REG_ECX: S7_MEM + 0x180}
+        reg = {UC_X86_REG_EAX: 0xAB00 | string, UC_X86_REG_EDX: EXT_MEM + 0x400, UC_X86_REG_ECX: EXT_MEM + 0x180}
     emu = emus[1]
-    emu.uc.mem_write(S7_MEM + 0x400, bytes(info))
-    emu.uc.mem_write(S7_EBP - 0x64, struct.pack("<f", 0.5))
-    emu.run(va, until, {**S7_REGS, **reg})  # asserts it stops at `until`
+    emu.uc.mem_write(EXT_MEM + 0x400, bytes(info))
+    emu.uc.mem_write(EXT_EBP - 0x64, struct.pack("<f", 0.5))
+    emu.run(va, until, {**EXT_REGS, **reg})  # asserts it stops at `until`

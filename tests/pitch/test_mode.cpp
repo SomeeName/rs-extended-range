@@ -1,3 +1,4 @@
+#include "bytes.h"
 #include "features/pitch/pitch.h"
 #include "platform/log.h"
 #include "test.h"
@@ -5,6 +6,8 @@
 #include <vector>
 
 namespace {
+using rsxrtest::Put;
+
 // Fake game objects with the layouts of docs/ARCHITECTURE.md (Q2).
 struct Player {
     std::vector<uint8_t> det = std::vector<uint8_t>(0x13B8);
@@ -17,11 +20,6 @@ struct Player {
         Put<void*>(input, rsxr::kInputMatcher, matcher.data());
         Put<void*>(matcher, rsxr::kMatcherDetector, det.data());
         Put<int>(det, rsxr::kDetLowestOpen, 40);
-    }
-
-    template <class T>
-    static void Put(std::vector<uint8_t>& b, uint32_t off, T v) {
-        *reinterpret_cast<T*>(&b[off]) = v;
     }
 
     const void* DetKey() const { return det.data() + rsxr::kDetTuning; }
@@ -102,7 +100,7 @@ TEST(unlinked_matcher_is_not_registered) {
     RsxrStore_ClearAll();
     Player p(1);
 
-    Player::Put<void*>(p.matcher, rsxr::kMatcherDetector, nullptr);  // matcher does not point back
+    Put<void*>(p.matcher, rsxr::kMatcherDetector, nullptr);  // matcher does not point back
     p.Song({0, 0, 0, 0, 0, 0, 0});
     CHECK_EQ(Rsxr_Base6(p.DetKey()), 35);
     CHECK_EQ(Rsxr_Base6(p.MatcherKey()), rsxr::kNotActive);
@@ -114,7 +112,7 @@ TEST(unlinked_matcher_clears_stale_active_entry) {
 
     p.Song({0, 0, 0, 0, 0, 0, 0});
     CHECK_EQ(Rsxr_Base6(p.MatcherKey()), 35);  // active from a previous song
-    Player::Put<void*>(p.matcher, rsxr::kMatcherDetector, nullptr);
+    Put<void*>(p.matcher, rsxr::kMatcherDetector, nullptr);
     p.Song({0, 0, 0, 0, 0, 0, 0});
     CHECK_EQ(Rsxr_Base6(p.DetKey()), 35);
     CHECK_EQ(Rsxr_Base6(p.MatcherKey()), rsxr::kNotActive);

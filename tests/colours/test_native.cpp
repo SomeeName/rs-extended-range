@@ -8,6 +8,7 @@
 #include "testutil.h"
 #include <windows.h>
 #include <cstring>
+#include <iterator>
 #include <vector>
 
 TEST(native_colour_publication_keeps_stock_columns_and_owns_both_extra_palettes) {
@@ -30,7 +31,7 @@ TEST(native_colour_publication_keeps_stock_columns_and_owns_both_extra_palettes)
         }
     }
 
-    const std::vector<uint8_t> before(mgr, mgr + sizeof mgr);  // on the heap: two managers would pass 16 KB of stack
+    const std::vector<uint8_t> before(mgr, std::end(mgr));  // on the heap: two managers would pass 16 KB of stack
     float savedRgb[6];
 
     std::memcpy(savedRgb, g_rsxr_fx_rgb, sizeof savedRgb);
@@ -386,16 +387,29 @@ TEST(native_colour_extended_bass_low_b_takes_string_6_colours_and_restores) {
     for (int m = 0; m < 2; ++m) {
         for (int st = 0; st < 28; ++st) {
             CHECK(rsxrcolour::GetRGB(mgr, m, st, 4) == rsxrcolour::GetRGB(mgr, m, st, 6));
-            // The six-column table RSMods reads keeps the stock slot 4.
+            CHECK(rsxrcolour::GetRGB(mgr, m, st, 5) == stock[m][st][4]);  // the high C: a guitar's B string
+            // The six-column table RSMods reads keeps the stock slots 4 and 5.
             CHECK(*reinterpret_cast<float**>(mgr + 0x350 + 4 * ((m * 28 + st) * 6 + 4)) == stock[m][st][4]);
+            CHECK(*reinterpret_cast<float**>(mgr + 0x350 + 4 * ((m * 28 + st) * 6 + 5)) == stock[m][st][5]);
         }
 
         CHECK(*reinterpret_cast<float*>(mgr + rsxrcolour::UVOffset(m, 15, 4)) ==
               *reinterpret_cast<float*>(mgr + rsxrcolour::UVOffset(m, 15, 6)));
+        CHECK(*reinterpret_cast<float*>(mgr + rsxrcolour::UVOffset(m, 15, 5)) == 4.0f / 16);
     }
 
     rsxrcolour::Publish(mgr);  // a second publish swaps from the stock values, not from the swapped ones
     CHECK(rsxrcolour::GetRGB(mgr, 0, 1, 4) == rsxrcolour::GetRGB(mgr, 0, 1, 6));
+    CHECK(rsxrcolour::GetRGB(mgr, 0, 1, 5) == stock[0][1][4]);
+
+    rsxrcolour::SetHighCFromB(false);  // [color] bass_high_c_b=0: the high C keeps the high e's slot 5
+    rsxrcolour::Publish(mgr);
+    CHECK(rsxrcolour::GetRGB(mgr, 0, 1, 4) == rsxrcolour::GetRGB(mgr, 0, 1, 6));
+    CHECK(rsxrcolour::GetRGB(mgr, 0, 1, 5) == stock[0][1][5]);
+    CHECK(*reinterpret_cast<float*>(mgr + rsxrcolour::UVOffset(0, 15, 5)) == 5.0f / 16);
+    rsxrcolour::SetHighCFromB(true);
+    rsxrcolour::Publish(mgr);
+    CHECK(rsxrcolour::GetRGB(mgr, 0, 1, 5) == stock[0][1][4]);
 
     rsxrcolour::SetBassLowB(false);
     rsxrcolour::Publish(mgr);
@@ -403,7 +417,9 @@ TEST(native_colour_extended_bass_low_b_takes_string_6_colours_and_restores) {
     for (int m = 0; m < 2; ++m) {
         for (int st = 0; st < 28; ++st) {
             CHECK(rsxrcolour::GetRGB(mgr, m, st, 4) == stock[m][st][4]);
+            CHECK(rsxrcolour::GetRGB(mgr, m, st, 5) == stock[m][st][5]);
             CHECK(*reinterpret_cast<float*>(mgr + rsxrcolour::UVOffset(m, st, 4)) == 4.0f / 16);
+            CHECK(*reinterpret_cast<float*>(mgr + rsxrcolour::UVOffset(m, st, 5)) == 5.0f / 16);
         }
     }
 }
@@ -436,12 +452,21 @@ TEST(native_colour_extended_bass_low_b_keeps_slot_4_the_build_rewrote) {
 }
 
 TEST(colours_bass_low_b_takes_slot_6_only_for_a_shifted_player) {
-    CHECK(rsxrcolour::BassSlot(4, true) == 6u);
-    CHECK(rsxrcolour::BassSlot(4, false) == 4u);
+    for (bool swap : {false, true}) {
+        CHECK(rsxrcolour::BassSlot(4, true, swap) == 6u);
+        CHECK(rsxrcolour::BassSlot(4, false, swap) == 4u);
+        CHECK(rsxrcolour::BassSlot(5, false, swap) == 5u);  // a guitar's high e
 
-    for (uint32_t s : {0u, 1u, 2u, 3u, 5u, 6u, 7u}) {
-        CHECK(rsxrcolour::BassSlot(s, true) == s);
+        for (uint32_t s : {0u, 1u, 2u, 3u, 6u, 7u}) {
+            CHECK(rsxrcolour::BassSlot(s, true, swap) == s);
+        }
     }
+
+    // The high C: a guitar's B-string slot, unless the song-wide swap already shows it in slot 5.
+    CHECK(rsxrcolour::BassSlot(5, true, false) == 4u);
+    CHECK(rsxrcolour::BassSlot(5, true, true) == 5u);
+    CHECK(rsxrcolour::BassSlot(5, true, false, false) == 5u);  // bass_high_c_b=0: the high e's slot
+    CHECK(rsxrcolour::BassSlot(4, true, false, false) == 6u);
 
     RsxrMid::Context c{};
 
@@ -450,10 +475,16 @@ TEST(colours_bass_low_b_takes_slot_6_only_for_a_shifted_player) {
     c.ecx = 0xABCD0004u;
     Rsxr_Mid_CBUV(c);
     CHECK(c.ecx == 0xABCD0006u);  // only CL changes
+    c.ecx = 5;
+    Rsxr_Mid_CBUV(c);
+    CHECK(c.ecx == 4u);  // no song-wide swap (a guitar player in the song): the high C takes the B string's slot
     c.eax = 0;
     c.ecx = 4;
-    Rsxr_Mid_CBSTR(c);
+    Rsxr_Mid_CBUV(c);    // CBSTR shares the CBUV callback
     CHECK(c.ecx == 4u);  // player 0 (a guitar) keeps slot 4
+    c.ecx = 5;
+    Rsxr_Mid_CBUV(c);
+    CHECK(c.ecx == 5u);  // and its high e keeps slot 5
 
     uint32_t stack[3] = {0, 0, 4};
 

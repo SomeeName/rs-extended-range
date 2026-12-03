@@ -2,8 +2,10 @@
 #include "features/pitch/pitch_internal.h"
 #include "features/pitch/state.h"
 #include "model/instrument.h"
+#include "model/switches.h"
 #include "model/tuning.h"
 #include "platform/log.h"
+#include <windows.h>
 #include <intrin.h>
 
 extern "C" {
@@ -19,6 +21,20 @@ const int32_t g_rsxr_pitch_bbase[6] = {rsxr::kBassOpenMidi[0], rsxr::kBassOpenMi
 }
 
 rsxrp::State rsxrp::g_state;
+
+void RsxrPitch_Configure() {
+    g_rsxr_native_pitch = 1;
+
+    // The detector and matcher come from MSVCR100's operator new, and its _msize tells whether a block was grown.
+    HMODULE crt = GetModuleHandleW(L"MSVCR100.dll");
+
+    g_rsxr_fn_msize = crt ? reinterpret_cast<uintptr_t>(GetProcAddress(crt, "_msize")) : 0;
+
+    if (!g_rsxr_fn_msize) {
+        g_rsxr_native_pitch = 0;
+        RsxrLog("pitch8: MSVCR100 _msize not found - the native 8-entry tuning storage is unavailable");
+    }
+}
 
 namespace {
 using rsxrp::g_state;
@@ -47,7 +63,7 @@ using rsxrp::kTailedMax;
 static_assert(std::atomic<uintptr_t>::is_always_lock_free);
 
 uintptr_t TailedKey(const uint8_t* obj, uint32_t kind) {
-    return reinterpret_cast<uintptr_t>(obj) | (kind ? 1u : 0u);
+    return reinterpret_cast<uintptr_t>(obj) | (kind != rsxrp::kTailMatcher ? 1u : 0u);
 }
 
 void LockTailed() {
@@ -61,7 +77,7 @@ void UnlockTailed() {
 
 // Writes the magic that marks a valid tail and records the object.
 void MarkTailed(uint8_t* obj, uint32_t kind) {
-    UncheckedField<uint32_t>(obj, kind ? rsxrp::kDetMagic : rsxrp::kMatMagic) = rsxrp::kMagic;
+    UncheckedField<uint32_t>(obj, kind != rsxrp::kTailMatcher ? rsxrp::kDetMagic : rsxrp::kMatMagic) = rsxrp::kMagic;
     const uintptr_t key = TailedKey(obj, kind);
 
     LockTailed();
@@ -141,7 +157,7 @@ void WriteDet(uint8_t* det, const int16_t t[8]) {
     const unsigned song = bass ? 0 : RsxrPitch_SongCount(det);
 
     UncheckedField<uint32_t>(det, rsxrp::kDetCount) = song ? song : bass ? 4 : 6;
-    MarkTailed(det, 1);
+    MarkTailed(det, rsxrp::kTailDetector);
 }
 }  // namespace
 
@@ -160,7 +176,8 @@ size_t KeepSong(const uint8_t* obj, const int16_t* tail, int16_t t[8], size_t n)
         return keep;
     }
 
-    if (g_rsxr_profile_apply && kept && RsxrPitch_KeepSongTuning()) {  // the profile's six strings
+    // The profile's six strings: the song's extra strings stay while the native tuner is on.
+    if (g_rsxr_profile_apply && kept && g_rsxr_native_tuner) {
         for (size_t s = 6; s < *kept; ++s) {
             t[s] = tail[s];
         }
@@ -173,6 +190,24 @@ size_t KeepSong(const uint8_t* obj, const int16_t* tail, int16_t t[8], size_t n)
     }
 
     return n;
+}
+
+// Whether the object's block is large enough for its tail. A stock-size block drops a stale registry entry.
+bool HoldsTail(uint8_t* obj, const rsxrp::TailLayout& tail) {
+    if (!Holds(obj, tail.size)) {
+        ForgetTailed(obj, tail.kind);
+        return false;
+    }
+
+    return true;
+}
+
+// KeepSong for the new tuning t: the song's extra strings come from the tail the object already carries, or from t
+// itself while it has none.
+size_t KeepTail(uint8_t* obj, const rsxrp::TailLayout& tail, int16_t t[8], size_t n) {
+    const bool tailed = UncheckedField<uint32_t>(obj, tail.magic) == rsxrp::kMagic;
+
+    return KeepSong(obj, tailed ? reinterpret_cast<const int16_t*>(obj + tail.tuning8) : t, t, n);
 }
 }  // namespace
 
@@ -237,18 +272,18 @@ extern "C" void __cdecl RsxrPitch_DetFloor(uint8_t* det, int reset) {
 
 extern "C" __declspec(noinline) void __cdecl RsxrPitch_FloorLog(uint8_t* det, int floor, int want, int lowest,
                                                                 int reset) {
-    // +DCCh: the rate the lag of a pitch is computed with, +DD4h: the lag buffer's length (0x4DF4D0 clamps the lag to
-    // length - 4).
+    constexpr uint32_t kLagRate = 0xDCC;    // float: the rate the lag of a pitch is computed with
+    constexpr uint32_t kLagLength = 0xDD4;  // int: the lag buffer's length (0x4DF4D0 clamps the lag to length - 4)
+
     RsxrLog("pitch: detector %p floor %d -> %d (lowest open %d, reset floor %d; lag rate %d, buffer %d)", det, floor,
-            want, lowest, reset, int(UncheckedField<float>(det, 0xDCC)), UncheckedField<int>(det, 0xDD4));
+            want, lowest, reset, int(UncheckedField<float>(det, kLagRate)), UncheckedField<int>(det, kLagLength));
 }
 
 extern "C" void __cdecl RsxrPitch_DetReset(uint8_t* det) {
     g_state.song.Erase(det);  // a new / reset detector has no song yet
     RsxrPitch_SetSongCount(det, 0);
 
-    if (!Holds(det, rsxrp::kDetSize)) {
-        ForgetTailed(det, 1);
+    if (!HoldsTail(det, rsxrp::kDetTail)) {
         return;
     }
 
@@ -258,8 +293,7 @@ extern "C" void __cdecl RsxrPitch_DetReset(uint8_t* det) {
 }
 
 extern "C" void __cdecl RsxrPitch_DetTuned(uint8_t* det, const RsxrInt16Vec* v) {
-    if (!Holds(det, rsxrp::kDetSize)) {
-        ForgetTailed(det, 1);
+    if (!HoldsTail(det, rsxrp::kDetTail)) {
         return;
     }
 
@@ -267,11 +301,7 @@ extern "C" void __cdecl RsxrPitch_DetTuned(uint8_t* det, const RsxrInt16Vec* v) 
     int16_t t[8];
 
     rsxrp::FillTuning(v->begin, n, t);
-    if (UncheckedField<uint32_t>(det, rsxrp::kDetMagic) == rsxrp::kMagic) {
-        n = KeepSong(det, reinterpret_cast<const int16_t*>(det + rsxrp::kDetTuning8), t, n);
-    } else {
-        n = KeepSong(det, t, t, n);
-    }
+    n = KeepTail(det, rsxrp::kDetTail, t, n);
     WriteDet(det, t);
     int& lowest = UncheckedField<int>(det, rsxr::kDetLowestOpen);
 
@@ -291,7 +321,7 @@ void RsxrPitch_ClearTailed() {
 }
 
 extern "C" int __cdecl RsxrPitch_Tailed(uint8_t* obj, uint32_t kind) {
-    const uint32_t magic = kind ? rsxrp::kDetMagic : rsxrp::kMatMagic;
+    const uint32_t magic = kind != rsxrp::kTailMatcher ? rsxrp::kDetMagic : rsxrp::kMatMagic;
 
     return obj && Remembered(obj, kind) && UncheckedField<uint32_t>(obj, magic) == rsxrp::kMagic ? 1 : 0;
 }
@@ -299,20 +329,18 @@ extern "C" int __cdecl RsxrPitch_Tailed(uint8_t* obj, uint32_t kind) {
 extern "C" void __cdecl RsxrPitch_MatNew(uint8_t* m) {
     g_state.song.Erase(m);
 
-    if (!Holds(m, rsxrp::kMatSize)) {
-        ForgetTailed(m, 0);
+    if (!HoldsTail(m, rsxrp::kMatTail)) {
         return;
     }
 
     const int16_t zero[8] = {};
 
     Put8(m + rsxrp::kMatTuning8, zero);  // the stock ctor zeroes tuning[6] (+44h)
-    MarkTailed(m, 0);
+    MarkTailed(m, rsxrp::kTailMatcher);
 }
 
 extern "C" void __cdecl RsxrPitch_MatTuned(uint8_t* m, const RsxrInt16Vec* v) {
-    if (!Holds(m, rsxrp::kMatSize)) {
-        ForgetTailed(m, 0);
+    if (!HoldsTail(m, rsxrp::kMatTail)) {
         return;
     }
 
@@ -320,11 +348,7 @@ extern "C" void __cdecl RsxrPitch_MatTuned(uint8_t* m, const RsxrInt16Vec* v) {
     const size_t n = static_cast<size_t>(v->end - v->begin);
 
     rsxrp::FillTuning(v->begin, n, t);
-    if (UncheckedField<uint32_t>(m, rsxrp::kMatMagic) == rsxrp::kMagic) {
-        KeepSong(m, reinterpret_cast<const int16_t*>(m + rsxrp::kMatTuning8), t, n);
-    } else {
-        KeepSong(m, t, t, n);
-    }
+    KeepTail(m, rsxrp::kMatTail, t, n);
     Put8(m + rsxrp::kMatTuning8, t);
-    MarkTailed(m, 0);
+    MarkTailed(m, rsxrp::kTailMatcher);
 }

@@ -39,7 +39,6 @@ def setup(tuning, built=None, bass=False, enabled=True):
         ("g_rsxr_publish_ports", 1),
         ("g_rsxr_native_strings", 1),
         ("g_rsxr_native_pitch", 1),
-        ("g_rsxr_endlog", 0),
     ]:
         put(e, e.exports[name], "I", int(value))
     # _msize reports capacity (the detector tail needs it).

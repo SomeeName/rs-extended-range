@@ -56,4 +56,6 @@ void RsxrDiagram_Drop(void* song);
 int RsxrDiagram_Bindings();  // leak audit: songs with a bound dictionary (reference held until the song is freed)
 // [chords] diagrams7 and, with it on, the movie recipes ([debug] diagrams_trace). Read at startup.
 void RsxrDiagram_Configure(const wchar_t* ini);
+// Startup failed: the FileOpener hook (installed before the resolve) passes every movie through from now on.
+void RsxrDiagram_Disable();
 void RsxrDiagramMovie_Configure(const wchar_t* ini);

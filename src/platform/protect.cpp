@@ -1,4 +1,5 @@
 #include "platform/protect.h"
+#include "platform/peimage.h"
 #include <cstdint>
 #include <cstring>
 #include <intrin.h>
@@ -40,8 +41,7 @@ std::vector<uint8_t> ReadSystemNtdll() {
 
 // File offset of an RVA in a raw PE file, or -1.
 long RvaToOffset(const std::vector<uint8_t>& img, DWORD rva) {
-    const auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(img.data());
-    const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(img.data() + dos->e_lfanew);
+    const IMAGE_NT_HEADERS32* nt = RsxrPe_Nt(img.data());
     const IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
 
     for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
@@ -59,8 +59,7 @@ DWORD FindSyscallNumber(const std::vector<uint8_t>& img, const char* name) {
         return 0;
     }
 
-    const auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(img.data());
-    const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(img.data() + dos->e_lfanew);
+    const IMAGE_NT_HEADERS32* nt = RsxrPe_Nt(img.data());
     const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
     const long expOff = RvaToOffset(img, dir.VirtualAddress);
     if (expOff < 0) {
@@ -162,4 +161,10 @@ const char* Rsxr_ProtectMethod() {
     InitOnceExecuteOnce(&g_once, Init, nullptr, nullptr);
 
     return g_useSyscall ? "syscall" : "VirtualProtect";
+}
+
+DWORD Rsxr_ProtectSyscallNumber() {
+    InitOnceExecuteOnce(&g_once, Init, nullptr, nullptr);
+
+    return g_useSyscall ? g_rsxr_protect_ssn : 0;
 }

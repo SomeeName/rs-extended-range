@@ -1,14 +1,14 @@
-// The publication switches, startup, and the three preparation copies (PUBCL PUBTO PUBWU): built from the live code
+// The publication switches, startup, and the two preparation copies (PUBCL PUBTO): built from the live code
 // (tools/gen_publish.py), chosen per call by RsxrPublish_Target (entry mid-hooks in hooks_entries.cpp, the calls
 // written into them in hooks_callin.cpp).
 #include "features/publish/hooks.h"
 #include "features/colours/colours.h"
 #include "features/fretgrid/fretgrid.h"
-#include "features/nextgrid/nextgrid.h"
 #include "features/pitch/pitch.h"
 #include "features/publish/publish_specs.generated.h"
 #include "features/strings/strings.h"
 #include "model/instrument.h"
+#include "model/switches.h"
 #include "platform/fncopy.h"
 #include "platform/log.h"
 #include <windows.h>
@@ -22,7 +22,6 @@ uintptr_t g_rsxr_native_publish = 0;
     __declspec(dllexport) uintptr_t g_rsxr_pubtramp_##id = 0;
 PUB_VAR(PUBCL)
 PUB_VAR(PUBTO)
-PUB_VAR(PUBWU)
 #undef PUB_VAR
 }
 
@@ -30,9 +29,7 @@ namespace {
 using rsxrpubhooks::Pair;
 using rsxrpubhooks::UncheckedRead;
 
-const Pair pairs[] = {{&g_rsxr_pubcopy_PUBCL, &g_rsxr_pubtramp_PUBCL},
-                      {&g_rsxr_pubcopy_PUBTO, &g_rsxr_pubtramp_PUBTO},
-                      {&g_rsxr_pubcopy_PUBWU, &g_rsxr_pubtramp_PUBWU}};
+const Pair pairs[] = {{&g_rsxr_pubcopy_PUBCL, &g_rsxr_pubtramp_PUBCL}, {&g_rsxr_pubcopy_PUBTO, &g_rsxr_pubtramp_PUBTO}};
 
 uint8_t* Matcher(uint8_t* tracker) {
     uint8_t* input = tracker ? UncheckedRead<uint8_t*>(tracker, rsxrpubhooks::kTrackerInput) : nullptr;
@@ -41,12 +38,12 @@ uint8_t* Matcher(uint8_t* tracker) {
 }
 
 bool Tails(uint8_t* mat) {
-    if (!RsxrPitch_Tailed(mat, 0)) {
+    if (!RsxrPitch_Tailed(mat, rsxrp::kTailMatcher)) {
         return false;
     }
 
     uint8_t* det = UncheckedRead<uint8_t*>(mat, rsxr::kMatcherDetector);
-    if (!RsxrPitch_Tailed(det, 1)) {
+    if (!RsxrPitch_Tailed(det, rsxrp::kTailDetector)) {
         return false;
     }
 
@@ -96,7 +93,7 @@ extern "C" void __cdecl RsxrPublish_Configure(int requested) {
 }
 
 extern "C" uintptr_t __cdecl RsxrPublish_Target(unsigned kind, uint8_t* reg) {
-    if (kind >= 3) {
+    if (kind >= 2) {
         return 0;
     }
 
@@ -106,14 +103,8 @@ extern "C" uintptr_t __cdecl RsxrPublish_Target(unsigned kind, uint8_t* reg) {
     if (g_rsxr_publish_ports && *p.copy) {
         if (kind == 0) {
             use = Tails(Matcher(reg));
-        } else if (kind == 1) {
+        } else {
             use = Tails(reg);
-        } else if (reg) {
-            uint8_t* guitar = UncheckedRead<uint8_t*>(reg, 0);
-            uint8_t* info = rsxr::GuitarInfo(guitar);
-            const unsigned n = info ? info[rsxr::kInfoStrings] : 0;
-
-            use = n >= 4 && n <= 8;  // every built count: stock bass and guitar, extended bass 5 / 6, guitar 7 / 8
         }
     }
 

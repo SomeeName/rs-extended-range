@@ -1,8 +1,9 @@
 // The alternate-arrangement list hooks ALTS / ALTF / ALTL / ALTR (arrangements.h).
 #include "features/arrangements/arrangements.h"
 #include "features/arrangements/menu.h"
-#include "features/testdrive/testdrive.h"
 #include "model/gamestring.h"
+#include "model/uistate.h"
+#include "platform/build.h"
 #include "platform/log.h"
 #include "platform/midhook.h"
 #include "platform/patch.h"
@@ -25,13 +26,13 @@ constexpr uint32_t kFilledSlots = 0x6C;                // ALTS [esp+6Ch]: slots 
 constexpr uint32_t kRecords = 0x388;                   // page +388h/+38Ch: record vector begin/end
 constexpr uint32_t kRecordsP2 = 0x394;                 // page +394h/+398h: the second player's record vector
 constexpr uint32_t kSlotParent = rsxrmenu::kPageNode;  // parent of the slots
-constexpr uint32_t kFindPath = 0x889CA0;               // see FindPath
-constexpr uint32_t kSetMember = 0x8816C0;              // stdcall (node, key*, node**)
+RSXR_GAME_VAR(g_findPath, 0x889CA0);                   // see FindPath
+constexpr RsxrVA kSetMember{0x8816C0};                 // stdcall (node, key*, node**)
 constexpr uint32_t kPlaynexts = 3;                     // the recommendation buttons playnext_slot1..3
 constexpr uint32_t kSelected = 0x3A0;                  // page +3A0h: selected record index
-constexpr uint32_t kSlotCounter = 0x3A4;  // page +3A4h: incremented per slot by the builder, reset only on page entry
-constexpr uint32_t kPageVtable = 0x011B4B28;  // the Learn a Song page (constructor 0x63D3FD)
-constexpr DWORD kLeftAfterMs = 500;           // no page tick for this long: the page was left
+constexpr uint32_t kSlotCounter = 0x3A4;   // page +3A4h: incremented per slot by the builder, reset only on page entry
+constexpr RsxrVA kPageVtable{0x011B4B28};  // the Learn a Song page (constructor 0x63D3FD)
+constexpr DWORD kLeftAfterMs = 500;        // no page tick for this long: the page was left
 
 struct State {
     uint32_t page = 0;
@@ -57,11 +58,16 @@ struct Label {
 State g_alt;
 Label g_label;
 
+// Makes the game key `name` into `key` with the game's key constructor.
+void MakeKey(const char* name, uint32_t& key) {
+    using Make = void(__fastcall*)(const char*, void*, uint32_t*);
+
+    reinterpret_cast<Make>(uintptr_t(kMakeKey))(name, nullptr, &key);
+}
+
 // The key of slot `slot` (1..kAltSlots), made once by the game's key constructor and kept (never dropped: the drop
 // 0x87C3D0 takes ESI).
 uint32_t* SlotKey(uint32_t slot) {
-    using MakeKey = void(__fastcall*)(const char*, void*, uint32_t*);
-
     static uint32_t keys[rsxrarr::kAltSlots] = {};
     uint32_t& key = keys[slot - 1];
 
@@ -69,7 +75,7 @@ uint32_t* SlotKey(uint32_t slot) {
         char name[32];
 
         wsprintfA(name, "altArrangementsP1_slot%u", slot);
-        reinterpret_cast<MakeKey>(uintptr_t(kMakeKey))(name, nullptr, &key);
+        MakeKey(name, key);
     }
 
     return &key;
@@ -77,12 +83,10 @@ uint32_t* SlotKey(uint32_t slot) {
 
 // The key "States", made once like SlotKey's.
 uint32_t* StatesKey() {
-    using MakeKey = void(__fastcall*)(const char*, void*, uint32_t*);
-
     static uint32_t key = 0;
 
     if (!key) {
-        reinterpret_cast<MakeKey>(uintptr_t(kMakeKey))("States", nullptr, &key);
+        MakeKey("States", key);
     }
 
     return &key;
@@ -111,7 +115,7 @@ uint32_t FindPath(uint32_t node, const char* path) {
     __asm {
         mov ecx, node
         mov eax, path
-        mov edx, kFindPath
+        mov edx, dword ptr g_findPath
         call edx
         mov found, eax
     }
@@ -135,7 +139,7 @@ void TakePlaynextStates(uint32_t buttons, uint32_t (&states)[kPlaynexts]) {
         states[i] = FindPath(button, "States");
 
         if (states[i]) {
-            RefOp(states[i], 0);
+            AddRef(states[i]);
             reinterpret_cast<Remove>(uintptr_t(kRemoveMember))(button, StatesKey());
         }
     }
@@ -154,7 +158,7 @@ void GivePlaynextStates(uint32_t buttons, uint32_t (&states)[kPlaynexts]) {
         if (button && states[i] && !FindPath(button, "States")) {
             reinterpret_cast<Set>(uintptr_t(kSetMember))(button, StatesKey(), &states[i]);
         }
-        RefOp(states[i], 4);
+        Release(states[i]);
     }
 }
 
@@ -163,7 +167,6 @@ void GivePlaynextStates(uint32_t buttons, uint32_t (&states)[kPlaynexts]) {
 // slots are removed first, ALTR merges the rest of the previous root (the song header) into the clone, and the
 // builder adds the slots anew.
 void Rebuild(uint32_t page) {
-    using Build = void(__thiscall*)(uint32_t);
     using Remove = bool(__stdcall*)(uint32_t, uint32_t*);
 
     ClearRecords(page + kRecords);
@@ -179,11 +182,14 @@ void Rebuild(uint32_t page) {
     uint32_t states[kPlaynexts] = {};
 
     TakePlaynextStates(Dword(page + kSlotParent), states);
+    // Not RunBuilder: the previous root is released while the built focus lists are still swapped in.
+    using Build = void(__thiscall*)(uint32_t);
+
     SwapFocusLists(page, g_alt.spareFocus);
     g_alt.shown = Dword(page + kRoot);
-    RefOp(g_alt.shown, 0);
+    AddRef(g_alt.shown);
     reinterpret_cast<Build>(uintptr_t(Dword(Dword(page) + kBuild)))(page);
-    RefOp(g_alt.shown, 4);
+    Release(g_alt.shown);
     g_alt.shown = 0;
     SwapFocusLists(page, g_alt.spareFocus);
     GivePlaynextStates(Dword(page + kSlotParent), states);
@@ -236,15 +242,8 @@ void __fastcall FocusDown(uint32_t page, void*, int steps) {
 
 // Points the Learn a Song page vtable's focus steps at FocusUp / FocusDown, once, if they still hold the stock steps.
 void HookFocusSteps() {
-    if (g_alt.focusHooked) {
-        return;
-    }
-
-    g_alt.focusHooked = true;
-    if (!rsxrmenu::HookFocusSteps(kPageVtable, uintptr_t(&FocusUp), uintptr_t(&FocusDown))) {
-        RsxrLog("arrangements: focus steps not hooked (vtable +DCh %08X, +E0h %08X); PageUp / PageDown still scroll",
-                Dword(kPageVtable + kFocusUp), Dword(kPageVtable + kFocusDown));
-    }
+    HookFocusStepsOnce(&g_alt.focusHooked, kPageVtable, uintptr_t(&FocusUp), uintptr_t(&FocusDown), "",
+                       "; PageUp / PageDown still scroll");
 }
 }  // namespace
 

@@ -4,9 +4,11 @@
 #include "features/colours/colours.h"
 #include "model/groups.h"
 #include "platform/config.h"
+#include "platform/log.h"
 #include "platform/safecopy.h"
 #include "platform/uilayout.h"
 #include <cstdio>
+#include <iterator>
 
 namespace {
 using T = RsxrSetType;
@@ -41,6 +43,10 @@ void ApplyColour8(const RsxrSetValue&) {
     rsxrcolour::PublishCurrent();
 }
 
+void ApplyHighC(const RsxrSetValue& v) {
+    rsxrcolour::SetHighCFromB(v.i != 0);
+}
+
 void StartupColour8(RsxrSetValue& v) {
     v.rgb = g_config.string7Rgb;
 }
@@ -59,6 +65,8 @@ void StartupColourCb(RsxrSetValue& v) {
 
 void Read(const wchar_t* iniPath) {
     g_config = RsxrColour_ReadIni(iniPath);
+    rsxrcolour::SetHighCFromB(!iniPath ||
+                              RsxrSet_ReadTableInt(kRsxrColourSettings, "color.bass_high_c_b", iniPath) != 0);
 }
 
 const RsxrSetDef kDefs[] = {
@@ -77,17 +85,22 @@ const RsxrSetDef kDefs[] = {
      "The 8th string's gems, string line, glow and sparks.", ApplyColour8, StartupColour8},
     {"color.string7_color_cb", L"color", L"string7_color_cb", T::Rgb, W::Live, "FF66CC", 0, 0,
      "8th string colour (colourblind)", "The same in colourblind mode.", ApplyColour8, StartupColour8Cb},
+    {"color.bass_high_c_b", L"color", L"bass_high_c_b", T::Bool, W::Live, "1", 0, 1,
+     "Six-string bass high C in the B string colour",
+     "On: a six-string bass's high C uses a guitar's B string colour (green by default). Off: the high e colour "
+     "(purple by default).",
+     ApplyHighC},
 };
 }  // namespace
 
-const RsxrSetTable kRsxrColourSettings = {kDefs, int(sizeof kDefs / sizeof kDefs[0]), Read};
+const RsxrSetTable kRsxrColourSettings = {kDefs, int(std::size(kDefs)), Read};
 
 namespace {
 bool ReadMode(uint32_t* mode) {
     uint32_t mgr = 0;
 
     return g_rsxr_colormgr && Rsxr_SafeCopy(&mgr, reinterpret_cast<const void*>(g_rsxr_colormgr), 4) && mgr &&
-           Rsxr_SafeCopy(mode, reinterpret_cast<const void*>(mgr + 0x348), 4) && *mode <= 1;
+           Rsxr_SafeCopy(mode, reinterpret_cast<const void*>(mgr + rsxrcolour::ModeOffset(0)), 4) && *mode <= 1;
 }
 }  // namespace
 
@@ -155,6 +168,8 @@ const RsxrUiItem kUi[] = {
     RsxrUiPlayer("color.string7_color", "8th string colour", "String, glow and sparks of the 8th (low F#) string."),
     RsxrUiPlayer("color.string7_color_cb", "8th string colour (colourblind)",
                  "Used instead when the game's colourblind mode is on."),
+    RsxrUiPlayer("color.bass_high_c_b", "Six-string bass high C in the B string colour",
+                 "Off: the high C uses the high e colour (purple by default)."),
     {U::Status, K::OnOff, "ramp copy (V6)", LiveV6},
     {U::Colour, K::Section, "string 6 colour"},
     {U::Colour, K::Row, "ramp copy", LiveRampCopy},
@@ -165,10 +180,42 @@ const RsxrUiItem kUi[] = {
 };
 }  // namespace
 
-const RsxrUiTable kRsxrColourUi = {kUi, int(sizeof kUi / sizeof kUi[0])};
+const RsxrUiTable kRsxrColourUi = {kUi, int(std::size(kUi))};
 
 const RsxrColourConfig& RsxrColour_Config() {
     return g_config;
+}
+
+void RsxrColour_Configure() {
+    const uint32_t rgb[2] = {g_config.string6Rgb, g_config.string6RgbCb};
+
+    rsxrcolour::SetPalette(rgb);  // string 6's colour
+    g_rsxr_native_colours = 1;
+}
+
+void RsxrColour_LogConfig() {
+    const RsxrColourConfig& c = g_config;
+
+    RsxrLog("config: [color] string6_color=%06X%s string6_color_cb=%06X%s", unsigned(c.string6Rgb),
+            c.colorValid ? (c.string6Raw.empty() ? " (default)" : "") : " (INVALID text, default used)",
+            unsigned(c.string6RgbCb),
+            !c.colorCbSet    ? " (= string6_color)"
+            : c.colorCbValid ? ""
+                             : " (INVALID text, string6_color used)");
+}
+
+void RsxrColour_LogInvalidText() {
+    const RsxrColourConfig& c = g_config;
+
+    if (!c.colorValid) {
+        RsxrLog("config: [color] string6_color text was \"%ls\"", c.string6Raw.c_str());
+    }
+    if (!c.colorCbValid) {
+        RsxrLog("config: [color] string6_color_cb text was \"%ls\"", c.string6CbRaw.c_str());
+    }
+    if (!c.color7Valid || !c.color7CbValid) {
+        RsxrLog("config: [color] string7_color / string7_color_cb INVALID text, default used");
+    }
 }
 
 namespace {

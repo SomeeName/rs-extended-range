@@ -1,10 +1,9 @@
 // PL1 (chord pluck of string 6, features/nslot/hooks_eval.cpp): the hook leaves every register as it came, so the
 // replayed `mov al,[ebp-10h]` keeps EAX's upper bytes like the stock code.
+#include "features/nslot/hooks.h"
 #include "platform/midhook.h"
 #include "test.h"
 #include <cstdint>
-
-extern "C" void __cdecl Rsxr_Mid_PL1(RsxrMid::Context&);
 
 namespace {
 uint32_t Addr(const void* p) {

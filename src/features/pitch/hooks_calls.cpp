@@ -9,7 +9,9 @@
 #include "features/bass/bass.h"
 #include "features/pitch/pitch.h"
 #include "features/pitch/state.h"
+#include "model/detectinput.h"
 #include "model/instrument.h"
+#include "platform/build.h"
 #include "platform/log.h"
 #include "platform/midhook.h"
 #include <cstdint>
@@ -23,12 +25,12 @@ namespace {
 // pointer lies in a matcher or detector that may carry the native tuning8 tail.
 struct TailedCall {
     uint32_t tuning;  // the stock tuning pointer's offset in its object (ECX - tuning = the matcher / detector)
-    uint32_t kind;    // RsxrPitch_Tailed's kind: 0 = matcher, 1 = detector
+    uint32_t kind;    // RsxrPitch_Tailed's kind: rsxrp::kTailMatcher or kTailDetector
     uint32_t tail;    // the tuning8 tail's offset in the object
 };
 
-constexpr TailedCall kMatcherCall = {rsxr::kMatcherTuning, 0, rsxrp::kMatTuning8};
-constexpr TailedCall kDetectorCall = {rsxr::kDetTuning, 1, rsxrp::kDetTuning8};
+constexpr TailedCall kMatcherCall = {rsxr::kMatcherTuning, rsxrp::kTailMatcher, rsxrp::kMatTuning8};
+constexpr TailedCall kDetectorCall = {rsxr::kDetTuning, rsxrp::kTailDetector, rsxrp::kDetTuning8};
 
 // Bass strings 4 / 5 of an extended-bass song (bass.h; the stock callee rejects them with fret - 1): the stock
 // six-entry tuning holds their offsets, so EAX = base (23 / 48) + tuning[string] + fret, whatever object the pointer
@@ -87,10 +89,11 @@ void LogBend(const rsxrbass::BendHold& h) {
 
 // Play_GetDetector 0x4E8B50 without its channel-table walk: channel 0 / 2 -> [[135F57Ch] + 10h / 14h] + 4.
 uint32_t DetectorOf(uint32_t channel) {
-    const uint32_t root = RsxrMid::Dword(0x135F57C);
-    const uint32_t entry = root && (channel == 0 || channel == 2) ? RsxrMid::Dword(root + (channel ? 0x14 : 0x10)) : 0;
+    const uint32_t root = RsxrMid::Dword(Rsxr_GameVA(0x135F57C));
+    const uint32_t entry =
+        root && (channel == 0 || channel == 2) ? RsxrMid::Dword(root + rsxr::DetectInputEntry(channel == 0)) : 0;
 
-    return entry ? RsxrMid::Dword(entry + 4) : 0;
+    return entry ? RsxrMid::Dword(entry + rsxr::kDetectInputDetector) : 0;
 }
 }  // namespace
 
@@ -105,18 +108,9 @@ __declspec(dllexport) uintptr_t g_rsxr_target_PC2 = 0, g_rsxr_target_PC3 = 0, g_
 
 __declspec(dllexport) uintptr_t g_rsxr_target_PC1 = 0, g_rsxr_target_PC4 = 0, g_rsxr_target_PBH = 0;
 
-// PC1 - 0x4E54FB in Play_Matcher_IsStringFretPlaying: the tuning pointer is matcher+44h (or null). Light.
-__declspec(dllexport) void __cdecl Rsxr_Mid_PC1(Context& c) {
-    TailedPitch(c, kMatcherCall);
-}
-
-// PC4 - 0x8768A6, the slide-target eval of Play_Tracker_Update: the tuning pointer is matcher+44h (or null). Light.
-__declspec(dllexport) void __cdecl Rsxr_Mid_PC4(Context& c) {
-    TailedPitch(c, kMatcherCall);
-}
-
-// PC2 - 0x8742CC in Play_Eval_Build: the tuning pointer is matcher+44h (or null).
-__declspec(dllexport) void __cdecl Rsxr_Mid_PC2(Context& c) {
+// PC1 0x4E54FB in Play_Matcher_IsStringFretPlaying (light), PC2 0x8742CC in Play_Eval_Build and PC4 0x8768A6, the
+// slide-target eval of Play_Tracker_Update (light): the tuning pointer is matcher+44h (or null).
+__declspec(dllexport) void __cdecl Rsxr_Mid_PCM(Context& c) {
     TailedPitch(c, kMatcherCall);
 }
 
@@ -137,17 +131,22 @@ __declspec(dllexport) void __cdecl Rsxr_Mid_S4(Context& c) {
 // (floats). For string 4 (the low B, note data [ebp-78h] +10h) of an extended-bass song on its own detector,
 // rsxrbass::HoldBend bridges the pitch tracker's dropouts at the song time [ebp-5Ch] (bass.h). Else nothing changes.
 __declspec(dllexport) void __cdecl Rsxr_Mid_PBH(Context& c) {
-    const uint32_t channel = RsxrMid::Dword(c.ebp - 0x7C), data = RsxrMid::Dword(c.ebp - 0x78);
+    constexpr uint32_t kChannel = 0x7C;     // [ebp-7Ch]: the channel
+    constexpr uint32_t kNoteData = 0x78;    // [ebp-78h]: the note data
+    constexpr uint32_t kSemitones = 0x44;   // [ebp-44h]: the bend in semitones (float)
+    constexpr uint32_t kSongTime = 0x5C;    // [ebp-5Ch]: the song time (float)
+    constexpr uint32_t kNoteString = 0x10;  // note data +10h: the string
+    const uint32_t channel = RsxrMid::Dword(c.ebp - kChannel), data = RsxrMid::Dword(c.ebp - kNoteData);
 
-    if (!data || *reinterpret_cast<const uint8_t*>(data + 0x10) != 4 || (channel != 0 && channel != 2) ||
+    if (!data || *reinterpret_cast<const uint8_t*>(data + kNoteString) != 4 || (channel != 0 && channel != 2) ||
         RsxrBass_DetectorStrings(reinterpret_cast<const void*>(uintptr_t(DetectorOf(channel)))) < 5) {
         return;
     }
 
     float semis, now;
 
-    std::memcpy(&semis, reinterpret_cast<const void*>(uintptr_t(c.ebp - 0x44)), 4);
-    std::memcpy(&now, reinterpret_cast<const void*>(uintptr_t(c.ebp - 0x5C)), 4);
+    std::memcpy(&semis, reinterpret_cast<const void*>(uintptr_t(c.ebp - kSemitones)), 4);
+    std::memcpy(&now, reinterpret_cast<const void*>(uintptr_t(c.ebp - kSongTime)), 4);
     rsxrbass::BendHold& hold = g_state.bendHold[channel / 2];
 
     if (hold.note != reinterpret_cast<const void*>(uintptr_t(data))) {
@@ -156,7 +155,7 @@ __declspec(dllexport) void __cdecl Rsxr_Mid_PBH(Context& c) {
     const bool ok =
         rsxrbass::HoldBend(hold, reinterpret_cast<const void*>(uintptr_t(data)), (c.eax & 0xFF) != 0, &semis, now);
 
-    std::memcpy(reinterpret_cast<void*>(uintptr_t(c.ebp - 0x44)), &semis, 4);
+    std::memcpy(reinterpret_cast<void*>(uintptr_t(c.ebp - kSemitones)), &semis, 4);
     c.eax = (c.eax & ~0xFFu) | (ok ? 1u : 0u);
 }
 }

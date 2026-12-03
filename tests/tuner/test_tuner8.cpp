@@ -1,3 +1,4 @@
+#include "bytes.h"
 #include "config_fixture.h"
 #include "features/clite/clite.h"
 #include "features/colours/colours.h"
@@ -8,6 +9,7 @@
 #include "features/tuner/state.h"
 #include "features/tuner/tuner.h"
 #include "hook_rules.h"
+#include "model/instrument.h"
 #include "test.h"
 #include "testutil.h"
 #include <windows.h>
@@ -17,22 +19,19 @@
 extern "C" void __cdecl Rsxr_Mid_TS8SEL(RsxrMid::Context& c);
 
 namespace {
-template <class T>
-void Put(uint8_t* b, int off, T v) {
-    std::memcpy(b + off, &v, sizeof v);
-}
+using rsxrtest::Put;
 
 struct Objects {
     uint8_t session[0x278]{}, action[0x3B0]{}, guitar[0x38]{}, owner[0x38]{};
     uint8_t strings[rsxrgs::kGsSize]{}, info[rsxrgs::kInfoSize]{};
 
     Objects() {
-        Put(session, 0x2C, guitar);
-        Put(action, 0x37C, guitar);
-        Put(guitar, 0xC, strings);
-        Put(guitar, 0x24, info);
+        Put(session, rsxrtu::kGuitar, guitar);
+        Put(action, rsxr::kSessionGuitar, guitar);
+        Put(guitar, rsxr::kGuitarStrings, strings);
+        Put(guitar, rsxr::kGuitarInfo, info);
         Put(strings, 0, owner);
-        Put(owner, 0x24, info);
+        Put(owner, rsxr::kGuitarInfo, info);
         Put(strings, rsxrgs::kInfo, info);
         Put(strings, rsxrgs::kGuitar, guitar);
         Put(strings, rsxrgs::kMarkerOff, rsxrgs::kMarker);
@@ -48,18 +47,10 @@ struct Objects {
 };
 
 struct Switches {
-    uintptr_t tuner = g_rsxr_native_tuner, strings = g_rsxr_native_strings, fretgrid = g_rsxr_native_fretgrid,
-              colours = g_rsxr_native_colours, row = g_rsxr_fg_row;
+    rsxrtest::Restore<uintptr_t> tuner{g_rsxr_native_tuner}, strings{g_rsxr_native_strings},
+        fretgrid{g_rsxr_native_fretgrid}, colours{g_rsxr_native_colours}, row{g_rsxr_fg_row};
 
     Switches() { g_rsxr_fg_row = rsxrfg::kRowNative; }  // the deferred FretGrid layout is written (fix/fretgrid)
-
-    ~Switches() {
-        g_rsxr_native_tuner = tuner;
-        g_rsxr_native_strings = strings;
-        g_rsxr_native_fretgrid = fretgrid;
-        g_rsxr_native_colours = colours;
-        g_rsxr_fg_row = row;
-    }
 };
 }  // namespace
 

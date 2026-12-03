@@ -128,9 +128,8 @@ Run it first, and do not repeat those checks here.
     `B Standard 7Str`. With `[tuner] lowrange=1` (default), Drop A and G Standard should not warn about the
     instrument. With `lowrange=0` they may.
 37. **Extended-range six-string tunings**: check that the six-string tuner shows six pegs and behaves as stock.
-38. **After a seven-string song**: the main-menu tuner shows seven pegs (known issue). It does so until a
-    six-string song, Session Mode, Guitarcade, Lessons or the technique hub returns the guitar to six strings.
-    Check that.
+38. **After a seven-string song**: open the tuner from the main menu tools. Expect six pegs. The log says
+    `tuner menu tuning with 6 strings on a guitar built with 7 -> rebuild before the tuner opens`.
 
 ## Other game modes
 

@@ -26,13 +26,16 @@ from unicorn.x86_const import (
     UC_X86_REG_ESI,
 )
 
-import sitetable
-from emu_harness import needs_emu
+from rsxrlib import sitetable
 from emu_harness import DATA, DLL, SITES, SNAPSHOT, STACK, site_va
+from game_requirements import require, requires_emu
 from midhook_oracle import Case, Helper, Spec, Sym, oracle_tests
 import private_features
 
-pytestmark = needs_emu
+pytestmark = requires_emu
+# The cases below hold site addresses read from the game image, which pytest needs while it collects this module.
+# Without the image the whole module is skipped here, with a reason that names the missing file.
+require("exe")
 
 ROOT = Path(__file__).resolve().parents[2]
 D = DATA + 0x2000  # scratch objects (page-aligned, zeroed per run)
@@ -274,7 +277,7 @@ register(
 )
 
 # ---- features/publish: entry dispatch of the copies (light) and the grid sites ------------------------------------------
-PUB_ENTRIES = {"PUBCL": 6, "PUBTO": 7, "PUBWU": 7}
+PUB_ENTRIES = {"PUBCL": 6, "PUBTO": 7}
 PUB_PITCH = {"PUBNL": 9, "PUBAN": 6, "PUBAC": 6}
 for table, helper in ((PUB_ENTRIES, "RsxrPublish_Target"), (PUB_PITCH, "RsxrPublishPitch_Target")):
     for sid, length in table.items():
@@ -379,32 +382,7 @@ def length(sid: str) -> int:
     return next(x.length for x in SITES_ALL if x.id == sid)
 
 
-# ---- features/headstock: PegSet slot bounds, LT1, AL1 ----------------------
-PEG = D + 0xA00
-
-
-def owners(native: bool) -> dict:
-    """g_rsxr_pegsets (64 entries): PEG registered in the last entry, or not at all."""
-    table = [0x1000 + 0x10 * i for i in range(63)] + [PEG if native else 0x2000]
-    return {Sym("g_rsxr_pegsets"): dwords(*table)}
-
-
-for sid, slot_reg, peg_reg, slots in (
-    ("PSU1", UC_X86_REG_ECX, UC_X86_REG_EDI, (0, 5, 6, 7, 8)),
-    ("PSU2", UC_X86_REG_EBX, UC_X86_REG_EDI, (0, 5, 6, 7, 8)),
-    ("PSM1", UC_X86_REG_ECX, UC_X86_REG_EAX, (0, 5, 6, 7, 8)),
-):
-    register(
-        Spec(sid, length(sid), exits=("resume", "target")),
-        [
-            Case(
-                f"slot{v:x}-n{n}-native{int(nat)}",
-                regs={slot_reg: 0xC0DE0000 | v, peg_reg: PEG},
-                mem={**owners(nat), PEG: blob(4, 1) + n.to_bytes(2, "little") + blob(10, 2)},
-            )
-            for v, n, nat in itertools.product((*slots, 0xFFFF), (0, 6, 8), (False, True))
-        ],
-    )
+# ---- features/headstock: LT1, AL1 ----------------------------------------
 register(
     Spec("LT1", 5, helpers={"RsxrAsset_LetterInline": Helper(1)}, extra_cmp=((Sym("g_rsxr_lt1_inline"), 4),)),
     [

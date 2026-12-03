@@ -3,7 +3,9 @@
 // time), X_SETSCALE is a data reference (Entity_SetScale, also used by the headstock).
 #include "features/frets/frets.h"
 #include "features/frets/hooks.h"
+#include "features/scene/scene.h"
 #include "model/groups.h"
+#include <iterator>
 
 namespace {
 const RsxrHook kHooks[] = {
@@ -18,4 +20,4 @@ const RsxrHook kHooks[] = {
 };
 }  // namespace
 
-extern const RsxrHookTable kRsxrFretHooks = {Rsxr_Group(RsxrFeature::Core), kHooks, sizeof kHooks / sizeof kHooks[0]};
+extern const RsxrHookTable kRsxrFretHooks = {Rsxr_Group(RsxrFeature::Core), kHooks, std::size(kHooks)};

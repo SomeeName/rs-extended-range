@@ -35,9 +35,9 @@ from pathlib import Path
 
 import capstone
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import gen_fncopy  # noqa: E402
-from sitetable import append_missing  # noqa: E402
+from rsxrlib.pe import load_text
+from rsxrlib.gen_common import bytes_sites, run
+from rsxrlib.patterns import WINDOW, hexbytes, unique_pattern
 
 REPO = Path(__file__).resolve().parents[1]
 SITES = REPO / "sites.json"
@@ -124,52 +124,22 @@ def all_edits(text: bytes, base: int):
     return out
 
 
-def unique_pattern(text: bytes, base: int, va: int, n: int, pres=(4, 6, 8, 10, 12, 16, 24)):
-    """Shortest context window around [va, va+n) that occurs once in .text (exact bytes); `pres`: bytes before."""
-    for pre in pres:
-        for post in (4, 6, 8, 10, 12, 16, 24):
-            a = va - base - pre
-            b = va - base + n + post
-            if gen_fncopy.occurs_once(text, text[a:b]):
-                return a + base, text[a:b]
-    raise SystemExit(f"{va:08X}: no unique pattern")
-
-
-def site_id(va: int) -> str:
-    return f"NGB{va:06X}"
-
-
 def build_sites():
-    text, base = gen_fncopy.load_text()
-    sites = []
-    for va, exp, wr, fn, role in all_edits(text, base):
-        start, win = unique_pattern(text, base, va, len(exp))
-        sites.append(
-            {
-                "id": site_id(va),
-                "kind": "bytes",
-                "pattern": win.hex(" ").upper(),
-                "offset": f"0x{va - start:X}",
-                "expect": exp.hex(" ").upper(),
-                "write": wr.hex().upper(),
-                "note": f"0x{va:06X} in {fn}: native next-note grid, {role}",
-                "nextgrid": "native",
-            }
-        )
-    return sites
+    text, base = load_text()
+    return bytes_sites(all_edits(text, base), text, base, "NGB", "native next-note grid", "nextgrid")
 
 
-def stub_site(sid, va, length, note, target=None, pres=(4, 6, 8, 10, 12, 16, 24)):
-    text, base = gen_fncopy.load_text()
+def stub_site(sid, va, length, note, target=None, pres=WINDOW):
+    text, base = load_text()
     exp = text[va - base : va - base + length]
     start, win = unique_pattern(text, base, va, length, pres)
     s = {
         "id": sid,
         "kind": "jmp",
         "length": length,
-        "pattern": win.hex(" ").upper(),
+        "pattern": hexbytes(win),
         "offset": f"0x{va - start:X}",
-        "expect": exp.hex(" ").upper(),
+        "expect": hexbytes(exp),
     }
     if target:
         s["target"] = target
@@ -217,20 +187,7 @@ def render_inc(sites) -> str:
 
 
 def main(argv):
-    sites = build_sites()
-    extra = build_stub_sites()
-    if "--list" in argv:
-        for s in sites:
-            print(f"{s['id']} {s['expect']:30} -> {s['write']:30} {s['note']}")
-        print(len(sites), "bytes sites +", len(extra), "stub sites")
-        return 0
-    if "--write" in argv:
-        added = append_missing(SITES, sites + extra)
-        INC.write_text(render_inc(sites), encoding="utf-8", newline="\n")
-        print(f"{added} sites appended ({len(sites)} + {len(extra)} total), {INC}")
-        return 0
-    print(__doc__)
-    return 0
+    return run(argv, __doc__, build_sites(), build_stub_sites(), SITES, INC, render_inc, widths=(30, 30))
 
 
 if __name__ == "__main__":

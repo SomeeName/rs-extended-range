@@ -1,4 +1,4 @@
-#include "features/allocstats/allocstats.h"
+#include "features/extras/extras.h"
 #include "features/headstock/assetload.h"
 #include "features/headstock/assetload_config.h"
 #include "features/headstock/assetload_scene.h"
@@ -15,12 +15,18 @@
 
 // Threads: Rsxr_NifHandler runs on the resource manager's loader threads (Res_WorkerLoopA/B), on a
 // master scene graph nothing else has seen yet. RsxrAsset_HeadFrame runs on the game thread (N5).
-// The stock path (headstock7=0) never reaches these files: the AL1 stub replays the entry itself.
+// The stock path (headstocks=0) never reaches these files: the AL1 stub replays the entry itself.
 
 using namespace rsxrasset;
 using rsxrhead::g_head;
+using rsxrhead::HandState;
+using rsxrhead::kLeft;
+using rsxrhead::kRight;
 
 namespace {
+// How long a frame load waits for a model build another thread is already running.
+constexpr unsigned kBuildWaitMs = 30000;
+
 bool AttachChild(uint8_t* parent, uint8_t* child) {  // NiNode vtbl+0A0h, thiscall(child, bFirstAvail)
     __try {
         void* const* vt = *reinterpret_cast<void* const* const*>(parent);
@@ -48,7 +54,7 @@ void Merge(const char* name, void* res, const std::wstring& path, const std::vec
            const char* altName = kAltName) {
     uint8_t* top = TopObject(res);
 
-    if (!top || !rsxrs7d::IsKindOf(top, "NiNode")) {
+    if (!top || !rsxrscene::IsKindOf(top, "NiNode")) {
         if (RsxrLog_Upto(&g_head.logFail, 8)) {
             RsxrLog("assetload: %s: stock top object %p is not an NiNode - not merged", name, top);
         }
@@ -58,7 +64,7 @@ void Merge(const char* name, void* res, const std::wstring& path, const std::vec
     void* res2 = CallStock(name, bytes.data(), uint32_t(bytes.size()), nullptr);
     uint8_t* alt = res2 ? TopObject(res2) : nullptr;
 
-    if (!alt || !rsxrs7d::IsKindOf(alt, "NiNode") || Rsxr_SafeRead<uint8_t*>(alt, kParent)) {
+    if (!alt || !rsxrscene::IsKindOf(alt, "NiNode") || Rsxr_SafeRead<uint8_t*>(alt, kParent)) {
         if (RsxrLog_Upto(&g_head.logFail, 8)) {
             RsxrLog("assetload: %s: %ls did not load as a scene (resource %p, top %p) - stock model only", name,
                     path.c_str(), res2, alt);
@@ -68,7 +74,7 @@ void Merge(const char* name, void* res, const std::wstring& path, const std::vec
 
     char oldName[48] = {};
 
-    rsxrs7d::NameOfNode(alt, oldName, sizeof oldName);
+    rsxrscene::NameOfNode(alt, oldName, sizeof oldName);
     Rename(alt, altName);
     SetCulled(alt, true);  // every clone starts with the stock model shown
     const unsigned before = Rsxr_SafeRead<uint16_t>(top, kChildSlots);
@@ -83,8 +89,8 @@ void Merge(const char* name, void* res, const std::wstring& path, const std::vec
     RsxrAlloc_Inc(kAkAssetMerges);
     char topName[48] = {}, newName[48] = {};
 
-    rsxrs7d::NameOfNode(top, topName, sizeof topName);
-    rsxrs7d::NameOfNode(alt, newName, sizeof newName);
+    rsxrscene::NameOfNode(top, topName, sizeof topName);
+    rsxrscene::NameOfNode(alt, newName, sizeof newName);
 
     if (RsxrLog_Upto(&g_head.logMerged, 16)) {
         RsxrLog("assetload: %s: merged %ls (%u bytes): its top \"%s\" %p -> \"%s\", culled, attached under the stock "
@@ -132,7 +138,9 @@ bool BuildSharedRh(void*) {
                                g_config.sbProtected);
 }
 
-bool BuildBass(void* lh) {
+bool BuildBass(void* hand) {
+    const bool lh = hand == &g_head.hands[kLeft];
+
     return RsxrAsset_SelfBuild(g_config.sbDllDir.c_str(), g_config.dir.c_str(),
                                lh ? RsxrHsKit::BassLh : RsxrHsKit::Bass, g_config.sbProtected);
 }
@@ -140,72 +148,65 @@ bool BuildBass(void* lh) {
 // First bass-frame nif load without bass models (loader thread): the guitar kit (the shared textures), the bass kit
 // (its textures and the right-handed models), then for a left-handed frame the mirrored models. Once each.
 bool BassSelfBuild(bool lh) {
-    if (!RsxrAsset_RunOnce(&g_head.sbShared, BuildSharedRh, nullptr, 30000) ||
-        !RsxrAsset_RunOnce(&g_head.sbBassRh, BuildBass, nullptr, 30000)) {
+    if (!RsxrAsset_RunOnce(&g_head.sbShared, BuildSharedRh, nullptr, kBuildWaitMs) ||
+        !RsxrAsset_RunOnce(&g_head.hands[kRight].sbBass, BuildBass, &g_head.hands[kRight], kBuildWaitMs)) {
         return false;
     }
 
     if (lh) {
-        return RsxrAsset_RunOnce(&g_head.sbBassLh, BuildBass, &g_head.bassLhTag, 30000);
+        return RsxrAsset_RunOnce(&g_head.hands[kLeft].sbBass, BuildBass, &g_head.hands[kLeft], kBuildWaitMs);
     }
 
     return true;
 }
 
 // First guitar-frame nif load (loader thread): build the model if it is not there yet. Other loader threads
-// wait (bounded) so every thread sees the final g_config.file7. Any failure leaves g_config.file7 empty = stock model.
+// wait (bounded) so every thread sees the final fileMain. With no model file at all, fileMain stays empty and the
+// stock model stays.
 bool BuildGuitar(void* hand) {
-    const bool lh = hand != nullptr;
-    std::wstring& published = lh ? g_config.file7Lh : g_config.file7;
+    const bool lh = hand == &g_head.hands[kLeft];
+    std::wstring& published = g_config.hands[lh ? kLeft : kRight].fileMain;
 
     published.clear();
-    ModelFiles model = ModelFilesFor(true);
-    std::wstring file = RsxrAsset_ResolveFile(lh ? model.fileLh : model.file, g_config.dir);
+    const ModelFiles model = ModelFilesFor(true);
+    const std::wstring file = RsxrAsset_ResolveFile(lh ? model.fileLh : model.file, g_config.dir);
     // The left-handed model references the shared rsxrhs_*.dds: the right-handed build (cached when there)
     // puts them into the same folder first. Both jobs go through ONE owner of that build: the
     // second job waits for / reuses its result instead of writing the same intermediate files concurrently.
-    bool ok = RsxrAsset_RunOnce(&g_head.sbShared, BuildSharedRh, nullptr, 30000);
+    bool ok = RsxrAsset_RunOnce(&g_head.sbShared, BuildSharedRh, nullptr, kBuildWaitMs);
 
     if (ok && lh) {
         ok = RsxrAsset_SelfBuild(g_config.sbDllDir.c_str(), g_config.dir.c_str(), RsxrHsKit::GuitarLh,
                                  g_config.sbProtected);
     }
 
-    // Eight strings without the 8-peg model (an older headstock package): the 7-peg one, not the stock headstock.
-    if (ok && !FilePresent(file)) {
-        const ModelFiles seven = ModelFilesFor(false);
-        const std::wstring file7 = RsxrAsset_ResolveFile(lh ? seven.fileLh : seven.file, g_config.dir);
+    // Without the 8-peg model (an older headstock package, or a failed build) the 7-peg one is used when it exists, not
+    // the stock headstock. A failed build also keeps a model file from an earlier build.
+    published = file;
 
-        if (FilePresent(file7)) {
-            RsxrLog("assetload: %sno 8-peg model (%ls) - the 7-peg model instead", lh ? "left-handed: " : "",
-                    file.c_str());
-            model = seven;
-            _InterlockedExchange(&g_head.modelPegs[lh ? 1 : 0], long(seven.pegs));
-            file = file7;
-        }
-    }
-
-    if (ok && FilePresent(file)) {
-        published = file;
-        RsxrLog("assetload: self-built %s%u-peg model in use: %ls", lh ? "left-handed " : "", model.pegs, file.c_str());
+    if (ResolveModel(lh ? kLeft : kRight)) {
+        RsxrLog("assetload: %s%s%u-peg model in use: %ls", ok ? "self-built " : "selfbuild failed, existing ",
+                lh ? "left-handed " : "", unsigned(g_head.hands[lh ? kLeft : kRight].modelPegs), published.c_str());
         return true;
-    } else {
-        RsxrLog("assetload: %sselfbuild gave no model - the stock 6-peg headstock stays (see the hsbuild line above)",
-                lh ? "left-handed " : "");
     }
+
+    RsxrLog("assetload: %sselfbuild gave no model - the stock 6-peg headstock stays (see the hsbuild line above)",
+            lh ? "left-handed " : "");
 
     return false;
 }
 
 void SelfBuildOnce(bool lh) {
-    RsxrAsset_RunOnce(lh ? &g_head.sbStateLh : &g_head.sbState, BuildGuitar, lh ? &g_head.guitarLhTag : nullptr, 30000);
+    HandState& hand = g_head.hands[lh ? kLeft : kRight];
+
+    RsxrAsset_RunOnce(&hand.sbState, BuildGuitar, &hand, kBuildWaitMs);
 }
 
 // Whether the stock model just loaded is a guitar headstock frame (the node names the game binds:
 // Locator_Peg_1 and string_size_6 present, string_size_7 absent = not a bass frame).
 bool IsGuitarFrame(void* res) {
     uint8_t* top = TopObject(res);
-    if (!top || !rsxrs7d::IsKindOf(top, "NiNode")) {
+    if (!top || !rsxrscene::IsKindOf(top, "NiNode")) {
         return false;
     }
 
@@ -216,22 +217,22 @@ bool IsGuitarFrame(void* res) {
 bool IsBassFrame(void* res) {
     uint8_t* top = TopObject(res);
 
-    return top && rsxrs7d::IsKindOf(top, "NiNode") && FindByName(top, "Locator_Peg_1") &&
+    return top && rsxrscene::IsKindOf(top, "NiNode") && FindByName(top, "Locator_Peg_1") &&
            FindByName(top, "string_size_7");
 }
 
 // Bass: the frame is loaded once and cached, before any song sets the string count, so it gets both models: the
 // 6-string one as rsxr_alt (its Locator_Peg_6 lets the stock binder take peg slot 5) and the 5-string one as rsxr_alt5;
-// the head shows the one the bass is built with (assetload_head.cpp). Returns the rsxr_alt file ("" = none), `alt5`
+// the head shows the one the bass is built with (assetload_head.cpp). Returns the rsxr_alt file ("" = none), `fewer`
 // the rsxr_alt5 file ("" = none).
-std::wstring BassModels(const char* name, void* res, std::wstring& alt5) {
+std::wstring BassModels(const char* name, void* res, std::wstring& fewer) {
     bool lh = false;
     const std::wstring six = RsxrAsset_BassPath(name, g_config.dir, 6),
                        five = RsxrAsset_BassPath(name, g_config.dir, 5, &lh);
 
     // No bass model yet: the self-build writes the shipped ones (rsxr_headstock_bass*.bin).
     // An outdated one (an update shipped a new package): rebuilt the same way, once.
-    const bool stale = lh ? g_head.sbBassStaleLh : g_head.sbBassStale;
+    const bool stale = g_head.hands[lh ? kLeft : kRight].sbBassStale;
 
     if (g_head.sbBass && !five.empty() && ((!FilePresent(five) || !FilePresent(six)) || stale) && IsBassFrame(res)) {
         if (!BassSelfBuild(lh)) {
@@ -239,7 +240,7 @@ std::wstring BassModels(const char* name, void* res, std::wstring& alt5) {
         }
     }
 
-    alt5 = FilePresent(six) && FilePresent(five) ? five : std::wstring();
+    fewer = FilePresent(six) && FilePresent(five) ? five : std::wstring();
 
     return FilePresent(six) ? six : FilePresent(five) ? five : std::wstring();
 }
@@ -262,16 +263,16 @@ void MergeModels(const char* name, void* res, const void* buf, uint32_t size, bo
 
     if (own && !second.empty() && ReadFileBytes(second, bytes)) {
         RegisterTextures(name, second, bytes, buf, size, &registered);
-        Merge(name, res, second, bytes, kAltName5);
+        Merge(name, res, second, bytes, kAltNameFewer);
     }
 }
 
 // Eight strings: the 7-peg model file next to the 8-peg one, "" without one (or with eight off). The self-build writes
 // both in-line models.
-std::wstring Seven(bool lh) {
-    const std::wstring& f = lh ? g_config.file7sLh : g_config.file7s;
-    const bool primary =
-        f == (lh ? g_config.file7Lh : g_config.file7);  // the 7-peg fallback is the frame's model already
+std::wstring FewerFile(bool lh) {
+    const HandFiles& files = g_config.hands[lh ? kLeft : kRight];
+    const std::wstring& f = files.fileFewer;
+    const bool primary = f == files.fileMain;  // the 7-peg fallback is the frame's model already
 
     return !primary && FilePresent(f) ? f : std::wstring();
 }
@@ -284,7 +285,7 @@ void MergeInlinePeg(const char* name, void* res, const void* stockBuf, uint32_t 
 
     if (!RsxrHeadstockRead_InlinePeg(peg, hw)) {
         RsxrLog("assetload: %s: the in-line peg (epi_whilshire_peg.nif + wilshire_hardware.dds) could not be read from "
-                "dependency_guitarstandardinlinedrh.psarc - 7-string guitars keep this option's pegs",
+                "dependency_guitarstandardinlinedrh.psarc - extended range guitars keep this option's pegs",
                 name);
         return;
     }
@@ -313,26 +314,34 @@ extern "C" void* __cdecl Rsxr_NifHandler(const char* name, const void* buf, uint
             return res;
         }
 
-        const bool rh = RsxrAsset_IsRhCandidate(name), lh = RsxrAsset_IsLhCandidate(name);
+        // The name is parsed once for the layout and hand, and the frame tree is walked at most once, on first use.
+        bool isLh = false;
+        const HeadLayout* lay = RsxrAsset_LayoutOf(name, &isLh);
+        const bool rh = lay && !isLh, lh = lay && isLh;
+        int guitarFrame = -1;
+        const auto isGuitarFrame = [&] {
+            if (guitarFrame < 0) {
+                guitarFrame = IsGuitarFrame(res) ? 1 : 0;
+            }
 
-        if (rh && g_head.sbWanted && g_head.sbState < 2 && IsGuitarFrame(res)) {
-            SelfBuildOnce(false);
+            return guitarFrame == 1;
+        };
+
+        HandState& hand = g_head.hands[lh ? kLeft : kRight];
+
+        if ((rh || lh) && hand.sbWanted && hand.sbState < 2 && isGuitarFrame()) {
+            SelfBuildOnce(lh);
         }
-        if (lh && g_head.sbWantedLh && g_head.sbStateLh < 2 && IsGuitarFrame(res)) {
-            SelfBuildOnce(true);
-        }
-        const bool selfbuilding = lh ? g_head.sbWantedLh : g_head.sbWanted;
-        const std::wstring own7 = selfbuilding ? RsxrAsset_PublishedPath(lh ? g_config.file7Lh : g_config.file7,
-                                                                         lh ? &g_head.sbStateLh : &g_head.sbState)
-                                               : (lh ? g_config.file7Lh : g_config.file7);
+        const std::wstring& mainFile = g_config.hands[lh ? kLeft : kRight].fileMain;
+        const std::wstring ownMain = hand.sbWanted ? RsxrAsset_PublishedPath(mainFile, &hand.sbState) : mainFile;
         std::wstring path;
         bool own = false;
 
         std::wstring bass5;
         const std::wstring bass = BassModels(name, res, bass5);
 
-        if ((rh || lh) && !own7.empty() && IsGuitarFrame(res)) {
-            path = own7;
+        if ((rh || lh) && !ownMain.empty() && isGuitarFrame()) {
+            path = ownMain;
             own = true;
         } else if (!bass.empty() && IsBassFrame(res)) {
             path = bass;
@@ -354,15 +363,12 @@ extern "C" void* __cdecl Rsxr_NifHandler(const char* name, const void* buf, uint
         if (RsxrLog_Upto(&g_head.logSeen, 16)) {
             RsxrLog("assetload: %s (%u bytes) loaded by the nif handler; %s %ls", name, unsigned(size),
                     !own           ? "edited model"
-                    : bass.empty() ? "7-string model (headstock7_file)"
+                    : bass.empty() ? "extended range guitar model"
                                    : "extended-bass model",
                     path.c_str());
         }
 
         if (own) {
-            bool isLh = false;
-            const HeadLayout* lay = RsxrAsset_LayoutOf(name, &isLh);
-
             if (lay && RsxrLog_Upto(&g_head.logLayout, 4)) {
                 RsxrLog("assetload: headstock layout \"%s\" (%s frame, stock part %s)", lay->option,
                         isLh ? "left-handed" : "right-handed", isLh ? lay->stockLh : lay->stockRh);
@@ -378,8 +384,16 @@ extern "C" void* __cdecl Rsxr_NifHandler(const char* name, const void* buf, uint
             return res;
         }
 
-        MergeModels(name, res, buf, size, own, path, bytes, path == bass ? bass5 : path == own7 ? Seven(lh) : L"");
+        MergeModels(name, res, buf, size, own, path, bytes,
+                    path == bass      ? bass5
+                    : path == ownMain ? FewerFile(lh)
+                                      : L"");
     } catch (...) {
+        // For example std::length_error from RsxrAsset_DdsNames on a broken model. The shared failure limiter keeps
+        // this line from flooding the log.
+        if (RsxrLog_Upto(&g_head.logFail, 8)) {
+            RsxrLog("assetload: %s: exception while merging the model - the merge stopped there", name);
+        }
     }
 
     return res;

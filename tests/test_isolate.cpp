@@ -13,6 +13,7 @@
 #include "test.h"
 #include "testutil.h"
 #include <cstring>
+#include <iterator>
 
 namespace {
 struct Fixture {
@@ -199,7 +200,7 @@ TEST(publish_and_chordloops_sites_have_their_own_groups) {
     // so a failing site disables only its own group.
     size_t pub = 0, cl = 0;
 
-    for (size_t i = 0; i < sizeof(kRsxrSites) / sizeof(kRsxrSites[0]); ++i) {
+    for (size_t i = 0; i < std::size(kRsxrSites); ++i) {
         const char* id = kRsxrSites[i].id;
         const bool isPub = !std::strncmp(id, "PUB", 3), isCl = !std::strncmp(id, "CL", 2);
         if (!isPub && !isCl) {
@@ -239,7 +240,7 @@ TEST(tuner8_sites_have_their_own_group) {
     // Every TU8* / TS8* site (session copies, mid-hooks) is Tuner; disabling it clears native_tuner only.
     size_t n = 0;
 
-    for (size_t i = 0; i < sizeof(kRsxrSites) / sizeof(kRsxrSites[0]); ++i) {
+    for (size_t i = 0; i < std::size(kRsxrSites); ++i) {
         const char* id = kRsxrSites[i].id;
         if (std::strncmp(id, "TU8", 3) && std::strncmp(id, "TS8", 3)) {
             continue;

@@ -3,6 +3,7 @@
 #include "features/tuner/state.h"
 #include "features/tuner/tuner.h"
 #include "model/tuning.h"
+#include "platform/build.h"
 #include "platform/seh.h"
 #include <windows.h>
 
@@ -82,7 +83,7 @@ extern "C" void __cdecl Rsxr_Mid_TS8F1(RsxrMid::Context& c) {
     if (RsxrTuner8_IsNative(s)) {
         UncheckedField<int>(s, rsxrtu::kCur) = UncheckedRead<uint8_t>(s, rsxrtu::kOrder);
         c.esi = c.ebx;
-        c.jump = 0x5AFB1E;
+        c.jump = Rsxr_GameVA(0x5AFB1E);
     }
 }
 
@@ -176,7 +177,7 @@ extern "C" void __cdecl Rsxr_Mid_TS8WR(RsxrMid::Context& c) {
 
     c.ecx = str;
     c.edx = str < 8 ? UncheckedRead<uint32_t>(s, rsxrtu::kOpen + 4 * str) : 0;
-    c.jump = 0x5B2D8F;
+    c.jump = Rsxr_GameVA(0x5B2D8F);
 }
 
 // 5B2E10 (UI_PlayerTuner_PlayTunedSound entry, ECX string, [esp+4] session): the string before the
@@ -198,7 +199,7 @@ extern "C" void __cdecl Rsxr_Mid_TS8SN2(RsxrMid::Context& c) {
     }
 
     c.eax = UncheckedRead<uint32_t>(s, rsxrtu::kOpen + 4 * str);
-    c.jump = 0x5B2EAE;
+    c.jump = Rsxr_GameVA(0x5B2EAE);
 }
 
 // 5B63E0 / 5B66AD (Play_Tuning_ApplyToDetection entry / its one exit): the profile's six strings go to

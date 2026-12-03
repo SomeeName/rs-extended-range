@@ -1,19 +1,15 @@
 #pragma once
+#include "model/slots.h"
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
 // Internal SNG extension block (docs/architecture/extension-block.md, issue #18 stage 1): extra-string data
-// appended to the SNG body right after the stock MetaData, inside the zlib stream. The stock loader
-// SNG_Song_Load 0x558BD0 inflates the whole body (only check: inflated size == header size, 0x558DC9),
-// reads the stock sections from a memory stream and returns after MetaData.maxDifficulty (0x55922A)
-// without comparing the stream position with its size: trailing bytes are never read (CONFIRMED,
-// static + in game). XB1 (0x55922C, before the stream's destructor frees the body) hands us the
-// stream: the bytes between its position and size are the block.
+// appended to the SNG body right after the stock MetaData, inside the zlib stream. A reader that stops after
+// MetaData never sees the block, so a stock game loads the song unchanged.
 //
-// This header is the format and its parser (pure: bytes in, Block out). The block of each loaded song is kept by
-// the XB1 store (features/nslot/hooks_extblock.cpp, nslot.h); the native N-slot chord data builds its T8/C8 records
-// from it. Without a block, extra chord columns are empty.
+// This header is the format and its parser (pure: bytes in, Block out). Without a block, extra chord columns are
+// empty.
 namespace rsxrext {
 
 // The stock SNG chord template record (mask, frets[6], fingers[6], notes[6], name[32] = 0x48 bytes); Parse's
@@ -23,9 +19,11 @@ constexpr uint32_t kTemplateSize = 0x48;
 constexpr uint32_t kHeaderSize = 16;
 constexpr uint32_t kSectionHeader = 12;
 constexpr uint16_t kVersion = 1;
+constexpr uint16_t kSectionVersion = 1;
 constexpr uint16_t kFlagCritical = 1;
-constexpr int kMaxStrings = 16;
+constexpr int kMaxStrings = rsxr::kMaxFormatStrings;
 constexpr int kMaxFret = 24;
+constexpr int kMaxFinger = 4;
 constexpr int kMaxBends = 32;
 constexpr int kInstrumentGuitar = 0;
 constexpr int kInstrumentBass = 1;  // extended bass: STRS stringCount 5 or 6, no columns, six tuning entries

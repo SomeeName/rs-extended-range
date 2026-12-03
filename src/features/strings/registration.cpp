@@ -4,6 +4,7 @@
 #include "features/strings/hooks.h"
 #include "model/gates.h"
 #include "model/groups.h"
+#include <iterator>
 
 namespace {
 const RsxrHook kHooks[] = {
@@ -41,5 +42,4 @@ const RsxrHook kHooks[] = {
 };
 }  // namespace
 
-extern const RsxrHookTable kRsxrStringsHooks = {Rsxr_Group(RsxrFeature::Strings), kHooks,
-                                                sizeof kHooks / sizeof kHooks[0]};
+extern const RsxrHookTable kRsxrStringsHooks = {Rsxr_Group(RsxrFeature::Strings), kHooks, std::size(kHooks)};

@@ -7,6 +7,7 @@
 #include "features/spacing/spacing.h"
 #include "features/string7/string7.h"
 #include "model/instrument.h"
+#include "model/slots.h"
 #include "platform/log.h"
 #include "platform/safecopy.h"
 #include "platform/seh.h"
@@ -84,20 +85,22 @@ int ExtraLanes(const uint8_t* guitar) {
         return rsxr::IsExtendedBass(count) ? 1 : 0;
     }
 
-    return rsxr::IsExtendedGuitar(count) ? int(count) - 6 : 0;
+    return rsxr::IsExtendedGuitar(count) ? int(count) - int(rsxr::StockStrings(false)) : 0;
 }
 
 // A bass's stock far string is the G (3), a guitar's string 5; a 6-string bass has its high C one lane beyond it.
 int StockFar(const uint8_t* guitar) {
     const uint8_t* info = rsxr::GuitarInfo(guitar);
 
-    return info && rsxr::IsBassKind(info[rsxr::kInfoKind]) ? 3 : 5;
+    return int(rsxr::StockStrings(info && rsxr::IsBassKind(info[rsxr::kInfoKind]))) - 1;
 }
 
 int FarLanes(const uint8_t* guitar) {
     const uint8_t* info = rsxr::GuitarInfo(guitar);
 
-    return info && rsxr::IsBassKind(info[rsxr::kInfoKind]) && info[rsxr::kInfoStrings] == 6 ? 1 : 0;
+    return info && rsxr::IsBassKind(info[rsxr::kInfoKind]) && unsigned(info[rsxr::kInfoStrings]) == rsxr::MaxSlots(true)
+               ? 1
+               : 0;
 }
 
 int FloorOffset(uint8_t* guitar, uint8_t* grid, float out[3]) {
@@ -130,25 +133,11 @@ int FloorOffset(uint8_t* guitar, uint8_t* grid, float out[3]) {
     }
 }
 
-void GameSetScale(uint8_t* entity, float k) {  // Entity_SetScale 0x7AE2C0: EAX = entity, cdecl(float)
-    __asm {
-        push ebx
-        push esi
-        push edi
-        push k
-        mov eax, entity
-        call dword ptr [g_rsxr_fn_setscale]
-        add esp, 4
-        pop edi
-        pop esi
-        pop ebx                    // ebx / esi / edi are kept across the game's setter
-    }
-}
 }  // namespace rsxrfretglue
 
 void RsxrFrets_SetScale(uint8_t* entity, float k) {
     if (entity && g_rsxr_fn_setscale) {
-        rsxrfretglue::GameSetScale(entity, k);
+        rsxrscene::SetEntityScale(entity, k);
     }
 }
 
@@ -176,15 +165,8 @@ GuitarState* FindOrAdd(uint8_t* guitar) {  // caller holds the lock
     return &g_state.guitars.Put(guitar, GuitarState{false, -1, 0.0f, 0});
 }
 
-bool WantsSeven(const uint8_t* guitar) {
+bool IsExtended(const uint8_t* guitar) {
     return ExtraLanes(guitar) > 0;
-}
-
-// ---- game calls ----
-void GameSetPos(uint8_t* entity, const float* v) {  // Entity_SetTranslation 0x7ADF70 cdecl(entity, &vec3)
-    using Fn = void(__cdecl*)(uint8_t*, const float*);
-
-    reinterpret_cast<Fn>(g_rsxr_fn_setpos)(entity, v);
 }
 
 void Midpoint(uint8_t* bar, float out[3]) {  // the stock translation of 0x58FB20 (0x58FBE0..0x58FC3F)
@@ -222,8 +204,8 @@ int PlaceBars(uint8_t* grid, int bars, const float shift[3], float scale, float*
         if (f == 0 && new0) {
             std::memcpy(new0, p, sizeof p);
         }
-        GameSetPos(entity, p);
-        GameSetScale(entity, scale);
+        rsxrscene::SetEntityPos(entity, p);
+        rsxrscene::SetEntityScale(entity, scale);
         ++set;
     }
 
@@ -369,14 +351,14 @@ void RecoverFloor(uint8_t* guitar, uint8_t* grid) {
 }  // namespace
 
 extern "C" void __cdecl Rsxr_InlaysAfter(uint8_t* guitar, uint8_t* inlays) {
-    if (!g_rsxr_frets_on || !inlays || !WantsSeven(guitar) || !g_rsxr_fn_setpos) {
+    if (!g_rsxr_frets_on || !inlays || !IsExtended(guitar) || !g_rsxr_fn_setpos) {
         return;
     }
 
     uint8_t* entity = UncheckedField<uint8_t*>(inlays, 4);
     uint8_t* head = UncheckedField<uint8_t*>(guitar, rsxr::kGuitarHead);
     uint8_t* frame = head ? UncheckedField<uint8_t*>(head, 4) : nullptr;
-    uint8_t* froot = frame ? rsxrs7d::EntityRoot(frame) : nullptr;
+    uint8_t* froot = frame ? rsxrscene::EntityRoot(frame) : nullptr;
     const float *a0, *a1;
     if (!entity || !froot || !Attach(guitar, &a0, &a1, nullptr, nullptr)) {
         return;
@@ -398,7 +380,7 @@ extern "C" void __cdecl Rsxr_InlaysAfter(uint8_t* guitar, uint8_t* inlays) {
         p[i] += k * (a0[i] - a1[i]);
     }
 
-    GameSetPos(entity, p);
+    rsxrscene::SetEntityPos(entity, p);
     if (RsxrLog_Once(&g_state.logInlay)) {
         LogInlay(guitar, p, k * (a0[2] - a1[2]), net);
     }
@@ -424,7 +406,7 @@ extern "C" void __cdecl Rsxr_FretsAfterApply(uint8_t* grid) {
     }
 
     uint8_t* guitar = UncheckedField<uint8_t*>(grid, 0);  // 0x58FB2B: [grid] = the Rnd_Guitar (+24h info)
-    if (!WantsSeven(guitar)) {
+    if (!IsExtended(guitar)) {
         return;  // every guitar built with 6 strings / bass
     }
 

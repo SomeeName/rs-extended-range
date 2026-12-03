@@ -6,6 +6,7 @@
 #include "features/nextgrid/nextgrid.h"
 #include "model/gates.h"
 #include "model/groups.h"
+#include <iterator>
 
 extern "C" {
 void Rsxr_Mid_NG1(RsxrMid::Context&);
@@ -38,5 +39,4 @@ const RsxrHook kHooks[] = {
 };
 }  // namespace
 
-extern const RsxrHookTable kRsxrNextgridHooks = {Rsxr_Group(RsxrFeature::Nextgrid), kHooks,
-                                                 sizeof kHooks / sizeof kHooks[0]};
+extern const RsxrHookTable kRsxrNextgridHooks = {Rsxr_Group(RsxrFeature::Nextgrid), kHooks, std::size(kHooks)};

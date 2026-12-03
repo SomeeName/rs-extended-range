@@ -184,9 +184,23 @@ TEST(strings_six_string_bass_does_not_wait_for_unloaded_extras) {
     rsxrgs::UncheckedField<uint8_t*>(guitar, rsxr::kGuitarStrings) = gs;
     rsxrgs::UncheckedField<uint8_t*>(grid, 0) = guitar;
     rsxrgs::InitTail(gs, guitar, info, main, ghost);
-    rsxrgs::RefreshCounts(info, true);
+    rsxrgs::RefreshCounts(info);
     CHECK_EQ(RsxrGs_ExtraWhy(guitar), 0);
     CHECK_EQ(RsxrPublish_GridBuild(grid, guitar), 2);
     CHECK_EQ(RsxrGs_InfoFreeSize(info), rsxrgs::kInfoSize);
     std::memcpy(g_rsxr_publish_wait, savedWait, sizeof savedWait);
+}
+
+TEST(strings_without_the_ports_load_only_the_build_count) {
+    rsxrtest::Restore ports(g_rsxr_publish_ports);
+    rsxrtest::Restore line(g_rsxr_string7_on);
+    uint8_t info[rsxrgs::kInfoSize] = {};
+
+    // The 7th string line used to add a string to a six-string guitar here. Without the ports nothing is added.
+    g_rsxr_publish_ports = 0;
+    g_rsxr_string7_on = 1;
+    info[rsxr::kInfoStrings] = 6;
+    rsxrgs::RefreshCounts(info);
+    CHECK_EQ(info[rsxrgs::kInfoLoaded], 6);
+    CHECK_EQ(info[rsxrgs::kInfoActive], 6);
 }

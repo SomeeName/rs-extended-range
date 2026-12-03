@@ -5,6 +5,7 @@
 #include "features/chords/chords.h"
 #include "model/gates.h"
 #include "model/groups.h"
+#include <iterator>
 
 extern "C" void Rsxr_Mid_B1(RsxrMid::Context&);  // hooks_frames.cpp
 extern "C" void Rsxr_Stub_B2();                  // hooks_stubs.cpp
@@ -51,7 +52,5 @@ const RsxrHook kFrameHooks[] = {
 };
 }  // namespace
 
-extern const RsxrHookTable kRsxrChordHooks = {Rsxr_Group(RsxrFeature::Chords), kHooks,
-                                              sizeof kHooks / sizeof kHooks[0]};
-extern const RsxrHookTable kRsxrChordFrameHooks = {Rsxr_Group(RsxrFeature::Core), kFrameHooks,
-                                                   sizeof kFrameHooks / sizeof kFrameHooks[0]};
+extern const RsxrHookTable kRsxrChordHooks = {Rsxr_Group(RsxrFeature::Chords), kHooks, std::size(kHooks)};
+extern const RsxrHookTable kRsxrChordFrameHooks = {Rsxr_Group(RsxrFeature::Core), kFrameHooks, std::size(kFrameHooks)};

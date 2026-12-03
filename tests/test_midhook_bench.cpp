@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 
 namespace {
 void __cdecl BenchNoop(RsxrMid::Context&) {}
@@ -176,7 +177,7 @@ TEST(midhook_cost_breakdown) {
     std::printf("mid-hook cost (median of 7 x %d, ns/hit): stock %.1f, direct call %.1f\n", calls, stockNs, directNs);
     CHECK(stockNs > 0 && directNs > 0);
 
-    for (size_t i = 0; i < sizeof variants / sizeof variants[0]; ++i) {
+    for (size_t i = 0; i < std::size(variants); ++i) {
         uint8_t* entry = page + 256 + i * 256;
 
         CHECK(RsxrMid_Build(entry, 256, page, uintptr_t(page), 5, uintptr_t(entry), uintptr_t(&BenchNoop)) > 0);

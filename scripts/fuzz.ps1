@@ -10,12 +10,12 @@
     Fixed seed (-seed=1) for a reproducible short run; exit code 1 when a target found something.
 #>
 param([int]$Seconds = 30, [string[]]$Target = @(), [switch]$NoBuild, [string]$Toolset = 'v145',
-      [string]$MSBuild = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\MSBuild\Current\Bin\MSBuild.exe')
+      [string]$MSBuild = '')
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\common.ps1"
+# Without -MSBuild, the same MSBuild that build.ps1 would pick.
+if (-not $MSBuild) { $MSBuild = Find-MSBuild }
 $repo = Split-Path $PSScriptRoot
-$all = 'extblock', 'settings', 'ini', 'text', 'package', 'nif', 'dds', 'recipe', 'nslot', 'plain', 'pattern', 'tuningname', 'redact',
-    'nativesng', 'nativemanifest'
-$targets = if ($Target.Count) { $Target | ForEach-Object { $_ -split ',' } } else { $all }
 $exe = Join-Path $repo 'bin\Fuzz\rsxr_fuzz.exe'
 $work = Join-Path $repo 'obj\fuzz'
 
@@ -29,6 +29,13 @@ if (-not $NoBuild) {
 $vc = Split-Path (Split-Path (Split-Path (Split-Path $MSBuild)))
 $tools = Get-ChildItem (Join-Path $vc 'VC\Tools\MSVC') | Sort-Object Name | Select-Object -Last 1
 $env:PATH = (Join-Path $tools.FullName 'bin\Hostx64\x86') + ';' + $env:PATH
+# The target names come from the exe (fuzz/fuzz_main.cpp), so the list is kept in one place.
+$env:RSXR_FUZZ_LIST = '1'
+$all = @(& $exe)
+$listed = $LASTEXITCODE
+Remove-Item Env:\RSXR_FUZZ_LIST
+if ($listed -or -not $all.Count) { throw "listing the fuzz targets failed (exit $listed)" }
+$targets = if ($Target.Count) { $Target | ForEach-Object { $_ -split ',' } } else { $all }
 
 function Add-Seed([string]$dir, [string]$name, [byte[]]$prefix, [string]$file, [int]$max) {
     $bytes = [IO.File]::ReadAllBytes($file)

@@ -1,23 +1,21 @@
+#include "bytes.h"
 #include "features/frets/frets.h"
+#include "features/frets/hooks.h"
 #include "platform/midhook.h"
 #include "test.h"
 #include "testutil.h"
 #include <cstring>
+#include <iterator>
 #include <vector>
 
-extern "C" void __cdecl Rsxr_Mid_SC1(RsxrMid::Context& c);
-
 namespace {
+using rsxrtest::Put;
+
 struct Camera {
     rsxrtest::Restore<uintptr_t> on{g_rsxr_frets_on};
     alignas(4) uint8_t guitar[0x40] = {}, info[0x10] = {}, strings[12] = {}, o0[0x20] = {}, o1[0x20] = {};
     std::vector<uint8_t> grid = std::vector<uint8_t>(rsxrfrets::kBars + rsxrfrets::kBarStride);
     float stack[16] = {};
-
-    template <class T>
-    static void Put(uint8_t* p, uint32_t off, T value) {
-        std::memcpy(p + off, &value, sizeof value);
-    }
 
     Camera(int kind, int count, bool inverted, bool lefty) {
         g_rsxr_frets_on = 1;
@@ -40,9 +38,9 @@ struct Camera {
 
     void Check(float shift) {
         // Each send rebuilds the outgoing values. Neither the attach points nor the guitar position may change.
-        const std::vector<uint8_t> before(guitar, guitar + sizeof guitar);
+        const std::vector<uint8_t> before(guitar, std::end(guitar));
         const std::vector<uint8_t> beforeGrid = grid;
-        const std::vector<uint8_t> before0(o0, o0 + sizeof o0), before1(o1, o1 + sizeof o1);
+        const std::vector<uint8_t> before0(o0, std::end(o0)), before1(o1, std::end(o1));
 
         for (int repeat = 0; repeat < 2; ++repeat) {
             for (int i = 0; i < 16; ++i) {
@@ -110,16 +108,16 @@ TEST(song_camera_waits_for_floor_geometry_and_respects_the_frets_gate) {
     g_rsxr_frets_on = 0;
     c.Check(0.0f);
     g_rsxr_frets_on = 1;
-    Camera::Put<uint8_t*>(c.strings, 4, nullptr);
+    Put<uint8_t*>(c.strings, 4, nullptr);
     c.Check(0.0f);
-    Camera::Put(c.strings, 4, c.o0);
+    Put(c.strings, 4, c.o0);
     c.grid[rsxrfrets::kBars] = 0;
     c.Check(0.0f);
     c.grid[rsxrfrets::kBars] = 1;
     c.Check(-4.0f);  // ready again: retry without a cached or guessed spacing
-    Camera::Put(c.o1, 0x08, 0.0f);
-    Camera::Put(c.o1, 0x10, 0.0f);
+    Put(c.o1, 0x08, 0.0f);
+    Put(c.o1, 0x10, 0.0f);
     c.Check(0.0f);
-    Camera::Put<uint8_t*>(c.guitar, rsxr::kGuitarGrid, nullptr);
+    Put<uint8_t*>(c.guitar, rsxr::kGuitarGrid, nullptr);
     c.Check(0.0f);
 }

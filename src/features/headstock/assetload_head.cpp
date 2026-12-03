@@ -1,5 +1,5 @@
 #include "features/headstock/assetload_head.h"
-#include "features/allocstats/allocstats.h"
+#include "features/extras/extras.h"
 #include "features/headstock/assetload.h"
 #include "features/headstock/assetload_scene.h"
 #include "features/headstock/assetload_tex.h"
@@ -9,6 +9,7 @@
 #include "platform/safecopy.h"
 #include <windows.h>
 #include <cstring>
+#include <iterator>
 
 // The edited headstock per guitar (game thread, N5): which frame instance, which stock parts are culled, and the
 // hand-over to the segment and peg steps.
@@ -83,7 +84,7 @@ void Show(Head& h) {  // every frame while wanted: alt shown, its stock siblings
         }
 
         if (!known) {
-            if (h.nsibs >= 8) {
+            if (h.nsibs >= static_cast<int>(std::size(h.sibs))) {
                 return true;  // list full: a part culled here could never be restored, so it stays shown
             }
 
@@ -144,6 +145,18 @@ void Show(Head& h) {  // every frame while wanted: alt shown, its stock siblings
         LayerExtra(h, e);
     }
 }
+
+// The per-frame state that a new frame instance starts without. The peg fields (pegDone, pegCheckedSet) are kept as
+// they always were.
+void ForgetFrameState(Head& h) {
+    h.nsibs = 0;
+    h.applied = false;
+    h.bound = false;
+    h.pointed = false;
+    h.locSwapped = false;
+    std::memset(h.altLocX, 0, sizeof h.altLocX);
+    h.frames = 0;
+}
 }  // namespace
 
 int RsxrAsset_LiveHeads() {
@@ -156,10 +169,10 @@ int RsxrAsset_LiveHeads() {
     return n;
 }
 
-// The guitar is being released (Rsxr_S7Free from the native Rnd_GuitarStrings_Free copy, called from the guitar's
-// release 0x592770 with guitar+0Ch still its strings): its state slot goes back to the table. Without
-// this every guitar object the game ever builds keeps a slot (also the stock-headstock ones: Slot() runs
-// before the `!want` early-out), and the 9th distinct address silently ends the edited headstock.
+// The guitar is being released (Rsxr_GuitarStringsFreed from the native Rnd_GuitarStrings_Free copy, called from the
+// guitar's release 0x592770 with guitar+0Ch still its strings): its state slot goes back to the table. Without this
+// every guitar object the game ever builds keeps a slot (also the stock-headstock ones: Slot() runs before the `!want`
+// early-out), and the 9th distinct address silently ends the edited headstock.
 void RsxrAsset_ForgetStrings(const uint8_t* gs) {
     if (!gs) {
         return;
@@ -214,29 +227,26 @@ void RsxrAsset_HeadFrame(uint8_t* guitar, bool want) {
         return;
     }
 
-    uint8_t* root = frame ? rsxrs7d::EntityRoot(frame) : nullptr;
+    uint8_t* root = frame ? rsxrscene::EntityRoot(frame) : nullptr;
     const uint8_t* info = Rsxr_SafeRead<uint8_t*>(guitar, kGuitarInfo);
     // One string fewer than the frame's first model: a 5-string bass, or a 7-string guitar (its frame may carry the
     // 8-peg model first); without a rsxr_alt5 in the frame the first model stays.
     const uint8_t count = info ? Rsxr_SafeRead<uint8_t>(info, kInfoStrings) : 0;
-    const bool five =
+    const bool fewer =
         info && (rsxr::IsBassKind(Rsxr_SafeRead<uint8_t>(info, rsxr::kInfoKind)) ? count == 5 : count == 7);
 
-    if (root != h->root || five != h->alt5) {  // new frame instance (or none) or bass count: forget the old pointers
+    // A new frame instance (or none) or another string count: forget the old pointers.
+    if (root != h->root || fewer != h->altFewer) {
         if (root == h->root && h->applied) {
             Restore(*h);  // the same frame switches models: the old one culled, its stock parts back
         }
         ReleaseParams(*h);
         h->root = root;
-        h->alt5 = five;
-        h->alt = !root ? nullptr : five && FindAlt(root, kAltName5) ? FindAlt(root, kAltName5) : FindAlt(root);
-        h->nsibs = 0;
-        h->applied = false;
-        h->bound = false;
-        h->pointed = false;
-        h->locSwapped = false;
-        std::memset(h->altLocX, 0, sizeof h->altLocX);
-        h->frames = 0;
+        h->altFewer = fewer;
+        uint8_t* const altFewer = root && fewer ? FindAlt(root, kAltNameFewer) : nullptr;
+
+        h->alt = !root ? nullptr : altFewer ? altFewer : FindAlt(root);
+        ForgetFrameState(*h);
         if (want && !h->alt && root && RsxrLog_Upto(&g_head.logNoAlt, 4)) {
             RsxrLog("assetload: guitar %p (frame entity %p, root %p) has no %s node: no edited model merged for it",
                     guitar, frame, root, kAltName);
@@ -254,12 +264,12 @@ void RsxrAsset_HeadFrame(uint8_t* guitar, bool want) {
             char sib[48] = {};
 
             if (h->nsibs) {
-                rsxrs7d::NameOfNode(h->sibs[0], sib, sizeof sib);
+                rsxrscene::NameOfNode(h->sibs[0], sib, sizeof sib);
             }
 
             RsxrLog("assetload: guitar %p shows the edited headstock (%s %p in frame root %p; %d stock part(s) culled, "
                     "first \"%s\"; InstrumentInfo inverted %u lefty %u in-line %u)",
-                    guitar, h->alt5 ? kAltName5 : kAltName, h->alt, root, h->nsibs, sib,
+                    guitar, h->altFewer ? kAltNameFewer : kAltName, h->alt, root, h->nsibs, sib,
                     unsigned(Rsxr_SafeRead<uint8_t>(info, kInfoInverted)),
                     unsigned(Rsxr_SafeRead<uint8_t>(info, kInfoLefty)),
                     unsigned(Rsxr_SafeRead<uint8_t>(info, kInfoInline)));

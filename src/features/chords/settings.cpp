@@ -4,6 +4,7 @@
 #include "features/chords/chords.h"
 #include "features/nslot/nslot.h"
 #include "platform/uilayout.h"
+#include <iterator>
 
 namespace {
 using T = RsxrSetType;
@@ -21,7 +22,7 @@ const RsxrSetDef kDefs[] = {
 };
 }  // namespace
 
-const RsxrSetTable kRsxrChordSettings = {kDefs, int(sizeof kDefs / sizeof kDefs[0]), nullptr};
+const RsxrSetTable kRsxrChordSettings = {kDefs, int(std::size(kDefs)), nullptr};
 
 namespace {
 const RsxrUiItem kUi[] = {
@@ -30,4 +31,4 @@ const RsxrUiItem kUi[] = {
 };
 }  // namespace
 
-const RsxrUiTable kRsxrChordUi = {kUi, int(sizeof kUi / sizeof kUi[0])};
+const RsxrUiTable kRsxrChordUi = {kUi, int(std::size(kUi))};

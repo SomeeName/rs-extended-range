@@ -1,16 +1,13 @@
 // The native chart hooks (features/native/hooks.cpp). XI1: an SNXR body is converted in place before the stock
 // parser; one that cannot be converted continues at the loader's failure exit; any other body is left alone. JM1: a
 // manifest text with native arrangements is parsed from a rewritten copy. PN1: the PSXR package magic becomes PSAR.
+#include "features/native/hooks.h"
 #include "platform/midhook.h"
 #include "test.h"
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <vector>
-
-extern "C" void __cdecl Rsxr_Mid_XI1(RsxrMid::Context&);
-extern "C" void __cdecl Rsxr_Mid_JM1(RsxrMid::Context&);
-extern "C" void __cdecl Rsxr_Mid_PN1(RsxrMid::Context&);
-extern "C" uintptr_t g_rsxr_resume_XI1;
 
 namespace {
 using Bytes = std::vector<uint8_t>;
@@ -31,7 +28,7 @@ struct Site {
         std::memcpy(code, stock, sizeof stock);
         std::memcpy(code + 2, &rel, 4);
         failure = Addr(code + 0x40);
-        g_rsxr_resume_XI1 = reinterpret_cast<uintptr_t>(code + sizeof stock);
+        g_rsxr_resume_XI1 = reinterpret_cast<uintptr_t>(code + std::size(stock));
     }
 };
 
@@ -52,7 +49,7 @@ uint32_t Hit(Bytes& body) {
 // An empty six-string guitar chart: header, 14 empty sections, MetaData with six tuning entries, writer padding.
 Bytes EmptyNative() {
     const uint8_t header[] = {'S', 'N', 'X', 'R', 1, 0, 6, 0};
-    Bytes b(header, header + sizeof header);
+    Bytes b(header, std::end(header));
 
     b.resize(b.size() + 14 * 4 + 79);
     b.push_back(6);

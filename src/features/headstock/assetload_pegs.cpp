@@ -68,7 +68,7 @@ uint8_t* FindOutside(uint8_t* root, uint8_t* alt, const char* want) {  // in roo
 
 // show = true: in-line peg; false: the option's own (stock) peg. Returns whether the clone has an rsxr_alt.
 bool PegShowInline(uint8_t* entity, bool show) {
-    uint8_t* eroot = entity ? rsxrs7d::EntityRoot(entity) : nullptr;
+    uint8_t* eroot = entity ? rsxrscene::EntityRoot(entity) : nullptr;
     uint8_t* alt = eroot ? FindAlt(eroot) : nullptr;
     uint8_t* root = alt ? Rsxr_SafeRead<uint8_t*>(alt, kParent) : nullptr;  // the clone's top object ("Scene Root")
     if (!root) {
@@ -82,7 +82,7 @@ bool PegShowInline(uint8_t* entity, bool show) {
 
         char nm[32] = {};
 
-        rsxrs7d::NameOfNode(c, nm, sizeof nm);
+        rsxrscene::NameOfNode(c, nm, sizeof nm);
         if (!std::strcmp(nm, kLetter) || !std::strcmp(nm, kArrow) || !std::strcmp(nm, kLetterOff) ||
             !std::strcmp(nm, kArrowOff)) {
             return true;  // locators: renamed, never culled
@@ -104,7 +104,7 @@ bool PegShowInline(uint8_t* entity, bool show) {
 bool IsAltNode(const uint8_t* node) {
     char name[16] = {};
 
-    rsxrs7d::NameOfNode(node, name, sizeof name);
+    rsxrscene::NameOfNode(node, name, sizeof name);
 
     return !std::strcmp(name, kAltName);
 }
@@ -280,7 +280,7 @@ void StockPegs(Head& h) {
     for (int s = 0; s < rsxrhead::kCapacity; ++s) {
         uint8_t* slot = rsxrhead::Slot(pegset, s);
         uint8_t* e = Rsxr_SafeRead<uint8_t*>(slot, rsxrhead::kSlotEntity);
-        uint8_t* root = e ? rsxrs7d::EntityRoot(e) : nullptr;
+        uint8_t* root = e ? rsxrscene::EntityRoot(e) : nullptr;
         uint8_t* alt = root ? FindAlt(root) : nullptr;
 
         if (alt && !(Rsxr_SafeRead<uint16_t>(alt, kFlags) & 1)) {

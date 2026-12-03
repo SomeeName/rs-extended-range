@@ -6,16 +6,18 @@
 namespace rsxr {
 constexpr int kMaxGuitars = 8;              // per-guitar side tables: guitars alive at once (co-op, menus, tuner)
 constexpr uint32_t kSessionGuitar = 0x37C;  // play session / player: Rnd_Guitar*
-constexpr uint32_t kGuitarStrings = 0x0C;   // Rnd_Guitar: GuitarStrings*
-constexpr uint32_t kGuitarGrid = 0x10;      // Rnd_Guitar: fret grid
-constexpr uint32_t kGuitarHead = 0x18;      // Rnd_Guitar: Rnd_Headstock*
-constexpr uint32_t kGuitarInfo = 0x24;      // Rnd_Guitar: InstrumentInfo*
-constexpr uint32_t kInfoKind = 0x00;        // InstrumentInfo: u8 instrument kind (kKindBass = bass)
-constexpr uint32_t kInfoLefty = 0x09;       // InstrumentInfo: u8 non-zero = left-handed
-constexpr uint32_t kInfoStrings = 0x0B;     // InstrumentInfo: u8 string count the guitar was built with (PSL1)
-constexpr uint32_t kInfoFrets = 0x0C;       // InstrumentInfo: u8 FretGrid row count (fret rows, <= 26)
-constexpr uint32_t kInfoFretBars = 0x0D;    // InstrumentInfo: u8 fret bar count (25)
-constexpr uint32_t kGridTail = 0x5C40;      // FretGrid: the tail (fretBar[26] x 38h first), same in stock and native
+// The tuner session's Rnd_Guitar* (+2Ch). The tuner manager's player tuners hold the same pointer at the same offset.
+constexpr uint32_t kTunerSessionGuitar = 0x2C;
+constexpr uint32_t kGuitarStrings = 0x0C;  // Rnd_Guitar: GuitarStrings*
+constexpr uint32_t kGuitarGrid = 0x10;     // Rnd_Guitar: fret grid
+constexpr uint32_t kGuitarHead = 0x18;     // Rnd_Guitar: Rnd_Headstock*
+constexpr uint32_t kGuitarInfo = 0x24;     // Rnd_Guitar: InstrumentInfo*
+constexpr uint32_t kInfoKind = 0x00;       // InstrumentInfo: u8 instrument kind (kKindBass = bass)
+constexpr uint32_t kInfoLefty = 0x09;      // InstrumentInfo: u8 non-zero = left-handed
+constexpr uint32_t kInfoStrings = 0x0B;    // InstrumentInfo: u8 string count the guitar was built with (PSL1)
+constexpr uint32_t kInfoFrets = 0x0C;      // InstrumentInfo: u8 FretGrid row count (fret rows, <= 26)
+constexpr uint32_t kInfoFretBars = 0x0D;   // InstrumentInfo: u8 fret bar count (25)
+constexpr uint32_t kGridTail = 0x5C40;     // FretGrid: the tail (fretBar[26] x 38h first), same in stock and native
 // The game's detector / InstrumentInfo instrument code for a bass (extension block has its own, model/extblock.h).
 constexpr int kKindBass = 2;
 

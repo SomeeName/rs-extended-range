@@ -12,6 +12,8 @@ RsxrFeature Rsxr_FeatureOf(const RsxrHook& h);
 // switches are cleared, with the groups that depend on it. Returns false (and changes nothing) for Core. Idempotent.
 bool Rsxr_DisableFeature(RsxrFeature f);
 bool Rsxr_FeatureDisabled(RsxrFeature f);
+// The readable name of the first member of the native 7-string unit whose switch is off, or nullptr when all are on.
+const char* Rsxr_FirstMissingUnitMember();
 void Rsxr_ResetFeatureFailures();  // tests
 // Whether Rsxr_Startup writes the hook's site (every site is resolved either way; ref sites never).
 bool Rsxr_ShouldPatch(const RsxrHook& h, bool diagnostics, bool privateOn = false, bool nativePegs = false,

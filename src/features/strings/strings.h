@@ -1,5 +1,6 @@
 #pragma once
 #include "model/slots.h"
+#include "model/switches.h"
 #include "platform/field.h"
 #include <cstdint>
 
@@ -31,8 +32,14 @@
 // registration.cpp (the hook table, group Strings). Internal: hooks.h.
 
 extern "C" {
-__declspec(dllexport) extern uintptr_t g_rsxr_native_strings;  // set before patching; a startup check may clear it
-__declspec(dllexport) extern uintptr_t g_rsxr_fn_attach;       // X_ATTACH 0x594530 ECX = info, cdecl(s, &vec3) -> AL
+// g_rsxr_native_strings is declared in model/switches.h.
+// X_ALLOC, X_STRCTOR, X_SHAPE and the [neck] string7_line switch are defined and registered by string7, whose failure
+// group they belong to. They are declared here because the native strings use them.
+__declspec(dllexport) extern uintptr_t g_rsxr_fn_alloc;    // X_ALLOC   0x8F9D40 cdecl(size, 0)
+__declspec(dllexport) extern uintptr_t g_rsxr_fn_strctor;  // X_STRCTOR 0x598220 ESI=this, EAX=kind
+__declspec(dllexport) extern uintptr_t g_rsxr_fn_shape;    // X_SHAPE   0x5996A0 stdcall(obj, info, s)
+__declspec(dllexport) extern uintptr_t g_rsxr_string7_on;  // [neck] string7_line (read by N1, N12 and C)
+__declspec(dllexport) extern uintptr_t g_rsxr_fn_attach;   // X_ATTACH 0x594530 ECX = info, cdecl(s, &vec3) -> AL
 // Strings 6/7: [mode][string - 6][state 1 lit, 2 dimmed, 3 glow][rgb]; the glow entry is read by
 // Rsxr_CallIn_GlowColour (the lit / dimmed state colours come from the native colour matrix since GSCL went in 1.0).
 __declspec(dllexport) extern float g_rsxr_ns_rgb[2 * 2 * 3 * 3];
@@ -101,12 +108,20 @@ constexpr uint32_t kStockGsSize = 0x40;
 constexpr uint32_t kMain = 0x40;
 constexpr uint32_t kGhost = 0x60;
 constexpr uint32_t kGlow = 0x80;
-constexpr uint32_t kTail =
-    0xA0;  // u8 frames without the 7th string, u8 load generation, u8 culled generation, u8 complete
+constexpr uint32_t kTail = 0xA0;  // four u8 fields, named below
+// Byte 0 has two uses, so it has two names. With the native publication FrameBuildCount keeps the number of strings
+// shown in it, and without it FrameWithoutPublication counts the frames since the publication was lost in it.
+constexpr uint32_t kTailUnwanted = kTail + 0;
+constexpr uint32_t kTailShown = kTail + 0;
+constexpr uint32_t kTailLoadGen = kTail + 1;    // counts the loads of the added strings
+constexpr uint32_t kTailCulledGen = kTail + 2;  // the load generation the frame hooks last handled
+constexpr uint32_t kTailComplete = kTail + 3;   // 1 when every added string object was created
 constexpr uint32_t kGuitar = 0xA4;
 constexpr uint32_t kInfo = 0xA8;
 constexpr uint32_t kMagicOff = 0xAC;
 constexpr uint32_t kGsSize = 0xB0;
+constexpr uint32_t kGsFadedOut = 0x38;   // u8, non-zero once the stock strings faded out
+constexpr uint32_t kGsFadedIn = 0x39;    // u8, non-zero once the stock strings faded in
 constexpr uint32_t kMarkerOff = 0x3A;    // u16, stock padding between +39h and +3Ch
 constexpr uint16_t kMarker = 0x5852;     // "RX"
 constexpr uint32_t kMagic = 0x47585352;  // "RSXG"
@@ -114,11 +129,15 @@ constexpr int kCapacity = 8;
 constexpr int kStock = 6;
 constexpr int kLowerFrames = 45;  // frames without the 7th string before it is lowered (as the PegSet)
 constexpr uint32_t kStockInfoSize = 0x38;
+// InstrumentInfo perStringMode: u32 per string at +20h + 4 * string (the bend direction). The native tail continues
+// it with mode[6] at +38h and mode[7] at +3Ch.
+constexpr uint32_t kInfoStringMode = 0x20;
 constexpr uint32_t kInfoActive = 0x40;
 constexpr uint32_t kInfoLoaded = 0x41;
 constexpr uint32_t kInfoMagicOff = 0x44;
 constexpr uint32_t kInfoSize = 0x48;
 constexpr uint32_t kInfoMagic = 0x49585352;  // "RSXI"
+constexpr uint32_t kObjLoaded = 0x50;        // string object: u8, non-zero once the string is loaded
 
 using rsxrmem::UncheckedField;
 
@@ -136,7 +155,7 @@ inline uint8_t* Child(const uint8_t* gs, int s, bool ghost) {
 void InitTail(uint8_t* gs, uint8_t* guitar, uint8_t* info, uint8_t* const extraMain[2], uint8_t* const extraGhost[2]);
 // The counts the native loops run (pure): loaded = 7 for a 6-string instrument (with the 7th string
 // line on), else the stock count; active = clamp(active, stock count .. loaded).
-void RefreshCounts(uint8_t* info, bool seventh);
+void RefreshCounts(uint8_t* info);
 
 // The attach point of added string s (6: 7th, 7: 8th) from strings 0 and 1 (pure): a0 + (s - 5) * (a0 - a1),
 // the next slot of the stock row (the spacing of strings 0/1 continues). The headstock segment
@@ -171,14 +190,16 @@ inline void ExtrapolateAttach(const float a0[3], const float a1[3], uint32_t s, 
 }
 }  // namespace rsxrgs
 
-// From N5 (Rsxr_S7Update) every frame on the game thread, for a native GuitarStrings: `want` = this
-// guitar shows the 7th string. Raises / lowers the active count. True when it handled the guitar.
-// With native_publish (the guitar's string count is its build count, C-lite) `want` is not used: the
-// guitar shows the count it was built with.
-bool RsxrGs_Frame(uint8_t* guitar, uint8_t* gs, bool want);
+// From N5 (Rsxr_GuitarFrame) every frame on the game thread, for a native GuitarStrings. With native_publish the
+// guitar shows the string count it was built with (C-lite). Without it no string is added and the stock look stays.
+// Returns false when the GuitarStrings are not native.
+bool RsxrGs_Frame(uint8_t* guitar, uint8_t* gs);
 // String s (>= 6) of a native GuitarStrings if it is active, has its model and shader params; else
 // nullptr. ghost: the ghost string.
 uint8_t* RsxrGs_Active(uint8_t* gs, int s, bool ghost);
+// At startup, before any site is patched: the native strings switch goes on (mandatory since 1.0; the copy check in
+// RsxrGs_Prepare may still turn it off).
+void RsxrGs_Configure();
 // Startup (before any site is written): builds the copies; false = native strings off (logged).
 bool RsxrGs_BuildCopies();
 // Startup, before any site is written: builds the copies (RsxrGs_BuildCopies) when native strings are on; a copy that
@@ -194,3 +215,7 @@ void RsxrGs_Stats(RsxrGsStats* out);
 // The feature's hooks (registration.cpp), consumed by src/registry.cpp.
 struct RsxrHookTable;
 extern const RsxrHookTable kRsxrStringsHooks;
+
+// Called when the native GuitarStrings `gs` are freed, so that the per-guitar state of other features is dropped. The
+// pointer is set in src/registry.cpp, so this feature does not include theirs.
+extern void(__cdecl* const kRsxrGsFreed)(void* gs);

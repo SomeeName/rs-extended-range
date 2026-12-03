@@ -12,7 +12,7 @@ namespace {
 // bound of the real wire length).
 __declspec(noinline) void LogBar(const char* tag, int f, uint8_t* entity, const float* u, const float* w0,
                                  const float* w1) {
-    uint8_t* root = rsxrs7d::EntityRoot(entity);
+    uint8_t* root = rsxrscene::EntityRoot(entity);
     float lt[3] = {}, ls = 0, wt[3] = {}, ws = 0, rb[4] = {};
 
     if (root) {
@@ -37,12 +37,12 @@ __declspec(noinline) void LogBar(const char* tag, int f, uint8_t* entity, const 
 
         ++visited;
 
-        if (rsxrs7d::IsKindOf(n, "NiMesh")) {
+        if (rsxrscene::IsKindOf(n, "NiMesh")) {
             mesh = n;
             break;
         }
 
-        if (!rsxrs7d::IsKindOf(n, "NiNode")) {
+        if (!rsxrscene::IsKindOf(n, "NiNode")) {
             continue;
         }
 
@@ -69,7 +69,7 @@ __declspec(noinline) void LogBar(const char* tag, int f, uint8_t* entity, const 
         Rsxr_SafeCopyZero(mw, mesh + 0x2C, 16);
         Rsxr_SafeCopyZero(mb, mesh + 0xF0, 16);
         Rsxr_SafeCopyZero(&ms, mesh + 0xB0, 4);
-        rsxrs7d::NameOfNode(mesh, name, sizeof name);
+        rsxrscene::NameOfNode(mesh, name, sizeof name);
     }
 
     auto dot = [&](const float* p) {

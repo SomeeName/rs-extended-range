@@ -16,14 +16,15 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
-import game_files
+from rsxrlib import game_files
 import pytest
+from game_requirements import requires_snapshot
 
 SNAPSHOT = game_files.SNAPSHOT
 TEXLIST_H = Path(__file__).resolve().parents[2] / "src" / "d3d" / "texlist.h"  # this checkout
 sys.path.insert(0, str(game_files.SCRIPTS))
 
-pytestmark = pytest.mark.skipif(not (SNAPSHOT / "memory.bin").exists(), reason="needs the memory snapshot")
+pytestmark = requires_snapshot
 
 LIST_HEAD = 0x1360B00  # X_THEAD (sites.json), CONFIRMED
 MEM_IMAGE = 0x1000000
@@ -78,7 +79,7 @@ def consts() -> dict[str, int]:
     text = TEXLIST_H.read_text(encoding="utf-8")
     block = re.search(r"namespace rsxrtex\s*\{(.*?)\n\}", text, re.S)
     assert block, "namespace rsxrtex not found in texlist.h"
-    found = {k: int(v, 0) for k, v in re.findall(r"\b(k\w+)\s*=\s*(0x[0-9A-Fa-f]+|\d+)", block.group(1))}
+    found = {k: int(v, 0) for k, v in re.findall(r"\b(k\w+)\s*(?:=\s*|\{)(0x[0-9A-Fa-f]+|\d+)", block.group(1))}
     for k in (
         "kVtSource54",
         "kVtSource50",

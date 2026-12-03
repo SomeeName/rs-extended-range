@@ -1,4 +1,5 @@
 #include "features/menuload/menuload.h"
+#include <iterator>
 
 uintptr_t g_rsxr_menu_retry = 1;
 
@@ -15,4 +16,4 @@ void Read(const wchar_t* iniPath) {
 }
 }  // namespace
 
-const RsxrSetTable kRsxrMenuLoadSettings = {kDefs, int(sizeof kDefs / sizeof kDefs[0]), &Read};
+const RsxrSetTable kRsxrMenuLoadSettings = {kDefs, int(std::size(kDefs)), &Read};

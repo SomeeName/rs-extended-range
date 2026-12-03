@@ -49,8 +49,10 @@ note. It does this only for a 7/8-entry tuning on a guitar built with that count
   8, and the stock code runs over them (GuitarStrings, PegSet, colors, FretGrid, pitch, next-note
   grid, publication ports, tuner, chord loops). C-lite needs the native tuner and the publication
   ports, and those need the others. Together they form one unit with no ini switch and no fallback. If a
-  member fails its startup check, the game stays stock ([chapter 2](02-patch-mechanism.md)). Only the
-  per-song S4 step handles a loss of the ports at runtime.
+  member fails its startup check, the game stays stock ([chapter 2](02-patch-mechanism.md)). If the
+  ports are lost at runtime (a deferred FretGrid write fails), C-lite goes with them and N5 gives every
+  guitar the stock six-string look. The older per-song S4 mark that drove a 7th string without the ports
+  was removed.
 - **Rebuild faults use the callback guard.** GKT is a full-mode mid-hook at `0x5B6098`
   (`src/features/clite/registration.cpp`). A handled fault restores its context and resumes the site,
   but does not undo earlier memory writes from the rebuild. The guard counts faults and logs the first 20 as
@@ -80,7 +82,6 @@ hooks have:
 | Detector | pitch song tables (`pitch/hooks.cpp`), extended bass setups (`bass.h` `Players`) | Song setup (S4) and the pitch readers get the detector |
 | Player index 0 / 1 | C-lite counts (`clite/clite.cpp`) | GKT / GKM know the player, not the guitar yet |
 | Guitar object | string7 modes, fret states (`kMaxGuitars` tables) | Render and bar hooks get the guitar |
-| Song session | song end (`songend/songend.cpp`) | The end hooks get the session |
 | Tuner object | tuner keys (`tuner/state.h`) | The tuner hooks get their own object |
 
 New per-player state uses the key its hooks already have. The `rsxr::ObjTable` (`model/objtable.h`) holds the

@@ -90,7 +90,7 @@ thunk (`src/platform/midhook_thunks.asm`) does the work:
     (["Wrap placement"](14-mid-hook-contract-and-cold-site-conversion.md#wrap-placement)).
 - Live detach is not supported.
 
-D2/D3 in `src/features/diag/hooks.cpp` show the registration pattern. To add a mid-hook:
+SE1-SE3 in `src/features/songend/` show the registration pattern. To add a mid-hook:
 
 1. Add a `jmp` site (5..16 bytes, whole instructions).
 2. Write the callback.

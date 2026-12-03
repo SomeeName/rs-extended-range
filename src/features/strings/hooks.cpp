@@ -1,10 +1,10 @@
 // The owners of the native GuitarStrings (strings.h "Owners"): the GuitarStrings and InstrumentInfo the guitar
 // allocates (GSC1, GIA1, GIZ1), the registry of native InstrumentInfos, and the checks other code asks.
 #include "features/strings/hooks.h"
-#include "features/allocstats/allocstats.h"
+#include "features/extras/extras.h"
 #include "features/headstock/headstock.h"
-#include "features/string7/string7.h"
 #include "model/instrument.h"
+#include "model/stringcolour.h"
 #include "platform/log.h"
 #include "platform/safecopy.h"
 #include <cstring>
@@ -19,6 +19,10 @@ __declspec(dllexport) float g_rsxr_ns_v[2] = {0.4f, 0.4f};
 using namespace rsxrgs;
 
 rsxrgs::State rsxrgs::g_strings = {};
+
+void RsxrGs_Configure() {
+    g_rsxr_native_strings = 1;
+}
 
 namespace {
 uint32_t InfoAdd(uint8_t* info) {
@@ -125,7 +129,7 @@ extern "C" int __cdecl RsxrGs_ExtraWhy(uint8_t* guitar) {
     }
 
     const int loaded = UncheckedRead<uint8_t>(info, kInfoLoaded);
-    if (loaded > kCapacity || (loaded > kStock && !UncheckedRead<uint8_t>(gs, kTail + 3))) {
+    if (loaded > kCapacity || (loaded > kStock && !UncheckedRead<uint8_t>(gs, kTailComplete))) {
         return 2;
     }
 
@@ -139,7 +143,7 @@ extern "C" int __cdecl RsxrGs_ExtraWhy(uint8_t* guitar) {
             if (!Entity(obj)) {
                 return at + 1;
             }
-            if (!UncheckedRead<uint8_t>(obj, 0x50)) {
+            if (!UncheckedRead<uint8_t>(obj, kObjLoaded)) {
                 return at + 2;
             }
         }
@@ -160,7 +164,7 @@ void rsxrgs::RefreshBuildCounts(uint8_t* gs, uint8_t* info) {
     const bool native = RsxrGs_InfoNative(info) != 0;
 
     if (!native || !IsNative(gs) || Rsxr_SafeRead<uint8_t*>(gs, kInfo) != info ||
-        !Rsxr_SafeRead<uint8_t>(gs, kTail + 3)) {
+        !Rsxr_SafeRead<uint8_t>(gs, kTailComplete)) {
         // FromProfile writes +0Bh after GSC1. Stock loops need the cap again before their first consumer.
         if (Rsxr_SafeRead<uint8_t>(info, rsxr::kInfoStrings) > kStock) {
             UncheckedField<uint8_t>(info, rsxr::kInfoStrings) = kStock;
@@ -171,7 +175,7 @@ void rsxrgs::RefreshBuildCounts(uint8_t* gs, uint8_t* info) {
         }
     } else {
         UncheckedField<uint8_t>(info, kInfoActive) = 0;
-        RefreshCounts(info, g_rsxr_s7_on != 0);
+        RefreshCounts(info);
     }
 }
 
@@ -206,7 +210,6 @@ extern "C" uint8_t* __cdecl RsxrGs_Construct(uint8_t* guitar, uint8_t* gs) {
     RefreshBuildCounts(gs, guitar ? UncheckedRead<uint8_t*>(guitar, rsxr::kGuitarInfo) : nullptr);
 
     _InterlockedIncrement(&g_strings.native);
-    Rsxr_S7Record(gs);  // N5's per-guitar visibility state (string7.h)
     if (RsxrLog_Upto(&g_strings.logCtor, 6)) {
         RsxrLog("gsnative: guitar %p strings %p native (capacity 8, strings 6/7 %p %p, ghosts %p %p, info %p%s)",
                 guitar, gs, em[0], em[1], eg[0], eg[1], info, info ? "" : " NOT native: stock loops");
@@ -221,7 +224,7 @@ extern "C" uint32_t __cdecl RsxrGs_MeshCount(uint8_t* gs) {
     }
 
     uint8_t* info = UncheckedRead<uint8_t*>(gs, kInfo);
-    if (!RsxrGs_InfoNative(info) || !UncheckedRead<uint8_t>(gs, kTail + 3)) {
+    if (!RsxrGs_InfoNative(info) || !UncheckedRead<uint8_t>(gs, kTailComplete)) {
         return kStock;
     }
 

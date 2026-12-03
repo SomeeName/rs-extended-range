@@ -43,9 +43,8 @@ extern const RsxrHookTable kRsxrFretHooks;
 // registration.cpp (kRsxrFretHooks).
 
 extern "C" {
-__declspec(dllexport) extern uintptr_t g_rsxr_fn_setscale;  // X_SETSCALE 0x7AE2C0 EAX = entity, cdecl(float)
-__declspec(dllexport) extern uintptr_t g_rsxr_frets_on;     // 1 (0 only in the emulator tests)
-__declspec(dllexport) extern float g_rsxr_fret_halflen;     // kDefaultHalfLen
+__declspec(dllexport) extern uintptr_t g_rsxr_frets_on;  // 1 (0 only in the emulator tests)
+__declspec(dllexport) extern float g_rsxr_fret_halflen;  // kDefaultHalfLen
 // F1, after the stock body of 0x58FB20 (cdecl, inside pushad). grid = the FretGrid (stock EAX).
 // Returns at once (no Win32 call) unless the grid belongs to a guitar built with 7 or 8 strings.
 __declspec(dllexport) void __cdecl Rsxr_FretsAfterApply(uint8_t* grid);
@@ -150,7 +149,7 @@ bool ChordFrame(const float a0[3], const float a1[3], const float b[3], int floo
 // floor. False when the guitar's strings / bars are not there or the geometry is degenerate.
 bool RsxrFrets_ChordFrame(const uint8_t* guitar, int top, rsxrfrets::FrameFit* out);
 
-// F2, from N5 (Rsxr_S7Update) every frame for its guitar: want = the guitar was built with 7/8 strings.
+// F2, from N5 (Rsxr_GuitarFrame) every frame for its guitar: want = the guitar was built with 7/8 strings.
 // With g_rsxr_frets_on = 0 (tests) an applied guitar is restored at its next frame and nothing else is touched; a new
 // g_rsxr_fret_halflen is applied again at the next frame.
 void RsxrFrets_Frame(uint8_t* guitar, bool want);

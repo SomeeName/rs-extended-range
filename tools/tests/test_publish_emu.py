@@ -5,34 +5,22 @@ No live process or game folder. Fake CRT block sizes exercise legacy-allocation 
 
 import gc
 import struct
-from functools import lru_cache
 from pathlib import Path
 
-import pefile
 import pytest
 from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_PROT_ALL, UC_HOOK_CODE, UC_HOOK_MEM_READ
 from unicorn.x86_const import *
 
 import gen_fncopy as fc
 import gen_publish as pub
-import sitetable
+from emu_common import DLL, exe_sections, load_dll, sites
 from emu_harness import callin_entry, site_mid_entry, install_teb
+from game_requirements import requires_exe_and_dll
 
-DLL = pub.REPO / "bin/Release/dinput8.dll"
-pytestmark = pytest.mark.skipif(not DLL.exists() or not fc.EXE.exists(), reason="needs offline exe and built DLL")
+pytestmark = requires_exe_and_dll
 DATA, STACK, RET, COPIES, FAKE = 0x20000000, 0x21000000, 0x22000000, 0x23000000, 0x24000000
 TRACKER, INPUT, MAT, DET, REC = DATA, DATA + 0x50000, DATA + 0x51000, DATA + 0x52000, DATA + 0x55000
 GRID, GUITAR, INFO = DATA + 0x60000, DATA + 0x70000, DATA + 0x71000
-
-
-@lru_cache(maxsize=1)
-def sections():
-    pe = pefile.PE(str(fc.EXE), fast_load=True)
-    return [
-        (pe.OPTIONAL_HEADER.ImageBase + s.VirtualAddress, bytes(s.get_data()[: s.Misc_VirtualSize]))
-        for s in pe.sections
-        if s.Name.rstrip(b"\0") in (b".text", b".rdata", b".data")
-    ]
 
 
 class Machine:
@@ -42,21 +30,15 @@ class Machine:
         install_teb(u)
         # Map only the code under test; keep this emulator independent of the full memory dump.
         windows = [(f.start & ~0xFFF, (f.end + 0xFFF) & ~0xFFF) for f in pub.FNS]
-        windows += [(0x40E000, 0x40F000), (0xF5A000, 0xF5B000)]
-        for va, data in sections():
+        windows += [(0x40E000, 0x40F000), (0xF5A000, 0xF5B000), (0x58E000, 0x58F000)]  # 0x58E000: PUBWU in place
+        for va, data in exe_sections():
             spans = windows if va == 0x401000 else [(va, va + len(data))]
             for lo, hi in spans:
                 u.mem_map(lo, (hi - lo + 0xFFF) & ~0xFFF, UC_PROT_ALL)
                 u.mem_write(lo, data[lo - va : hi - va])
         for va, n in ((DATA, 0x100000), (STACK, 0x20000), (RET, 0x1000), (COPIES, 0x10000), (FAKE, 0x1000)):
             u.mem_map(va, n, UC_PROT_ALL)
-        pe = pefile.PE(str(DLL))
-        base = pe.OPTIONAL_HEADER.ImageBase
-        u.mem_map(base, (pe.OPTIONAL_HEADER.SizeOfImage + 0xFFF) & ~0xFFF)
-        u.mem_write(base, pe.header)
-        for s in pe.sections:
-            u.mem_write(base + s.VirtualAddress, s.get_data())
-        self.exports = {s.name.decode(): base + s.address for s in pe.DIRECTORY_ENTRY_EXPORT.symbols if s.name}
+        self.exports = load_dll(u)
         self.sizes = {MAT: 0x6C, DET: 0x13E0}
         self.entries = {}
         self.reads = []
@@ -231,7 +213,15 @@ def test_wire_update_visits_only_active_records(m, n):
         m.uc.mem_write(rec, b"\x01")
         for off in (8, 12, 28, 32):
             m.u32(rec + off, 1)
-    m.call(m.entry("PUBWU"), (cells,), {UC_X86_REG_EAX: row, UC_X86_REG_EDI: GRID})
+    # PUBWU sits in place at 0x58E7A2 (`mov [ebp+8],6`): the game's jump to the mid-hook entry, then the stock function.
+    site, stock = 0x58E7A2, bytes(m.uc.mem_read(0x58E7A2, 7))
+    entry = m.entry("PUBWU")
+    m.u32(m.exports["g_rsxr_resume_PUBWU"], site + 7)
+    m.uc.mem_write(site, b"\xe9" + struct.pack("<i", entry - (site + 5)) + b"\x90\x90")
+    try:
+        m.call(0x58E790, (cells,), {UC_X86_REG_EAX: row, UC_X86_REG_EDI: GRID})
+    finally:
+        m.uc.mem_write(site, stock)
     for s in range(8):
         assert bytes(m.uc.mem_read(row + 0xA0 + 0x30 * s, 1)) == bytes((0 if s < n else 1,))
 
@@ -248,7 +238,7 @@ def test_classification_keeps_stock_signed_abs_wrap(m):
 
 @pytest.mark.parametrize("sid", ["PUBNN1", "PUBNN3", "PUBNN4"])
 def test_nextgrid_capacity_guards_execute_cmp_and_reject_eight(m, sid):
-    site = next(s for s in sitetable.load(pub.REPO / "sites.json")[1] if s.id == sid)
+    site = next(s for s in sites() if s.id == sid)
     at = FAKE + 0x500 + ("PUBNN1", "PUBNN3", "PUBNN4").index(sid) * 0x100
     m.uc.mem_write(at, site.write)
     bp = STACK + 0x10000

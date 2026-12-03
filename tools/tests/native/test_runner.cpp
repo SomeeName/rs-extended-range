@@ -37,7 +37,8 @@ int main(int argc, char** argv) {
 
     g_mode = argv[1];
     rsxrtest::Reg reg("timing_case", &Attempt, nullptr, 3);
-    const int result = RunTests();
+    // The runner gets no arguments of its own, so it runs every registered test and prints every result line.
+    const int result = RunTests(1, argv);
 
     std::printf("attempts=%d\n", g_attempt);
 

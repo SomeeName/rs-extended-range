@@ -1,33 +1,18 @@
+#include "bytes.h"
 #include "model/extblock.h"
 #include "model/nativesng.h"
 #include "test.h"
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 
 namespace {
 using Bytes = std::vector<uint8_t>;
 using rsxrnative::Status;
 
-template <class T>
-void Put(Bytes& b, T v) {
-    const auto* p = reinterpret_cast<const uint8_t*>(&v);
-
-    b.insert(b.end(), p, p + sizeof v);
-}
-
-template <class T>
-void Set(Bytes& b, size_t at, T v) {
-    std::memcpy(b.data() + at, &v, sizeof v);
-}
-
-template <class T>
-T Get(const Bytes& b, size_t at) {
-    T v;
-
-    std::memcpy(&v, b.data() + at, sizeof v);
-
-    return v;
-}
+using rsxrtest::Append;
+using rsxrtest::Get;
+using rsxrtest::Put;
 
 // Hand-specified low-to-high native order for each supported instrument. Never calls converter helpers.
 const int kGuitarSlots[] = {7, 6, 0, 1, 2, 3, 4, 5};
@@ -62,8 +47,8 @@ struct Song {
 
     void Count(uint32_t count) {
         counts.push_back(native.size());
-        Put(native, count);
-        Put(stock, count);
+        Append(native, count);
+        Append(stock, count);
     }
 
     void Fixed(uint32_t count, size_t stride, unsigned seed) {
@@ -72,16 +57,16 @@ struct Song {
     }
 
     static void Template(Bytes& b, int row, int columns, const Song* song) {
-        Put<uint32_t>(b, 0x12340000u + row);
+        Append<uint32_t>(b, 0x12340000u + row);
 
         for (int field = 0; field < 3; ++field) {
             for (int col = 0; col < columns; ++col) {
                 const int i = song ? song->Native(col) : col;
 
                 if (field == 2) {
-                    Put<int32_t>(b, i < 0 ? -1 : 100 + row * 20 + i);
+                    Append<int32_t>(b, i < 0 ? -1 : 100 + row * 20 + i);
                 } else {
-                    Put<int8_t>(b, static_cast<int8_t>(i < 0 ? -1 : field ? (row + i) % 5 : 1 + row + i));
+                    Append<int8_t>(b, static_cast<int8_t>(i < 0 ? -1 : field ? (row + i) % 5 : 1 + row + i));
                 }
             }
         }
@@ -98,26 +83,26 @@ struct Song {
 
                 switch (field) {
                     case 0:
-                        Put<uint32_t>(b, i < 0 ? 0 : 0x2000 + row * 0x100 + i);
+                        Append<uint32_t>(b, i < 0 ? 0 : 0x2000 + row * 0x100 + i);
                         break;
                     case 1:
                         for (int bend = 0; bend < 32; ++bend) {
-                            Put<float>(b, i < 0 ? 0.0f : row * 10.0f + i + bend * 0.125f);
-                            Put<float>(b, i < 0 ? 0.0f : 0.5f + bend);
-                            Put<uint32_t>(b, i < 0 ? 0 : 0xA000 + bend);
+                            Append<float>(b, i < 0 ? 0.0f : row * 10.0f + i + bend * 0.125f);
+                            Append<float>(b, i < 0 ? 0.0f : 0.5f + bend);
+                            Append<uint32_t>(b, i < 0 ? 0 : 0xA000 + bend);
                         }
 
                         if (!mapped) {
                             bendCounts.push_back(b.size());
                         }
-                        Put<uint32_t>(b, i < 0 ? 0 : row ? 32 : 2);
+                        Append<uint32_t>(b, i < 0 ? 0 : row ? 32 : 2);
                         break;
                     case 2:
                     case 3:
-                        Put<int8_t>(b, static_cast<int8_t>(i < 0 ? -1 : field * 2 - 2 + row + i));
+                        Append<int8_t>(b, static_cast<int8_t>(i < 0 ? -1 : field * 2 - 2 + row + i));
                         break;
                     case 4:
-                        Put<int16_t>(b, static_cast<int16_t>(i < 0 ? 0 : 20 + row + i));
+                        Append<int16_t>(b, static_cast<int16_t>(i < 0 ? 0 : 20 + row + i));
                         break;
                 }
             }
@@ -208,17 +193,17 @@ struct Song {
         Raw(79, 26);
         tuning = native.size();
         counts.push_back(tuning);
-        Put<uint32_t>(native, n);
-        Put<uint32_t>(stock, inst ? 6 : n);
+        Append<uint32_t>(native, n);
+        Append<uint32_t>(stock, inst ? 6 : n);
 
         for (int i = 0; i < n; ++i) {
-            Put<int16_t>(native, static_cast<int16_t>(-7 - i));
+            Append<int16_t>(native, static_cast<int16_t>(-7 - i));
         }
 
         for (int slot = 0; slot < (inst ? 6 : n); ++slot) {
             const int i = Native(slot);
 
-            Put<int16_t>(stock, static_cast<int16_t>(i < 0 ? 0 : -7 - i));
+            Append<int16_t>(stock, static_cast<int16_t>(i < 0 ? 0 : -7 - i));
         }
 
         Raw(12, 27);
@@ -338,7 +323,7 @@ TEST(nativesng_detection_and_bad_headers) {
     Bytes out{1, 2, 3};
     char why[180];
 
-    for (size_t i = 0; i < sizeof offsets / sizeof offsets[0]; ++i) {
+    for (size_t i = 0; i < std::size(offsets); ++i) {
         auto b = song.native;
 
         b[offsets[i]] = values[i];
@@ -359,7 +344,7 @@ TEST(nativesng_rejects_counts_and_nonzero_padding) {
     for (size_t offset : song.counts) {
         auto b = song.native;
 
-        Set<uint32_t>(b, offset, UINT32_MAX);
+        Put<uint32_t>(b, offset, UINT32_MAX);
         CHECK(Convert(b, &out, why, sizeof why) == Status::Bad);
         CHECK(why[0] != 0);
     }
@@ -367,7 +352,7 @@ TEST(nativesng_rejects_counts_and_nonzero_padding) {
     for (size_t offset : song.bendCounts) {
         auto b = song.native;
 
-        Set<uint32_t>(b, offset, 33);
+        Put<uint32_t>(b, offset, 33);
         CHECK(Convert(b, &out, why, sizeof why) == Status::Bad);
     }
 
@@ -375,7 +360,7 @@ TEST(nativesng_rejects_counts_and_nonzero_padding) {
 
     b.back() = 1;
     CHECK(Convert(b, &out, why, sizeof why) == Status::Bad);
-    Set<uint32_t>(b, song.tuning, 7);
+    Put<uint32_t>(b, song.tuning, 7);
     CHECK(Convert(b, &out, why, sizeof why) == Status::Bad);
 }
 

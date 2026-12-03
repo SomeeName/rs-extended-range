@@ -7,6 +7,7 @@
 #include "features/nslot/nslot.h"
 #include "model/gates.h"
 #include "model/groups.h"
+#include <iterator>
 
 namespace {
 constexpr RsxrMid::Mode kLight = RsxrMid::Mode::Light;  // integer-only callbacks of hot sites (LIGHT_CALLBACKS)
@@ -134,7 +135,7 @@ const RsxrHook kHooks[] = {
 };
 }  // namespace
 
-extern const RsxrHookTable kRsxrNslotHooks = {Rsxr_Group(RsxrFeature::Core), kHooks, sizeof kHooks / sizeof kHooks[0]};
+extern const RsxrHookTable kRsxrNslotHooks = {Rsxr_Group(RsxrFeature::Core), kHooks, std::size(kHooks)};
 
 namespace {
 // Eight strings (nslot.h): in-place byte patches, the bytes come from sites.json.
@@ -146,5 +147,4 @@ const RsxrHook kEightHooks[] = {
 #undef E8
 }  // namespace
 
-extern const RsxrHookTable kRsxrNslotEightHooks = {Rsxr_Group(RsxrFeature::Core), kEightHooks,
-                                                   sizeof kEightHooks / sizeof kEightHooks[0]};
+extern const RsxrHookTable kRsxrNslotEightHooks = {Rsxr_Group(RsxrFeature::Core), kEightHooks, std::size(kEightHooks)};

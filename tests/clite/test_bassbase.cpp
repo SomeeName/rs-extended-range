@@ -1,4 +1,5 @@
 #include "features/clite/clite.h"
+#include "features/clite/hooks.h"
 #include "features/colours/colours.h"
 #include "platform/log.h"
 #include "platform/midhook.h"
@@ -6,12 +7,6 @@
 #include "test.h"
 #include "testutil.h"
 #include <cstring>
-
-extern "C" void __cdecl Rsxr_Mid_GKB(RsxrMid::Context& c);
-extern "C" void __cdecl Rsxr_Mid_GKM(RsxrMid::Context& c);
-extern "C" void __cdecl Rsxr_Mid_GKC(RsxrMid::Context& c);
-extern "C" void __cdecl Rsxr_Mid_GKT(RsxrMid::Context& c);
-extern "C" uintptr_t g_rsxr_tuner_bassbase;
 
 namespace {
 int g_bassLogThrows = 0;

@@ -1,6 +1,7 @@
 // Native capacity-8 next-note grid stubs (nextgrid.h). Written only with the native
 // next-note grid (registration.cpp: kRsxrNgNative), a member of the native 7-string unit.
 #include "features/nextgrid/nextgrid.h"
+#include "platform/build.h"
 #include <cstdint>
 
 // The grid (stock: 6 time rows on the stack of Rnd_NeckTargets_Update 0x7E4870) grows to 8 rows; the in-place byte
@@ -11,7 +12,7 @@
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_resume_NGP = 0;
 // The /GS cookie the displaced `mov eax,[__security_cookie]` reads (its address is part of NGP's expected bytes
 // `A1 40 B2 25 01`, so the site does not resolve on a build where it differs).
-extern "C" __declspec(dllexport) const uintptr_t g_rsxr_cookie_NGP = 0x125B240;
+RSXR_GAME_VAR(g_rsxr_cookie_NGP, 0x125B240);
 
 // NGP - stack probe for the 1074h-byte frame.
 // 0x7E4879 in Rnd_NeckTargets_Update 0x7E4870, `mov eax,[__security_cookie]` (5 bytes) right after the stock
@@ -26,7 +27,7 @@ extern "C" __declspec(dllexport) __declspec(naked) void Rsxr_Stub_NGP() {
         test dword ptr [ebp - 800h], esp
         test dword ptr [ebp - 1000h], esp
         test dword ptr [esp], esp
-        mov eax, g_rsxr_cookie_NGP  // the displaced `mov eax,[__security_cookie]`, through a register (no ds: operand)
+        mov eax, dword ptr g_rsxr_cookie_NGP  // the displaced `mov eax,[__security_cookie]`, through a register (no ds: operand)
         mov eax, dword ptr [eax]
         jmp g_rsxr_resume_NGP
     }

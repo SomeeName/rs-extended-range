@@ -1,5 +1,6 @@
 // The overlay's tab contents (platform/uilayout.h): every feature's items, in the order of the old per-tab functions
 // (overlay/ui.cpp before the tables).
+#include "features/extras/extras.h"
 #include "platform/settings.h"
 #include "platform/uilayout.h"
 #include "test.h"
@@ -27,8 +28,14 @@ std::string Layout(RsxrUiTab tab) {
 }  // namespace
 
 TEST(uilayout_status_features_rows) {
-    CHECK(Layout(RsxrUiTab::Status) ==
-          "O ramp copy (V6)\nO 7th string line\nO fret extend\nO extra tuning pegs\nO 7-string tuner\nO diagnostics\n");
+    const char* const rows =
+        "O ramp copy (V6)\nO 7th string line\nO fret extend\nO extra tuning pegs\nO 7-string tuner\n"
+#if RSXR_PRIVATE  // the diagnostics are private extras
+        "O diagnostics\n"
+#endif
+        ;
+
+    CHECK(Layout(RsxrUiTab::Status) == rows);
 }
 
 TEST(uilayout_colour_tab) {
@@ -46,17 +53,22 @@ TEST(uilayout_neck_tab) {
 
 TEST(uilayout_tuner_debug_window_tabs) {
     CHECK(Layout(RsxrUiTab::Tuner) == "S 7-string tuner\nR sessions\n");
-    CHECK(Layout(RsxrUiTab::Debug) == "S diagnostics\nE debug.diagnostics\nE debug.song_end_log\n");
+#if RSXR_PRIVATE  // the diagnostics and the [window] options are private extras
+    CHECK(Layout(RsxrUiTab::Debug) == "S diagnostics\nE debug.diagnostics\n");
     CHECK(Layout(RsxrUiTab::Window) == "S window\nE window.screen\nS overlay\n"
                                        "E overlay.enabled\nE overlay.open\n");
+#else
+    CHECK(Layout(RsxrUiTab::Debug).empty());
+    CHECK(Layout(RsxrUiTab::Window) == "S overlay\nE overlay.enabled\nE overlay.open\n");
+#endif
 }
 
 // The default view (Player): only what a player would change; everything else is under "Advanced".
 TEST(uilayout_player_view) {
     CHECK(Layout(RsxrUiTab::Player) ==
           "S Extra strings\nE color.rsmods_extended_range\nE color.string6_color\nE color.string6_color_cb\n"
-          "E color.string7_color\nE color.string7_color_cb\n"
-          "S Guitar\nE neck.string7_line\nE assets.headstock7\n"
+          "E color.string7_color\nE color.string7_color_cb\nE color.bass_high_c_b\n"
+          "S Guitar\nE neck.string7_line\nE assets.headstocks\nE assets.follow_rsmods_headstock\n"
           "E assets.headstock7_wood\nE chords.wide_misses\nS Tuner and tuning names\nE tuner.lowrange\nE tuner.names\n"
           "E tuner.name_prefix\nE tuner.name_suffix\nS This menu\nE overlay.scale\nE overlay.hotkey\n");
 }
@@ -123,7 +135,7 @@ TEST(uilayout_player_tabs) {
     const int n = RsxrUi_PlayerTabs(tabs, kRsxrUiMaxPlayerTabs);
     const char* const kLabels[] = {"Extra strings", "Guitar", "Tuner", "Menu"};
     const char* const kTitles[] = {"Extra strings", "Guitar", "Tuner and tuning names", "This menu"};
-    const int kSettings[] = {5, 4, 4, 2};
+    const int kSettings[] = {6, 5, 4, 2};
 
     CHECK_EQ(n, 4);
 

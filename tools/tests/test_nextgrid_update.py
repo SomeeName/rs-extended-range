@@ -10,7 +10,7 @@ from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ
 from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ESP
 
 import gen_nextgrid as ng
-from emu_common import needs_exe_and_dll
+from game_requirements import requires_exe_and_dll
 from nextgrid_harness import (
     FAKE,
     FAKE_PTR,
@@ -30,7 +30,7 @@ from nextgrid_harness import (
     run_update,
 )
 
-pytestmark = needs_exe_and_dll
+pytestmark = requires_exe_and_dll
 
 
 # --- the whole Rnd_NeckTargets_Update ------------------------------------------------------------------------

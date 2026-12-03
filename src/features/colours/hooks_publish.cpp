@@ -138,9 +138,9 @@ void __cdecl RsxrColour_CMBUILD(RsxrMid::Context& c) {
         RsxrLog("colour: CMBUILD %p tid %lu", static_cast<void*>(mgr), GetCurrentThreadId());
     }
 
-    // With bassLowB on, CMINIT's Publish swapped slot 4. The build in between rewrote slot 4 (CONFIRMED, 0x518AF0
+    // With bassLowB on, CMINIT's Publish swapped slots 4 and 5. The build in between rewrote them (CONFIRMED, 0x518AF0
     // writes slots 0 to 5 of every state it fills), so this Publish keeps the build's entries and restores only the
-    // ones that still hold the swap's values (native.cpp RestoreSlot4).
+    // ones that still hold the swap's values (native.cpp RestoreBassSlots).
     g_colour.built = mgr;
     g_colour.publishFailures = 0;
     rsxrcolour::RequestPublish();

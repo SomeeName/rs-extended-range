@@ -4,7 +4,7 @@
     "fixups": [
       {
         "offset": 9,
-        "symbol": "g_rsxr_s7_on",
+        "symbol": "g_rsxr_string7_on",
         "addend": 0,
         "relative": false
       },
@@ -28,7 +28,7 @@
     "fixups": [
       {
         "offset": 9,
-        "symbol": "Rsxr_S7MaskBackfill",
+        "symbol": "Rsxr_String7MaskBackfill",
         "addend": 0,
         "relative": true
       },

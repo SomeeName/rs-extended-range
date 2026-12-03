@@ -1,15 +1,14 @@
 #include "config_fixture.h"
 #include "d3d/swap.h"
 #include "features/colours/colours.h"
-#include "features/diag/diag.h"
+#include "features/console/console.h"
+#include "features/extras/extras.h"
 #include "features/headstock/headstock.h"
 #include "features/nslot/nslot.h"
 #include "features/scene/scene.h"
-#include "features/songend/songend.h"
 #include "features/spacing/spacing.h"
 #include "features/string7/string7.h"
 #include "features/tuner/tuner.h"
-#include "features/window/window.h"
 #include "hook_rules.h"
 #include "platform/config.h"
 #include "platform/settings.h"
@@ -21,6 +20,7 @@
 #include <cstring>
 #include <cwchar>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -47,13 +47,11 @@ std::string ReadAll(const std::wstring& path) {
 
 // The globals the apply functions write, back to the values Rsxr_Startup gives a missing ini.
 struct Restore {
-    Restore() { RsxrSet_ResetForTests(); }
+    Restore() { RsxrSet_ResetToDefaults(); }
 
     ~Restore() {
-        g_rsxr_diag = 0;
         g_rsxr_lowrange = 0;
         g_rsxr_tuner_auto = 0;
-        g_rsxr_endlog = 1;
         g_rsxr_tuner_any = 0;
         g_rsxr_spacing[2] = 0.0f;
         g_rsxr_match_misses = 2;
@@ -63,7 +61,7 @@ struct Restore {
         }
 
         RsxrSwap_UninstallForTests();  // also drops a pending recolour request
-        RsxrSet_ResetForTests();
+        RsxrSet_ResetToDefaults();
     }
 };
 }  // namespace
@@ -76,8 +74,8 @@ TEST(settings_review_rejects_malformed_input_without_changing_state) {
         const char* text;
     };
 
-    const Bad cases[] = {{"debug.diagnostics", "2"},
-                         {"debug.diagnostics", "true"},
+    const Bad cases[] = {{"tuner.lowrange", "2"},
+                         {"tuner.lowrange", "true"},
                          {"debug.tuner_autotune", "31"},
                          {"debug.tuner_autotune", "1.5"},
                          {"debug.tuner_autotune", "99999999999999999999999"},
@@ -191,7 +189,6 @@ TEST(settings_defaults_match_the_startup_defaults) {
     CHECK(RsxrSet_Bool("neck.string7_line") == c.string7Line);
     CHECK_EQ(RsxrSet_Int("chords.wide_misses"), 2);
     CHECK(RsxrSet_Bool("tuner.lowrange") == c.tunerLowRange);
-    CHECK(RsxrSet_Bool("debug.song_end_log") == c.songEndLog);
     CHECK(RsxrSet_Bool("overlay.enabled"));  // on by default, but hidden until F9
     CHECK(!RsxrSet_Bool("overlay.open"));
     CHECK(std::strcmp(RsxrSet_Text("overlay.hotkey"), "F9") == 0);
@@ -216,17 +213,17 @@ TEST(settings_live_key_reaches_the_global_at_once) {
     CHECK(RsxrSet_SetText("chords.wide_misses", "0") == RsxrSetResult::Live);
     CHECK_EQ(g_rsxr_match_misses, uintptr_t(0));
     CHECK(RsxrSet_SetText("chords.wide_misses", "3") == RsxrSetResult::Invalid);
-    CHECK(RsxrSet_SetText("debug.diagnostics", "1") == RsxrSetResult::Live);
-    CHECK_EQ(g_rsxr_diag, uintptr_t(1));
-    CHECK(RsxrSet_SetText("debug.diagnostics", "2") == RsxrSetResult::Invalid);
+    CHECK(RsxrSet_SetText("tuner.lowrange", "0") == RsxrSetResult::Live);
+    CHECK_EQ(g_rsxr_lowrange, uintptr_t(0));
+    CHECK(RsxrSet_SetText("tuner.lowrange", "2") == RsxrSetResult::Invalid);
 }
 
 TEST(settings_restart_key_keeps_the_running_value) {
     Restore r;
 
-    g_rsxr_s7_on = 1;
+    g_rsxr_string7_on = 1;
     CHECK(RsxrSet_SetText("neck.string7_line", "0") == RsxrSetResult::Restart);
-    CHECK_EQ(g_rsxr_s7_on, uintptr_t(1));  // N1-N7 were set up at startup: untouched
+    CHECK_EQ(g_rsxr_string7_on, uintptr_t(1));  // N1-N7 were set up at startup: untouched
     const int i = RsxrSet_Find("neck.string7_line");
 
     CHECK(RsxrSet_NeedsRestart(i));
@@ -274,20 +271,14 @@ TEST(settings_tuner_keys) {
     // 1.0: [tuner] seven_slot and [debug] tuner_trace were removed with the B-phase tuner.
     CHECK(RsxrSet_Find("tuner.seven_slot") < 0);
     CHECK(RsxrSet_Find("debug.tuner_trace") < 0);
-    CHECK(RsxrSet_SetText("debug.song_end_log", "0") == RsxrSetResult::Live);
-    CHECK_EQ(g_rsxr_endlog, uintptr_t(0));
 }
 
-TEST(settings_headstock_values_go_to_the_live_override) {
+TEST(settings_removed_headstock_keys_are_not_settings) {
     Restore r;
 
     CHECK(RsxrSet_Find("neck.peg7_offset") < 0 && RsxrSet_Find("neck.peg7_k") < 0);  // 1.0: the stage-2 peg's keys
-    CHECK(RsxrSet_SetText("debug.head_cull", "  hardware_tuning:1 ") == RsxrSetResult::Live);
-    CHECK(std::strcmp(RsxrSet_Text("debug.head_cull"), "hardware_tuning:1") == 0);
-    RsxrHeadStats hs{};
-
-    RsxrHead_Stats(&hs);
-    CHECK(hs.liveOwned);  // the ini is no longer re-read: it would undo the overlay's values
+    CHECK(RsxrSet_Find("debug.head_cull") < 0);
+    CHECK(RsxrSet_Find("debug.song_end_log") < 0);
 }
 
 TEST(settings_save_writes_only_changed_keys_and_keeps_the_rest) {
@@ -301,7 +292,7 @@ TEST(settings_save_writes_only_changed_keys_and_keeps_the_rest) {
     CHECK(!RsxrSet_State(RsxrSet_Find("neck.spacing_guitar8")).fromIni);
     RsxrSet_SetText("neck.spacing_guitar7", "0.6");
     RsxrSet_SetText("color.string6_color", "112233");
-    RsxrSet_SetText("window.screen", "2");
+    RsxrSet_SetText("window.console_quickedit_off", "0");
     RsxrSet_SetText("assets.headstock7_wood", "0.75");
     CHECK_EQ(RsxrSet_DirtyCount(), 4);
     CHECK_EQ(RsxrSet_Save(p.c_str()), 4);
@@ -310,7 +301,7 @@ TEST(settings_save_writes_only_changed_keys_and_keeps_the_rest) {
     const RsxrTestConfig c = RsxrTest_LoadConfig(p.c_str());
 
     CHECK_EQ(c.string6Rgb, 0x112233u);
-    CHECK_EQ(GetPrivateProfileIntW(L"window", L"screen", 0, p.c_str()), 2u);
+    CHECK_EQ(GetPrivateProfileIntW(L"window", L"console_quickedit_off", 1, p.c_str()), 0u);
     wchar_t wood[64] = {};
 
     GetPrivateProfileStringW(L"assets", L"headstock7_wood", L"", wood, 64, p.c_str());
@@ -321,17 +312,17 @@ TEST(settings_save_writes_only_changed_keys_and_keeps_the_rest) {
     CHECK(all.find("foo=bar") != std::string::npos);
     CHECK(all.find("spacing_guitar8") == std::string::npos);  // unchanged keys are not written
     // A restart key that was saved is still "restart required" until the game restarts.
-    CHECK(RsxrSet_NeedsRestart(RsxrSet_Find("window.screen")));
+    CHECK(RsxrSet_NeedsRestart(RsxrSet_Find("window.console_quickedit_off")));
     RsxrSet_InitFromIni(p.c_str());
     CHECK_EQ(RsxrSet_Float("neck.spacing_guitar7"), 0.6f);
-    CHECK_EQ(RsxrSet_Int("window.screen"), 2);
-    CHECK(!RsxrSet_NeedsRestart(RsxrSet_Find("window.screen")));
+    CHECK(!RsxrSet_Bool("window.console_quickedit_off"));
+    CHECK(!RsxrSet_NeedsRestart(RsxrSet_Find("window.console_quickedit_off")));
     DeleteFileW(p.c_str());
 }
 
 TEST(settings_save_resolves_a_bare_filename_like_the_reader) {
     Restore r;
-    const std::wstring p = rsxrtest::TempIni(L"relative_save", "[debug]\r\ndiagnostics=0\r\n");
+    const std::wstring p = rsxrtest::TempIni(L"relative_save", "[tuner]\r\nlowrange=1\r\n");
     std::vector<wchar_t> previous(32768);
 
     CHECK(GetCurrentDirectoryW(DWORD(previous.size()), previous.data()) != 0);
@@ -341,9 +332,9 @@ TEST(settings_save_resolves_a_bare_filename_like_the_reader) {
 
     CHECK(SetCurrentDirectoryW(directory.c_str()));
     CHECK(RsxrSet_InitFromIni(filename.c_str()));
-    CHECK(RsxrSet_SetText("debug.diagnostics", "1") == RsxrSetResult::Live);
+    CHECK(RsxrSet_SetText("tuner.lowrange", "0") == RsxrSetResult::Live);
     CHECK_EQ(RsxrSet_Save(filename.c_str()), 1);
-    CHECK_EQ(GetPrivateProfileIntW(L"debug", L"diagnostics", 0, p.c_str()), 1u);
+    CHECK_EQ(GetPrivateProfileIntW(L"tuner", L"lowrange", 1, p.c_str()), 0u);
     CHECK_EQ(RsxrSet_DirtyCount(), 0);
     CHECK(SetCurrentDirectoryW(previous.data()));
     DeleteFileW(p.c_str());
@@ -352,7 +343,7 @@ TEST(settings_save_resolves_a_bare_filename_like_the_reader) {
 TEST(settings_save_rejects_an_empty_path_without_marking_values_saved) {
     Restore r;
 
-    RsxrSet_SetText("debug.diagnostics", "1");
+    RsxrSet_SetText("tuner.lowrange", "0");
     CHECK_EQ(RsxrSet_Save(L""), -1);
     CHECK_EQ(RsxrSet_Save(nullptr), -1);
     CHECK_EQ(RsxrSet_DirtyCount(), 1);
@@ -373,14 +364,35 @@ TEST(settings_invalid_ini_numbers_disable_the_setting) {
 }
 
 TEST(settings_read_table_int_uses_the_row_default_and_range) {
-    const std::wstring p = rsxrtest::TempIni(L"settings", "[window]\r\nscreen=3\r\n[debug]\r\ntuner_autotune=31\r\n");
+    const std::wstring p =
+        rsxrtest::TempIni(L"settings", "[window]\r\nconsole_quickedit_off=0\r\n[debug]\r\ntuner_autotune=31\r\n");
 
-    CHECK_EQ(RsxrSet_ReadTableInt(kRsxrWindowSettings, "window.screen", p.c_str()), 3);
-    CHECK_EQ(RsxrSet_ReadTableInt(kRsxrWindowSettings, "window.background", p.c_str()), 0);    // missing: default "0"
+    CHECK_EQ(RsxrSet_ReadTableInt(kRsxrConsoleSettings, "window.console_quickedit_off", p.c_str()), 0);
     CHECK_EQ(RsxrSet_ReadTableInt(kRsxrTunerSettings, "tuner.lowrange", p.c_str()), 1);        // missing: default "1"
     CHECK_EQ(RsxrSet_ReadTableInt(kRsxrTunerSettings, "debug.tuner_autotune", p.c_str()), 0);  // above hi 30
-    CHECK_EQ(RsxrSet_ReadTableInt(kRsxrTunerSettings, "window.screen", p.c_str()), 0);         // not in this table
+    CHECK_EQ(RsxrSet_ReadTableInt(kRsxrTunerSettings, "window.console_quickedit_off", p.c_str()),
+             0);  // not in this table
     DeleteFileW(p.c_str());
+}
+
+// The feature's read and the settings model parse an Int row the same way: blanks around the number are allowed, and
+// a bad or out-of-range value gives 0 in both.
+TEST(settings_read_table_int_matches_the_model) {
+    Restore r;
+    const std::vector<std::pair<std::string, int>> cases{
+        {"12", 12},  {" \t12\t ", 12}, {"+7", 7},          {"30", 30}, {"31", 0},
+        {"-1", 0},   {"1junk", 0},     {"1 2", 0},         {"", 0},    {std::string(1000, '9'), 0},
+        {"0x10", 0}, {"junk", 0},      {"99999999999", 0},
+    };
+
+    for (const auto& [text, want] : cases) {
+        const auto p = rsxrtest::TempIni(L"settings", ("[debug]\r\ntuner_autotune=" + text + "\r\n").c_str());
+
+        CHECK_EQ(RsxrSet_ReadTableInt(kRsxrTunerSettings, "debug.tuner_autotune", p.c_str()), want);
+        RsxrSet_InitFromIni(p.c_str());
+        CHECK_EQ(RsxrSet_Int("debug.tuner_autotune"), want);
+        DeleteFileW(p.c_str());
+    }
 }
 
 TEST(settings_numeric_prefixes_and_overflow_fail_closed) {
@@ -389,12 +401,10 @@ TEST(settings_numeric_prefixes_and_overflow_fail_closed) {
     // The last one is cut by the ini read to "1" and blanks, which alone would parse as 1.
     for (const std::string bad :
          std::vector<std::string>{"-1", "1junk", std::string(1000, '9'), "1" + std::string(300, ' ') + "junk"}) {
-        const auto p = rsxrtest::TempIni(
-            L"settings", ("[neck]\r\nnative_pitch=" + bad + "\r\n[window]\r\nscreen=" + bad + "\r\n").c_str());
+        const auto p = rsxrtest::TempIni(L"settings", ("[neck]\r\nnative_pitch=" + bad + "\r\n").c_str());
 
         RsxrSet_InitFromIni(p.c_str());
         CHECK(!RsxrSet_Bool("neck.native_pitch"));
-        CHECK_EQ(RsxrSet_Int("window.screen"), 0);
         DeleteFileW(p.c_str());
     }
 }
