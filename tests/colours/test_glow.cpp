@@ -1,4 +1,5 @@
 #include "features/colours/colours.h"
+#include "features/colours/state.h"
 #include "test.h"
 #include <windows.h>
 #include <cmath>
@@ -134,6 +135,35 @@ TEST(rsmods_glow_pointer_reads_enabled_in_both_layouts) {
         CHECK(Rsxr_GlowFixPtr(glow, mgr.data(), 6) == glow);  // strings 6/7 are RSXR's own colours
         *reinterpret_cast<uint32_t*>(&mgr[0x348]) = 2;
         CHECK(Rsxr_GlowFixPtr(glow, mgr.data(), 0) == glow);
+    }
+
+    g_rsxr_glow_fix = savedFix;
+    g_rsxr_native_colours = savedNative;
+}
+
+TEST(rsmods_glow_skips_the_bass_low_b_slot) {
+    const uintptr_t savedFix = g_rsxr_glow_fix, savedNative = g_rsxr_native_colours;
+    std::vector<uint8_t> mgr(rsxrcolour::kSize);
+    float glow[3] = {1, 0.95f, 0.95f};
+    // A bass song points slot 4 at the low B's own colours (SwapBassLowB): a white with a red tint, hue 0.
+    float* lowB = rsxrcolour::g_colour.rgb[0][1][0];
+    const float saved[3] = {lowB[0], lowB[1], lowB[2]};
+
+    lowB[0] = 1;
+    lowB[1] = lowB[2] = 0xF2 / 255.0f;
+    g_rsxr_native_colours = 1;
+    g_rsxr_glow_fix = 1;
+    *reinterpret_cast<float**>(&mgr[rsxrcolour::PtrOffset(0, 1, 4)]) = lowB;
+    CHECK(Rsxr_GlowFixPtr(glow, mgr.data(), 4) == glow);
+
+    // The same colour from RSMods' own table still gets RSMods' glow.
+    float own[3] = {lowB[0], lowB[1], lowB[2]};
+
+    *reinterpret_cast<float**>(&mgr[rsxrcolour::PtrOffset(0, 1, 4)]) = own;
+    CHECK(Rsxr_GlowFixPtr(glow, mgr.data(), 4) != glow);
+
+    for (int i = 0; i < 3; ++i) {
+        lowB[i] = saved[i];
     }
 
     g_rsxr_glow_fix = savedFix;

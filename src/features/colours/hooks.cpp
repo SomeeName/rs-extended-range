@@ -186,6 +186,13 @@ extern "C" const float* __cdecl Rsxr_GlowFixPtr(const float* glow, const uint8_t
         return glow;
     }
 
+    // A bass low B in slot 4 (SwapBassLowB) has the mod's own colours, not RSMods': its glow is already right. RSMods'
+    // formula would make a near-white with a slight red tint (FFF2F2) glow pure red.
+    const float* own = &g_colour.rgb[0][0][0][0];
+    if (enabled >= own && enabled < own + sizeof g_colour.rgb / sizeof(float)) {
+        return glow;
+    }
+
     float* out = g_colour.glow[mode][s];
 
     return rsxrrsmods::CorrectGlow(true, enabled, glow, out) ? out : glow;

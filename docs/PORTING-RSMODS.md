@@ -123,3 +123,10 @@ When the combined DLL runs, RSXR must not also run as `dinput8.dll`.
 
 The plain PSARC loader in RSXR coexists with the CDLC enabler (`D3DX9_42.dll`). RSMods does not load packages, so
 nothing changes there.
+
+## Reading the installed version
+
+A settings program that runs outside the game should not load `dinput8.dll` to call `RsxrApi_Version()`: loading it
+starts RSXR. Read the DLL's version resource instead, for example with `FileVersionInfo.GetVersionInfo` in .NET.
+`ProductVersion` is the full release name (`1.0.0-beta.8`), and the numeric file version holds only major, minor and
+patch, so compare `ProductVersion` to tell pre-releases apart.

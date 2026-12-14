@@ -11,3 +11,10 @@ def test_version_matches_newest_changelog_release():
     changelog = (ROOT / "docs/release/CHANGELOG.md").read_text(encoding="utf-8")
     newest = re.search(r"^## (\d[^\s]*)$", changelog, re.M).group(1)
     assert version.removesuffix("-dev") == newest
+
+
+def test_numeric_version_matches_the_version_string():
+    header = (ROOT / "src/version.h").read_text()
+    version = re.search(r'RSXR_VERSION "(\d+)\.(\d+)\.(\d+)', header).groups()
+    numeric = tuple(re.search(rf"RSXR_VERSION_{part} (\d+)", header).group(1) for part in ("MAJOR", "MINOR", "PATCH"))
+    assert numeric == version

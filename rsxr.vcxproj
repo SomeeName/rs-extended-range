@@ -48,6 +48,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="src\dllmain.cpp;src\proxy.cpp" />
+    <ResourceCompile Include="src\version.rc" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="rsxr_core.vcxproj">

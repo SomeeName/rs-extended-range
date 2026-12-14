@@ -4,6 +4,21 @@
 
 [README](../../README.md) · [Install](INSTALL.md) · [Settings](SETTINGS.md) · [Charting](CHARTING.md) · **Changelog**
 
+## 1.0.0-beta.8
+
+A small update with one fix for five- and six-string bass.
+
+### Fixed
+
+- Five- and six-string bass: with RSMods custom string colors, the low B could glow red on upcoming and played
+  notes, even though the string itself was white. This happened when its color was a white with a slight red tint.
+  It now glows in its own color.
+
+### For tool makers
+
+- The mod's `dinput8.dll` now has a version number in its file properties, so mod managers and other tools can see
+  which version is installed. In Windows you can see it under Properties, Details.
+
 ## 1.0.0-beta.7
 
 The biggest change is that the mod now works with **Rocksmith 2014 Learn & Play**.

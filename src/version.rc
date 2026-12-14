@@ -1,0 +1,32 @@
+// The version resource of dinput8.dll (Properties > Details in Explorer). Tools such as a settings program can read it
+// without loading the DLL, for example with FileVersionInfo.GetVersionInfo in .NET. ProductVersion is RSXR_VERSION.
+#include <winres.h>
+#include "version.h"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION RSXR_VERSION_MAJOR, RSXR_VERSION_MINOR, RSXR_VERSION_PATCH, 0
+PRODUCTVERSION RSXR_VERSION_MAJOR, RSXR_VERSION_MINOR, RSXR_VERSION_PATCH, 0
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_DLL
+FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "SomeeName"
+            VALUE "FileDescription", "RS Extended Range for Rocksmith 2014"
+            VALUE "FileVersion", RSXR_VERSION
+            VALUE "InternalName", "rsxr"
+            VALUE "OriginalFilename", "dinput8.dll"
+            VALUE "ProductName", "RS Extended Range"
+            VALUE "ProductVersion", RSXR_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
