@@ -53,7 +53,7 @@ def fields(img: am.Image, va: int, n: int) -> list[tuple[int, bool]]:
 
 def lp_pattern(lp: am.Image, start: int, n: int) -> tuple[str, int] | None:
     """A pattern unique in Learn & Play's .text that starts `pre` bytes before `start`: (pattern, pre)."""
-    for pre in (0, 16, 32, 64, 128):
+    for pre in (0, 16, 32, 64, 128, 256, 512):
         for length in (n, n + 8, n + 16, n + 32, n + 64):
             p0, total = start - pre, pre + length
             data = lp.read(p0, total)
@@ -68,6 +68,17 @@ def lp_pattern(lp: am.Image, start: int, n: int) -> tuple[str, int] | None:
             if hits == [p0]:
                 return " ".join(f"{b:02X}" if m else "??" for b, m in zip(data, mask)), pre
     return None
+
+
+def place_twins(sept: am.Image, lp: am.Image, found_at: list) -> None:
+    """A site the signature search could not tell apart (the same code twice in one function) gets the shift of the
+    nearest placed site within 4000h bytes, if the site's bytes are there."""
+    placed = sorted((va, lva - va) for _, va, lva in found_at if lva is not None)
+    for k, (s, va, lva) in enumerate(found_at):
+        if lva is None and va is not None:
+            near = sorted((abs(pva - va), d) for pva, d in placed if abs(pva - va) < 0x4000)
+            fix = [va + d for _, d in near[:2] if lp_sites.same_at(sept, lp, s, va, va + d)]
+            found_at[k] = (s, va, fix[0] if fix else None)
 
 
 LP_NAME = "sites_lp.json"
@@ -91,6 +102,7 @@ def main(argv: list[str]) -> int:
         if lva is not None and va in odd:
             fix = [va + d for d in odd[va] if lp_sites.same_at(sept, lp, s, va, va + d)]
             found_at[k] = (s, va, fix[0] if fix else (lva if s.id in RELINKED else None))
+    place_twins(sept, lp, found_at)
     for s, va, lva in found_at:
         if lva is None:
             missing.append(f"{s.id} (not found)")

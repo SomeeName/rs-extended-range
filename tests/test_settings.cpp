@@ -241,7 +241,7 @@ TEST(settings_colour_sets_the_rgb_table_per_mode) {
     CHECK_EQ(g_rsxr_fx_rgb[0], 1.0f);
     CHECK_EQ(g_rsxr_fx_rgb[1], 0.0f);
     CHECK_EQ(g_rsxr_fx_rgb[2], 128.0f / 255.0f);
-    CHECK_EQ(g_rsxr_fx_rgb[3], 200.0f / 255.0f);  // colourblind: still the default C8C8C8
+    CHECK_EQ(g_rsxr_fx_rgb[3], 160.0f / 255.0f);  // colourblind: still the default A0A0A0
     CHECK(RsxrSet_SetText("color.string6_color_cb", "00ff00") == RsxrSetResult::Live);
     CHECK_EQ(g_rsxr_fx_rgb[3], 0.0f);
     CHECK_EQ(g_rsxr_fx_rgb[4], 1.0f);
@@ -359,8 +359,18 @@ TEST(settings_invalid_ini_numbers_disable_the_setting) {
     CHECK_EQ(RsxrSet_Float("neck.spacing_guitar7"), 0.0f);
     CHECK(!RsxrSet_Bool("neck.string7_line"));
     CHECK_EQ(RsxrSet_Int("debug.tuner_autotune"), 0);
-    CHECK_EQ(RsxrSet_State(RsxrSet_Find("color.string6_color")).value.rgb, 0xC8C8C8u);
+    CHECK_EQ(RsxrSet_State(RsxrSet_Find("color.string6_color")).value.rgb, kRsxrDefaultColour);
     DeleteFileW(p.c_str());
+}
+
+TEST(settings_string6_colour_rows_default_to_the_named_constant) {
+    // package.ps1 needs the row's default as ini text; it must spell kRsxrDefaultColour.
+    for (const char* id : {"color.string6_color", "color.string6_color_cb"}) {
+        uint32_t rgb = 0;
+
+        CHECK(Rsxr_ParseRgb(RsxrSet_Def(RsxrSet_Find(id)).def, &rgb));
+        CHECK_EQ(rgb, kRsxrDefaultColour);
+    }
 }
 
 TEST(settings_read_table_int_uses_the_row_default_and_range) {

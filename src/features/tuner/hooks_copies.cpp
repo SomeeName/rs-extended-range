@@ -115,6 +115,28 @@ extern "C" int __cdecl RsxrTuner8_Use(uint32_t kind, uint8_t* reg) {
     }
 }
 
+extern "C" void __cdecl RsxrTuner8_ClearExtraHighlights(uint8_t* session) {
+    if (!RsxrTuner8_Use(1, session)) {
+        return;
+    }
+
+    __try {
+        uint8_t* guitar = UncheckedRead<uint8_t*>(session, rsxrtu::kGuitar);
+        uint8_t* gsObj = UncheckedRead<uint8_t*>(guitar, rsxr::kGuitarStrings);
+        const uint8_t* info = UncheckedRead<uint8_t*>(guitar, rsxr::kGuitarInfo);
+        const bool bass = rsxr::IsBassKind(info[rsxr::kInfoKind]);
+
+        for (unsigned s = rsxr::StockStrings(bass); s < rsxr::MaxSlots(bass); ++s) {
+            uint8_t* obj = rsxrgs::Child(gsObj, int(s), false);
+
+            if (obj && UncheckedRead<uint8_t*>(obj, rsxrgs::kObjEntity)) {
+                rsxrtuner::UncheckedField<uint8_t>(obj, rsxrgs::kObjHighlight) = 0;
+            }
+        }
+    } __except (Rsxr_FaultFilter(GetExceptionCode())) {
+    }
+}
+
 extern "C" uintptr_t __cdecl RsxrTuner8_Target(uint32_t kind, uint8_t* reg) {
     if (kind >= 3) {
         return 0;  // entry stubs only pass constants 0..2

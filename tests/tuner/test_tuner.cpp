@@ -15,6 +15,30 @@ TEST(tuner_lowrange_threshold_follows_the_lowest_open_note) {
     CHECK_EQ(rsxrtuner::WrongThreshold(40), 34);  // never above stock
 }
 
+// GT (issue #512): the tolerance base of strings 6 / 7 is their own standard open note, not the bass table.
+TEST(tuner_tolerance_base_of_the_extra_strings_is_their_standard_note) {
+    CHECK_EQ(rsxrtuner::ToleranceBase(6), 35);  // 7th string: B1, not the bass E1 behind the table
+    CHECK_EQ(rsxrtuner::ToleranceBase(7), 30);  // 8th string: F#1, not the bass A1
+    CHECK_EQ(rsxrtuner::ToleranceBase(0), 40);  // the six stock strings: the game's table
+    CHECK_EQ(rsxrtuner::ToleranceBase(5), 64);
+}
+
+// TE1 / TE2 (issue #510): only a key the target has can make the extra strings differ.
+TEST(tuner_needed_when_only_an_extra_string_differs) {
+    using rsxrtuner::ExtraKey;
+    const ExtraKey none[4] = {};
+    const ExtraKey b7[4] = {{}, {}, {true, 0}, {}};     // B Standard 7: RsxrString6 = 0
+    const ExtraKey a7[4] = {{}, {}, {true, -2}, {}};    // its 7th string down to A
+    const ExtraKey bass5[4] = {{true, 0}, {}, {}, {}};  // 5-string bass low B
+
+    CHECK(!rsxrtuner::ExtrasDiffer(none, none));  // six-string songs: the stock compare decides
+    CHECK(!rsxrtuner::ExtrasDiffer(b7, b7));
+    CHECK(rsxrtuner::ExtrasDiffer(a7, b7));     // only the 7th string changed
+    CHECK(rsxrtuner::ExtrasDiffer(b7, none));   // last tuned without a 7th string
+    CHECK(!rsxrtuner::ExtrasDiffer(none, b7));  // a six-string song after a seven-string one
+    CHECK(rsxrtuner::ExtrasDiffer(bass5, none));
+}
+
 TEST(tuner_bass_low_b_grey_unless_a_guitar_target_came_with_it) {
     CHECK(rsxrtuner::BassLowB(true, false, 0));        // single player extended bass
     CHECK(rsxrtuner::BassLowB(true, true, 60000));     // a bass song after a guitar song

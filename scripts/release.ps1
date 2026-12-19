@@ -81,7 +81,7 @@ try {
     # Filenames are relative to dist so standard checksum tools can verify both files.
     $hashes = @(
         (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetFileName($zip)
-        (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant() + '  ../bin/Release/dinput8.dll'
+        (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant() + '  bin/Release/dinput8.dll'
     )
     [IO.File]::WriteAllLines($sums, [string[]]$hashes, [Text.Encoding]::ASCII)
     $notesPath = Join-Path $root "dist\release-notes-$Version.md"
@@ -89,7 +89,7 @@ try {
 
     $tagArgs = @('tag', '-a', $tag, $commit, '-m', "RS Extended Range $Version")
     $releaseArgs = @('release', 'create', $tag, '--target', $commit, '--title', "RS Extended Range $Version",
-                     '--notes-file', $notesPath, $zip, $sums, $notesPath)
+                     '--notes-file', $notesPath, $zip, $sums)
     Write-Host 'Prepared release artifacts. Commands (PowerShell, from this repository):'
     Write-Host ('git tag ' + (($tagArgs[1..($tagArgs.Count - 1)] | ForEach-Object { Quote-Argument $_ }) -join ' '))
     Write-Host ('gh release create ' + (($releaseArgs[2..($releaseArgs.Count - 1)] | ForEach-Object { Quote-Argument $_ }) -join ' '))

@@ -13,6 +13,7 @@ constexpr RsxrHook kColourRows[] = {
     Rsxr_Mid("CBUV", &Rsxr_Mid_CBUV).Light(),
     Rsxr_Mid("CBRGB", &Rsxr_Mid_CBRGB).Light(),
     Rsxr_Mid("CBSTR", &Rsxr_Mid_CBUV).Light(),
+    Rsxr_Mid("CBNFX", &Rsxr_Mid_CBNFX).Light(),
 };
 // Every generated colour row and the bass ports share this gate. Apply it here, where the
 // registration is owned, without changing the generated ABI/site definitions.

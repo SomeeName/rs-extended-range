@@ -53,6 +53,13 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PSL2(RsxrMid::Context& c)
     Rsxr_PegSetLoaded(pegset);
 }
 
+// PSS1 0x59C636 in Rnd_PegSet_ApplyTransforms 0x59C630, after its frame setup: `mov edx,[ebp+8]; push ebx;
+// xor ecx,ecx` (replayed). [EBP+8] = the PegSet. Moves the seats of pegs 7/8 on a frame without Locator_Peg_7/8
+// (issue #511) to their place next to peg 6 before the loop reads them.
+extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PSS1(RsxrMid::Context& c) {
+    Rsxr_PegSetPlace(reinterpret_cast<uint8_t*>(RsxrMid::Dword(c.ebp + 8)));
+}
+
 // ---- the colour reset and selection ----
 // PSR1 0x5B0A21 in the peg color_reset 0x5B0960 (ESI = session, EBX = peg index): the loop bound `mov
 // ecx,[esi+2Ch]; mov edx,[ecx+24h]; movzx eax,byte [edx+0Bh]` (instrument string count) becomes the

@@ -15,6 +15,8 @@ void operator delete[](void* p) noexcept { std::free(p); }
 #include "platform/safecopy.cpp"  // Rsxr_SafeCopy* (the shared safe-copy helpers)
 #include "features/nslot/records.cpp"
 #include "features/nslot/hooks.cpp"
+#include "features/nslot/hooks_retire.cpp"
+#include "features/nslot/hooks_lookup.cpp"
 extern "C" uintptr_t g_rsxr_diagrams = 0, g_rsxr_publish_ports = 0;
 void RsxrLog(const char*, ...) {}
 void RsxrAlloc_Inc(RsxrAllocKind) {}

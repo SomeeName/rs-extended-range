@@ -375,33 +375,69 @@ TEST(assetload_string_size_7_gets_string_size_6s_draw_layer) {  // issue #23
           reinterpret_cast<uint8_t*>(&layer7));
     uint16_t value = 0, was = 0;
 
-    CHECK(rsxrasset::CopyLayer(reinterpret_cast<uint8_t*>(&seg6), reinterpret_cast<uint8_t*>(&seg7), FakeType, &value,
-                               &was) == 1);
-    CHECK(value == 11 && was == 1 && layer7.layer == 11);
+    CHECK(rsxrasset::ReadLayer(reinterpret_cast<uint8_t*>(&seg6), FakeType, &value));
+    CHECK(value == 11);
+    CHECK(rsxrasset::SetLayer(reinterpret_cast<uint8_t*>(&seg7), value, FakeType, &was) == 1);
+    CHECK(was == 1 && layer7.layer == 11);
     CHECK(shade7.layer == 99 && alpha7.layer == 98 && layer6.layer == 11);  // nothing else written
-    CHECK(rsxrasset::CopyLayer(reinterpret_cast<uint8_t*>(&seg6), reinterpret_cast<uint8_t*>(&seg7), FakeType, &value,
-                               &was) == 0);
+    CHECK(rsxrasset::SetLayer(reinterpret_cast<uint8_t*>(&seg7), value, FakeType, &was) == 0);
 }
 
-TEST(assetload_draw_layer_copy_needs_both_layer_properties) {
+TEST(assetload_draw_layer_needs_a_layer_property) {
     FakeProp shade{0, 0x8, {}, 5, 0}, layer{0, 0xC, {}, 11, 0};
     FakeNode ns{nullptr, nullptr, &shade}, nl{nullptr, nullptr, &layer};
     FakeObj noLayer{}, withLayer{}, empty{};
 
     noLayer.props = &ns;
     withLayer.props = &nl;
-    uint16_t value = 0, was = 7;
+    uint16_t value = 3, was = 7;
 
-    CHECK(rsxrasset::CopyLayer(reinterpret_cast<uint8_t*>(&withLayer), reinterpret_cast<uint8_t*>(&noLayer), FakeType,
-                               &value, &was) == -1);
+    CHECK(rsxrasset::SetLayer(reinterpret_cast<uint8_t*>(&noLayer), 0, FakeType, &was) == -1);
     CHECK(shade.layer == 5 && was == 7);
-    CHECK(rsxrasset::CopyLayer(reinterpret_cast<uint8_t*>(&noLayer), reinterpret_cast<uint8_t*>(&withLayer), FakeType,
-                               &value, &was) == -1);
+    CHECK(!rsxrasset::ReadLayer(reinterpret_cast<uint8_t*>(&noLayer), FakeType, &value));
+    CHECK(!rsxrasset::ReadLayer(nullptr, FakeType, &value));
+    CHECK(value == 3);
+    CHECK(rsxrasset::SetLayer(nullptr, 0, FakeType, &was) == -1);
     CHECK(layer.layer == 11);
-    CHECK(rsxrasset::CopyLayer(nullptr, reinterpret_cast<uint8_t*>(&withLayer), FakeType, &value, &was) == -1);
     CHECK(rsxrasset::FindProperty(reinterpret_cast<uint8_t*>(&empty), 0xC, FakeType) == nullptr);
     CHECK(rsxrasset::FindProperty(nullptr, 0xC, FakeType) == nullptr);
     CHECK(rsxrasset::GamePropType(nullptr) == -1);
+}
+
+TEST(assetload_segment_layer_follows_the_string_order) {  // issue #623, 0x58E1A8..0x58E1B7
+    CHECK(rsxrasset::StockSegLayer(false) == 11);
+    CHECK(rsxrasset::StockSegLayer(true) == 0);
+    // The stock string_size_6 has a layer: its value wins in both orders (the loader set it for this frame).
+    CHECK(rsxrasset::SegmentLayer(true, 11, false) == 11);
+    CHECK(rsxrasset::SegmentLayer(true, 0, true) == 0);
+    CHECK(rsxrasset::SegmentLayer(true, 7, true) == 7);
+    // No stock layer: the loader's rule for the order.
+    CHECK(rsxrasset::SegmentLayer(false, 7, false) == 11);
+    CHECK(rsxrasset::SegmentLayer(false, 7, true) == 0);
+}
+
+TEST(assetload_reversed_order_moves_every_segment_to_the_stock_layer) {  // issue #623
+    FakeProp stockLayer{0, 0xC, {}, 0, 0}, l1{0, 0xC, {}, 11, 0}, l7{0, 0xC, {}, 11, 0};
+    FakeNode ns{nullptr, nullptr, &stockLayer}, n1{nullptr, nullptr, &l1}, n7{nullptr, nullptr, &l7};
+    FakeObj stock6{}, alt6{}, alt7{};
+
+    stock6.props = &ns;
+    alt6.props = &n1;
+    alt7.props = &n7;
+    uint16_t stock = 99, was = 0;
+    const bool has = rsxrasset::ReadLayer(reinterpret_cast<uint8_t*>(&stock6), FakeType, &stock);
+    const uint16_t layer = rsxrasset::SegmentLayer(has, stock, true);
+
+    CHECK(has && layer == 0);
+    CHECK(rsxrasset::SetLayer(reinterpret_cast<uint8_t*>(&alt6), layer, FakeType, &was) == 1 && was == 11);
+    CHECK(rsxrasset::SetLayer(reinterpret_cast<uint8_t*>(&alt7), layer, FakeType, &was) == 1 && was == 11);
+    CHECK(l1.layer == 0 && l7.layer == 0 && stockLayer.layer == 0);
+    // Back to normal order: the loader gives the stock segment 11 again and the segments follow.
+    stockLayer.layer = 11;
+    CHECK(rsxrasset::ReadLayer(reinterpret_cast<uint8_t*>(&stock6), FakeType, &stock) && stock == 11);
+    CHECK(rsxrasset::SetLayer(reinterpret_cast<uint8_t*>(&alt6), rsxrasset::SegmentLayer(true, stock, false), FakeType,
+                              &was) == 1);
+    CHECK(l1.layer == 11);
 }
 
 // Review #14: the right-handed and left-handed jobs share one owner of the common build output.

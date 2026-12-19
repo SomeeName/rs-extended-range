@@ -62,3 +62,67 @@ TEST(tuningsort_kinds_never_share_a_sum_range) {
         CHECK(hi < kSortBase / 2);
     }
 }
+
+// ---- the tuning filter's extended entries (issue #620) ----
+
+TEST(tuningfilter_ids_are_stable_and_past_the_stock_ones) {
+    CHECK(FilterCount() > 0u);
+    CHECK(FilterOf(0) == nullptr);
+    CHECK(FilterOf(8) == nullptr);
+    CHECK(FilterOf(kFilterBase - 1) == nullptr);
+    CHECK(FilterOf(kFilterBase) == FilterAt(0));
+    CHECK(FilterOf(kFilterBase + FilterCount()) == nullptr);
+    CHECK(FilterAt(FilterCount()) == nullptr);
+}
+
+TEST(tuningfilter_every_entry_has_a_name) {
+    for (uint32_t i = 0; i < FilterCount(); ++i) {
+        CHECK(FilterName(*FilterAt(i)) != nullptr);
+        CHECK(FilterStrings(*FilterAt(i)) >= 5);
+    }
+}
+
+TEST(tuningfilter_first_entries_are_the_common_tunings) {
+    CHECK(std::string(FilterName(*FilterOf(kFilterBase))) == "B Standard");
+    CHECK_EQ(FilterStrings(*FilterOf(kFilterBase)), 7);
+    CHECK(std::string(FilterName(*FilterOf(kFilterBase + 1))) == "Drop A");
+    CHECK(std::string(FilterName(*FilterOf(kFilterBase + 2))) == "A Standard");
+    CHECK(std::string(FilterName(*FilterOf(kFilterBase + 3))) == "F# Standard");
+    CHECK_EQ(FilterStrings(*FilterOf(kFilterBase + 3)), 8);
+    CHECK(std::string(FilterName(*FilterOf(kFilterBase + 4))) == "E Standard");
+    CHECK_EQ(FilterStrings(*FilterOf(kFilterBase + 5)), 5);
+    CHECK_EQ(FilterStrings(*FilterOf(kFilterBase + 6)), 6);
+}
+
+TEST(tuningfilter_matches_kind_and_name) {
+    const FilterEntry& b7 = *FilterOf(kFilterBase);
+    const int bStd[8] = {};
+    const int aStd[8] = {-2, -2, -2, -2, -2, -2, -2, 0};
+    const int dropA[8] = {0, 0, 0, 0, 0, 0, -2, 0};
+
+    CHECK(FilterMatch(b7, kSortSeven, bStd));
+    CHECK(!FilterMatch(b7, kSortEight, bStd));  // same offsets, other string count
+    CHECK(!FilterMatch(b7, kSortBass5, bStd));
+    CHECK(!FilterMatch(b7, kSortStock, bStd));
+    CHECK(!FilterMatch(b7, kSortSeven, aStd));
+    CHECK(!FilterMatch(b7, kSortSeven, dropA));
+    CHECK(FilterMatch(*FilterOf(kFilterBase + 1), kSortSeven, dropA));
+    CHECK(FilterMatch(*FilterOf(kFilterBase + 2), kSortSeven, aStd));
+    CHECK(!FilterMatch(b7, kSortSeven, nullptr));
+}
+
+TEST(tuningfilter_unnamed_tunings_never_match) {
+    const int odd[8] = {0, 3, -1, 0, 2, 0, 0, 0};
+
+    for (uint32_t i = 0; i < FilterCount(); ++i) {
+        CHECK(!FilterMatch(*FilterAt(i), FilterAt(i)->kind, odd));
+    }
+}
+
+TEST(tuningfilter_bass_entries_match_their_string_count) {
+    const int bStd[8] = {};
+
+    CHECK(FilterMatch(*FilterOf(kFilterBase + 5), kSortBass5, bStd));
+    CHECK(!FilterMatch(*FilterOf(kFilterBase + 5), kSortBass6, bStd));
+    CHECK(FilterMatch(*FilterOf(kFilterBase + 6), kSortBass6, bStd));
+}

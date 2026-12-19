@@ -181,52 +181,7 @@
       "pattern": "6B DB 4C 0F B6 D2 69 D2 CC 01 00 00 03 55 1C D9 44 13 44",
       "offset": "0xC",
       "expect": "03 55 1C D9 44 13 44",
-      "note": "0x79E726: note head lane z"
-    },
-    {
-      "id": "R3a",
-      "kind": "jmp",
-      "length": 6,
-      "pattern": "6B C9 4C 03 C7 8D 44 01 3C D9 00 D9 9B 88 00 00 00",
-      "offset": "0x5",
-      "expect": "8D 44 01 3C D9 00",
-      "note": "0x40CDA1: NoteFx position (open)"
-    },
-    {
-      "id": "R3b",
-      "kind": "jmp",
-      "length": 6,
-      "pattern": "6B C9 4C 03 C7 8D 44 01 3C D9 00 D9 9B 94 00 00 00",
-      "offset": "0x5",
-      "expect": "8D 44 01 3C D9 00",
-      "note": "0x40CDE0: NoteFx position (other)"
-    },
-    {
-      "id": "R3c",
-      "kind": "jmp",
-      "length": 6,
-      "pattern": "6B C9 4C 03 C7 8D 44 01 3C D9 00 D9 5B 7C",
-      "offset": "0x5",
-      "expect": "8D 44 01 3C D9 00",
-      "note": "0x40CE1E: NoteFx position (fretted)"
-    },
-    {
-      "id": "R4",
-      "kind": "jmp",
-      "length": 7,
-      "pattern": "69 C0 CC 01 00 00 6B C9 4C 03 C6 8D 44 01 3C 5E D9 00",
-      "offset": "0xB",
-      "expect": "8D 44 01 3C 5E D9 00",
-      "note": "0x7A701E: note feedback position"
-    },
-    {
-      "id": "R6",
-      "kind": "jmp",
-      "length": 6,
-      "pattern": "6B C9 4C 03 C7 D9 44 01 40",
-      "offset": "0x3",
-      "expect": "03 C7 D9 44 01 40",
-      "note": "0x7A8C2A: lane offset (open-note decoration, HYPOTHESIS)"
+      "note": "0x79E726: note head lane z; diagnostics only (D1 log)"
     },
     {
       "id": "R1",
@@ -374,6 +329,9 @@
       "pattern": "80 F9 06 73 ?? 81 7D E4 80 0C 00 00",
       "offset": "0x2",
       "expect": "06",
+      "layout": {
+        "0": "capacity"
+      },
       "write": "08",
       "note": "0x55CC71 in SNG PostProcessNotes, single-note branch: `cmp cl,6` -> `cmp cl,8`, so strings 6 and 7 also set their bit of Section.stringMask[level] (written only with [neck] string7_line on)"
     },
@@ -522,6 +480,15 @@
       "note": "0x598120 Rnd_GuitarString_GetStateColor entry (EAX = player, CL = string; calls only Vec3_NormalizeInPlace): an extended bass player's string 4 (low B) -> colour slot 6 (#170)"
     },
     {
+      "id": "CBNFX",
+      "kind": "jmp",
+      "length": 5,
+      "pattern": "8B 55 0C 8B 42 08 0F B6 51 10 83 F8 02 73 37",
+      "offset": "0xA",
+      "expect": "83 F8 02 73 37",
+      "note": "0x40CAD9 in Rnd_NoteFx_Init 0x40CAA0 (`cmp eax,2`: EAX = player from the highway's +8, EDX = the note's string; EDX is dead after the state-13 read): an extended bass player's string 4 (low B) -> colour slot 6 for the note-hit effects (the flash on the note, the fret bars and their sparks), like CBRGB (#621)"
+    },
+    {
       "id": "GLW",
       "kind": "jmp",
       "length": 5,
@@ -615,6 +582,9 @@
       "pattern": "66 3B 4F 04 73 52 EB 06 8D 9B 00 00",
       "offset": "0x0",
       "expect": "66 3B 4F 04",
+      "layout": {
+        "3": "capacity"
+      },
       "write": "6683F908",
       "note": "0x59C3C2 in Rnd_PegSet_Unload 0x59C370: give-back loop entry bound, cmp cx,[edi+4] -> cmp cx,8 (every slot with an entity, also one above the active count); the stock jae 0x59C41A after it reads the same CF"
     },
@@ -624,6 +594,9 @@
       "pattern": "66 3B 5F 04 72 B6 8D 47 0C B9 06 00",
       "offset": "0x0",
       "expect": "66 3B 5F 04",
+      "layout": {
+        "3": "capacity"
+      },
       "write": "6683FB08",
       "note": "0x59C414 in 0x59C370: give-back loop latch bound, cmp bx,[edi+4] -> cmp bx,8; the stock jb 0x59C3D0 after it reads the same CF"
     },
@@ -633,6 +606,9 @@
       "pattern": "B9 06 00 00 00 C6 00 00 83 C0 28 49",
       "offset": "0x0",
       "expect": "B9 06 00 00 00",
+      "layout": {
+        "1": "capacity"
+      },
       "write": "B908000000",
       "note": "0x59C41D in 0x59C370: the taken-flag clear mov ecx,6 -> 8 slots. Flags dead (the loop's add sets them)"
     },
@@ -642,6 +618,9 @@
       "pattern": "66 3B 48 04 0F 83 88 01 00 00 8B 55",
       "offset": "0x0",
       "expect": "66 3B 48 04",
+      "layout": {
+        "3": "capacity"
+      },
       "write": "6683F908",
       "note": "0x541B99 in Rnd_StringRenderer_Setup 0x541880: peg mesh collection slot bound, cmp cx,[eax+4] -> cmp cx,8 (taken slots, whatever the active count at setup); the stock jae 0x541D2B after it reads the same CF"
     },
@@ -651,6 +630,9 @@
       "pattern": "80 FB 06 0F 82 53 FE FF FF C7 45 10",
       "offset": "0x0",
       "expect": "80 FB 06",
+      "layout": {
+        "2": "capacity"
+      },
       "write": "80FB08",
       "note": "0x541D34 in 0x541880: peg mesh collection passes, cmp bl,6 -> cmp bl,8; the stock jb 0x541B90 after it reads the same CF"
     },
@@ -688,6 +670,15 @@
       "offset": "0x0",
       "expect": "E8 AF 05 00 00",
       "note": "0x59C60C in Rnd_PegSet_Load 0x59C440, load complete (EBX PegSet): the call of 0x59CBC0 (push PegSet; ret 4), then Rsxr_PegSetLoaded: loaded count kept, active count 6 (7 while the guitar shows the 7th string), peg 7 culled. A call site, not a jmp over 0x59C611: 0x59C587 jne 0x59C615 targets the second instruction there (Ghidra xref; a jmp there sent that path into the rel32 bytes)"
+    },
+    {
+      "id": "PSS1",
+      "kind": "jmp",
+      "length": 6,
+      "pattern": "55 8B EC 83 EC 18 8B 55 08 53 33 C9 33 C0 56 57 89 4D FC",
+      "offset": "0x6",
+      "expect": "8B 55 08 53 33 C9",
+      "note": "CONFIRMED 0x59C636 in Rnd_PegSet_ApplyTransforms 0x59C630 (only caller Rnd_Guitar_ApplyTransforms 0x59307D): `mov edx,[ebp+8]; push ebx; xor ecx,ecx` after the frame setup, [EBP+8] = PegSet. Rsxr_PegSetPlace moves the seats the mod gives pegs 7/8 on a frame without Locator_Peg_7/8 next to peg 6 before the loop reads the locators (issue #511)"
     },
     {
       "id": "PSR1",
@@ -779,6 +770,43 @@
       "offset": "0x0",
       "expect": "D8 1D 6C 4C 22 01",
       "note": "0x5B2DDE in UI_PlayerTuner_CheckWrongInstrument: guitar wrong-instrument `fcomp float [34.0]` -> the session's threshold ([tuner] lowrange)"
+    },
+    {
+      "id": "GT",
+      "kind": "jmp",
+      "length": 7,
+      "pattern": "8B 04 B5 ?? ?? ?? ?? B2 01 EB 0D 8B 45 10 8B 04 85 ?? ?? ?? ?? 8B 75 10 2B D8",
+      "offset": "0xE",
+      "expect": "8B 04 85 8C 9C 19 01",
+      "note": "CONFIRMED 0x5B2AD5 in UI_PlayerTuner_GetTolerance 0x5B2A80 (guitar path, [ebp+10h] = string): `mov eax,[eax*4+0x1199C8C]` reads the six-entry guitar base table, so strings 6 / 7 got the bass bases 28 / 33 behind it. The callback does the read (strings 6 / 7: B1 / F#1) and resumes after it (issue #512)"
+    },
+    {
+      "id": "TE1",
+      "kind": "jmp",
+      "length": 5,
+      "pattern": "E8 ?? ?? ?? ?? 39 45 D8 75 ?? 8B 45 E0 40 89 45 E0 83 F8 06 0F 8C",
+      "offset": "0x5",
+      "expect": "39 45 D8 75 7F",
+      "target": {
+        "rel_at": 4,
+        "rel_size": 1,
+        "insn_end": 5
+      },
+      "note": "CONFIRMED 0x5B6EB3 in 0x5B6DA0 (target vs profile tuning, string0..5; Play_Tuner_IsNeeded 0x6F4310 and the tuner menus): `cmp [ebp-28h],eax; jnz 0x5B6F37` (differs, AL = 1). On string 5 the target's RsxrString6 / 7 (and the bass markers RsxrString4 / 5) are compared with the profile's too (issue #510)"
+    },
+    {
+      "id": "TE2",
+      "kind": "jmp",
+      "length": 7,
+      "pattern": "E8 ?? ?? ?? ?? 3B F8 75 ?? 8B 45 E0 40 89 45 E0 83 F8 06 0F 8C",
+      "offset": "0x5",
+      "expect": "3B F8 75 5D 8B 45 E0",
+      "target": {
+        "rel_at": 3,
+        "rel_size": 1,
+        "insn_end": 4
+      },
+      "note": "CONFIRMED 0x5B69F6 in 0x5B68F0 (song vs profile tuning, string0..5; 0x5B7350 retune needed): `cmp edi,eax; jnz 0x5B6A57` (differs, AL = 1; the next `mov eax,[ebp-20h]` is replayed by the callback). On string 5 the song's RsxrString6 / 7 (and the bass markers RsxrString4 / 5) are compared with the profile's too (issue #510)"
     },
     {
       "id": "X_WTHR",
@@ -896,6 +924,24 @@
       "note": "0x7A764D in Rnd_Sustain_Spawn 0x7A74D0: perStringMode guard (BL string, EAX guitar, mode -> [ebp-18h]); string 6 -> perStringMode[0]"
     },
     {
+      "id": "BD5",
+      "kind": "jmp",
+      "length": 6,
+      "pattern": "80 FB 06 72 BE 39 BD 44 FE FF FF C7 85 1C FE FF FF 01 00 00 00 1B C0",
+      "offset": "0x5",
+      "expect": "39 BD 44 FE FF FF",
+      "note": "0x7A7842 in the chord sustain builder 0x7A7770, after the bend direction vote loop (mode-0 count [ebp-1BCh], mode-1 count EDI, ECX ChordNotes, [ebp-1C4h] T8 frets): bent strings 6/7 vote with perStringMode[0] (issue #593)"
+    },
+    {
+      "id": "TL1",
+      "kind": "jmp",
+      "length": 7,
+      "pattern": "8B 5D 9C 0F B6 4B 29 66 83 C1 14 66 03 C9 57 8B F0 66 89 48 20",
+      "offset": "0xE",
+      "expect": "57 8B F0 66 89 48 20",
+      "note": "0x5325D1 in Rnd_NoteTail_CreateMesh, before the store of the tail's draw layer (string + 14h) * 2 into its layer property (+20h); EBX note info (+29h string), CX layer: strings 6/7 get the layers below the low E's so they draw in front of it (issue #614)"
+    },
+    {
       "id": "X_FIXSTR",
       "kind": "callref",
       "pattern": "50 89 75 FC E8 ?? ?? ?? ?? 83 C4 04 89 07 85 F6 74 2E 53 0F B7 5E FE 83 C6 F8 56",
@@ -981,6 +1027,15 @@
       "note": "0x40C5E7 in the fret range box update 0x40C590: after the box entity was first placed (EDI box object, [EDI+10h] entity); the box scaled to all strings"
     },
     {
+      "id": "FRG4",
+      "kind": "jmp",
+      "length": 6,
+      "pattern": "6A 00 E8 ?? ?? ?? ?? D9 05 C8 10 36 01 D9 5B 70",
+      "offset": "0x7",
+      "expect": "D9 05 C8 10 36 01",
+      "note": "0x40CE7D in Rnd_NoteFx_Init 0x40CAA0: after the four wire-end reads (EBX note effect, [EBP+0Ch] highway); a note's two fret bars move and scale past the extra strings"
+    },
+    {
       "id": "B1",
       "kind": "jmp",
       "length": 9,
@@ -1009,6 +1064,38 @@
       "offset": "0xD",
       "expect": "E8 97 5C 00 00",
       "note": "0x7A91E4 in Rnd_GemGeom_Build: call Rnd_GemGeom_ApplySpan 0x7AEE80 (modes 1/4); M4 scales marked chord frames along the string axis"
+    },
+    {
+      "id": "BA1",
+      "kind": "call",
+      "pattern": "F7 DE 1B F6 81 E6 8E 03 0A 30 81 C6 F7 5E 52 07 56 57 E8 ?? ?? ?? ?? 8B 55 14 8B D8",
+      "offset": "0x12",
+      "expect": "E8 D2 F7 FF FF",
+      "note": "0x7A2BF9 in the chord box builder 0x7A2500: the component create 0x7A23D0 of the accent piece at the start fret (EAX = component, entity at +74h; [EBP+0Ch] highway); M4 stretches the piece along the string axis like the chord frame"
+    },
+    {
+      "id": "BA2",
+      "kind": "call",
+      "pattern": "8B 46 74 8D 55 D8 52 50 E8 ?? ?? ?? ?? 8B 5D 08 83 C4 08 80 7D F7 00",
+      "offset": "0x8",
+      "expect": "E8 2D B3 00 00",
+      "note": "0x7A2E6E in the chord box builder 0x7A2500: Entity_SetRotationEuler 0x7AE1A0 of the accent piece at the end fret (ESI = component, [esp] = entity); M4 stretches it like BA1"
+    },
+    {
+      "id": "BA3",
+      "kind": "call",
+      "pattern": "8B 4B 74 8D 45 D8 50 51 E8 ?? ?? ?? ?? 83 C4 08 56 57 E8 EA F3 FF FF",
+      "offset": "0x8",
+      "expect": "E8 C4 B1 00 00",
+      "note": "0x7A2FD7 in the chord box builder 0x7A2500, the second accent block (from 0x7A2E79): Entity_SetRotationEuler 0x7AE1A0 of its start-fret piece ([esp] = entity); stretched like BA1"
+    },
+    {
+      "id": "BA4",
+      "kind": "call",
+      "pattern": "8B 46 74 8D 55 D8 52 50 E8 ?? ?? ?? ?? 8B 5D 08 83 C4 08 80 7D FB 00",
+      "offset": "0x8",
+      "expect": "E8 8A B0 00 00",
+      "note": "0x7A3111 in the chord box builder 0x7A2500, the second accent block: Entity_SetRotationEuler 0x7AE1A0 of its end-fret piece ([esp] = entity); stretched like BA2"
     },
     {
       "id": "TJ",
@@ -1062,6 +1149,40 @@
       "offset": "0x4",
       "expect": "E8 54 94 0C 00",
       "note": "CONFIRMED 0x4ED667 in the tuning filter 0x4ED5B0: call 0x5B6AC0 (string0..5 of the song against the filter entry, AL = 0 matches; [ebp-4] = the song Tuning JSON): extended charts never match a stock six-string entry (issue #327)"
+    },
+    {
+      "id": "X_VINTGROW",
+      "kind": "callref",
+      "pattern": "8D 4D A0 51 8B FE E8 ?? ?? ?? ?? 43 83 FB 08 72 D8",
+      "offset": "0x6",
+      "expect": "E8 99 B3 F4 FF",
+      "note": "0x67A6B2 in the song list menu builder 0x67A630: int vector grow and append 0x5C5A50 (EDI = vector, EAX = position, push int*; ret 4)"
+    },
+    {
+      "id": "X_VSTRINS",
+      "kind": "callref",
+      "pattern": "6A 01 6A 01 8D 4D CC 51 50 57 E8 ?? ?? ?? ?? 8D 4D CC E8 ?? ?? ?? ?? 8D 4D E4 E8 ?? ?? ?? ?? 8B 75 A8 8B 96 10 03 00 00",
+      "offset": "0xA",
+      "expect": "E8 E3 C1 D9 FF",
+      "note": "0x67B358 in 0x67A630: game string vector insert 0x417540 (stdcall: vector, position, const string*, count, 1; ret 14h), the C Standard tuning filter label"
+    },
+    {
+      "id": "TFLL",
+      "kind": "jmp",
+      "length": 9,
+      "pattern": "8D 4D E4 E8 ?? ?? ?? ?? 8B 75 A8 8B 96 10 03 00 00 8B 8E 0C 03 00 00",
+      "offset": "0x8",
+      "expect": "8B 75 A8 8B 96 10 03 00 00",
+      "note": "CONFIRMED 0x67B36D in the song list menu builder 0x67A630, after the last stock tuning filter label (ids at menu +2F0h, labels at +2FCh, [ebp-58h] = menu): the extended tuning filter entries go after the stock nine (issue #620)"
+    },
+    {
+      "id": "TFLM",
+      "kind": "jmp",
+      "length": 9,
+      "pattern": "89 7D FC 85 C0 74 7F 8B 10 8B C8 8B 02 FF D0 8B 75 08 81 C6 E0 00 00 00 83 3E 00 74 5C 8B 5D 0C 8D 4D 08 51 8B 0B B8 ?? ?? ?? ?? C7 45 08 00 00 00 00 E8 ?? ?? ?? ?? 8B 0B 8D 55 0C 83 C4 04 52 B8 ?? ?? ?? ?? C7 45 0C 00 00 00 00 E8 ?? ?? ?? ?? 83 C4 04 83 7D 08 00 75 1D 83 7D 0C 00 75 17 56 8D 4D FC E8 ?? ?? ?? ?? 8B 7D FC 83 C4 04 84 C0 75 04 B3 01 EB 02 32 DB 85 FF 74",
+      "offset": "0xF",
+      "expect": "8B 75 08 81 C6 E0 00 00 00",
+      "note": "CONFIRMED 0x4ED612 in the tuning filter 0x4ED5B0 (EDI = the song Tuning JSON, [ebp+8] = filter state, selected id at +A8h, [ebp+0Ch] = song): an extended entry's id answers in BL and resumes at the JSON release 0x4ED67C (resume + 61h; the pattern runs up to it); CapoFret / CentOffset must be 0 as in the stock compare (issue #620)"
     },
     {
       "id": "X_STRCON",
@@ -1159,6 +1280,24 @@
         "insn_end": 9
       },
       "note": "0x55922C at the end of SNG_Song_Load 0x558BD0, after the last MetaData read (maxDifficulty), before the body stream (ESP+14h; +10h buffer, +14h position, +18h size) is destroyed: the extension block after MetaData (issue #18; song = [EBP+8])"
+    },
+    {
+      "id": "FX1",
+      "kind": "jmp",
+      "length": 7,
+      "pattern": "89 B5 44 F6 FF FF 80 F9 06 0F 82 ?? ?? ?? ?? 80 BD 62 F6 FF FF 00 0F 84 ?? ?? ?? ?? 8B 95 48 F6 FF FF",
+      "offset": "0xF",
+      "expect": "80 BD 62 F6 FF FF 00",
+      "note": "0x55D7D2 in SNG_Level_FixupChordNotes 0x55D490 (loader thread, once per chord note and level): the test of the 'no string needs ChordNotes' flag [EBP-99Eh] after the six-string loop. When it is set the game clears the note's chord panel bit and ChordNotes link (0x55D7F7). A chord on extended strings only has no stock string, so it always lost them (issue #518). The callback clears the flag when an extended string needs them. song = [EBP+8], chord id = [EBP-9C0h], ChordNotes id at [[EBP-9C8h]], note mask at [EBP-9B8h] + [EBP-9A4h]"
+    },
+    {
+      "id": "FX2",
+      "kind": "jmp",
+      "length": 6,
+      "pattern": "8D 8D 64 F6 FF FF 51 56 E8 ?? ?? ?? ?? 83 C4 08 84 C0 75 10 81 C6 48 09 00 00 3B B3 B0 00 00 00 75 DE EB 20 2B B3 AC 00 00 00 B8 AD 78 54 6E",
+      "offset": "0x24",
+      "expect": "2B B3 AC 00 00 00",
+      "note": "0x55DB5B in SNG_Level_FixupChordNotes 0x55D490 (loader thread, once per reused ChordNotes record): `sub esi,[ebx+0ACh]`, reached when SNG_ChordNotes_Equals 0x552D90 (called at 0x55DB3F) found the candidate record ESI equal to the one built for a repeated chord. The compare looks at the six stock strings only, so chords that differ on strings 6/7 shared one record (issue #582). The callback rejects such a candidate and continues the search at `add esi,948h` 0x55DB4B (16h before the resume). song = EBX, note mask at [[EBP-9A8h]], chord id at [[EBP-9A4h]+14h], capo [EBX+11Ch]"
     },
     {
       "id": "XI1",
@@ -1318,6 +1457,9 @@
       "pattern": "8B 55 14 80 C9 FF 83 C2 04 BE 06 00 00 00",
       "offset": "0x6",
       "expect": "83 C2 04",
+      "layout": {
+        "2": "T8.frets"
+      },
       "write": "83C248",
       "note": "0x79E234: N-slot render: chord render object ctor 0x79E1A0, min-fret scan base template+4 -> T8 frets[8] +48h"
     },
@@ -1327,6 +1469,9 @@
       "pattern": "75 14 0F B6 D0 80 7C 32 04 FF 0F 85 3F 01",
       "offset": "0x5",
       "expect": "80 7C 32 04 FF",
+      "layout": {
+        "3": "T8.frets"
+      },
       "write": "807C3248FF",
       "note": "0x79E276: N-slot render: 0x79E1A0 first-string scan reads T8 frets[8]"
     },
@@ -1336,6 +1481,9 @@
       "pattern": "24 30 88 54 24 34 83 C6 04 C7 44 24 1C 06",
       "offset": "0x6",
       "expect": "83 C6 04",
+      "layout": {
+        "2": "T8.frets"
+      },
       "write": "83C648",
       "note": "0x79E32C: N-slot render: 0x79E1A0 unique-fret (fret label) scan base -> T8 frets[8]"
     },
@@ -1345,6 +1493,9 @@
       "pattern": "24 00 0F B6 D0 80 7C 0A 04 FF 75 08 FE C0",
       "offset": "0x5",
       "expect": "80 7C 0A 04 FF",
+      "layout": {
+        "3": "T8.frets"
+      },
       "write": "807C0A48FF",
       "note": "0x7A29A3: N-slot render: chord box builder 0x7A2500, first sounding string scan reads T8 frets[8]"
     },
@@ -1354,6 +1505,9 @@
       "pattern": "89 45 90 8B 41 30 83 C0 04 32 DB 89 75 E8",
       "offset": "0x6",
       "expect": "83 C0 04",
+      "layout": {
+        "2": "T8.frets"
+      },
       "write": "83C048",
       "note": "0x7A09E7: N-slot render: chord spawner 0x7A0950: template frets base of both loops -> T8 frets[8]"
     },
@@ -1363,6 +1517,9 @@
       "pattern": "89 75 E4 83 C6 18 C6 45 E3 00 89 55 B8 89 55 98 89 7D AC 88 5D EF 89 45 8C 89 45 C8 89 75 C0 8B FF",
       "offset": "0x0",
       "expect": "89 75 E4 83 C6 18 C6 45 E3 00 89 55 B8 89 55 98 89 7D AC 88 5D EF 89 45 8C 89 45 C8 89 75 C0 8B FF",
+      "layout": {
+        "2": "C8.mask"
+      },
       "write": "81C6480900008975E48975FC83C640885DE3897DAC885DEF89458C8945C88975C0",
       "note": "0x7A09EF: N-slot render: 0x7A0950 per-string pointer setup (33 bytes): [EBP-1Ch] / [EBP-4] = C8 mask[8] (+948h), ESI / [EBP-40h] = C8 bends[8] (+988h); [EBP-18h] stays the ChordNotes base (the NULL test); the dead [EBP-48h]/[EBP-68h] stores are dropped"
     },
@@ -1426,6 +1583,9 @@
       "pattern": "00 00 33 FF 32 DB 83 C2 04 C7 85 44 FE FF",
       "offset": "0x6",
       "expect": "83 C2 04",
+      "layout": {
+        "2": "T8.frets"
+      },
       "write": "83C248",
       "note": "0x7A77E2: N-slot render: chord sustains 0x7A7770: template frets base -> T8 frets[8]"
     },
@@ -1435,6 +1595,9 @@
       "pattern": "8D 91 36 09 00 00 89 95 38 FE FF FF 8D 51 18 89 8D 44 FE FF FF 81 C1 3C 09 00 00",
       "offset": "0x0",
       "expect": "8D 91 36 09 00 00 89 95 38 FE FF FF 8D 51 18 89 8D 44 FE FF FF 81 C1 3C 09 00 00",
+      "layout": {
+        "2": "C8.mask"
+      },
       "write": "81C1480900008D5128899538FEFFFF8D5140898D44FEFFFF83C130",
       "note": "0x7A7878: N-slot render: 0x7A7770 per-string pointer setup (27 bytes): [EBP-1C8h] = C8 slideUnpitchTo[8], [EBP-1BCh] = C8 mask[8], [EBP-1C4h] = C8 bends[8], [EBP-1D4h] = C8 vibrato[8]"
     },
@@ -1453,6 +1616,9 @@
       "pattern": "32 DB 8D B0 30 09 00 00 8B F8 80 FB 06 73 55",
       "offset": "0x0",
       "expect": "32 DB 8D B0 30 09 00 00 8B F8 80 FB 06 73 55",
+      "layout": {
+        "4": "C8.slideTo"
+      },
       "write": "32DB8DB0680900008D7EE090909090",
       "note": "0x7A08D0: N-slot render: slide-to heads 0x7A08A0: ESI = C8 slideTo[8], EDI = C8 mask[8] (the dead entry check is dropped)"
     },
@@ -1462,6 +1628,9 @@
       "pattern": "C0 56 0F B6 F0 38 4C 16 04 74 0A FE C0 3C",
       "offset": "0x5",
       "expect": "38 4C 16 04",
+      "layout": {
+        "3": "T8.frets"
+      },
       "write": "384C1648",
       "note": "0x552C86: N-slot render: SNG_ChordTemplate_HasFret 0x552C80 (template from SNG_Song_GetChord): T8 frets[8]"
     },
@@ -1471,6 +1640,9 @@
       "pattern": "00 8B 45 E0 32 C9 83 C0 04 88 4D F4 89 45",
       "offset": "0x6",
       "expect": "83 C0 04",
+      "layout": {
+        "2": "T8.frets"
+      },
       "write": "83C048",
       "note": "0x7A00C3: N-slot render: handshape 0x79FF30: template frets base -> T8 frets[8]"
     },
@@ -1489,6 +1661,9 @@
       "pattern": "75 FA 8B 45 DC 8A 44 06 04 3C FF 0F 84 E2",
       "offset": "0x5",
       "expect": "8A 44 06 04",
+      "layout": {
+        "3": "T8.frets"
+      },
       "write": "8A440648",
       "note": "0x7A5F80: N-slot render: 0x7A5D50 chord loop: frets from T8 frets[8]"
     },
@@ -1516,6 +1691,9 @@
       "pattern": "96 00 00 00 8A 84 1E 30 09 00 00 84 C0 0F",
       "offset": "0x4",
       "expect": "8A 84 1E 30 09 00 00",
+      "layout": {
+        "3": "C8.slideTo"
+      },
       "write": "8A841E68090000",
       "note": "0x7A5FFC: N-slot render: 0x7A5D50 slideTo from C8 slideTo[8]"
     },
@@ -1525,6 +1703,9 @@
       "pattern": "C1 00 00 00 8A 84 1E 36 09 00 00 84 C0 0F",
       "offset": "0x4",
       "expect": "8A 84 1E 36 09 00 00",
+      "layout": {
+        "3": "C8.slideUnp"
+      },
       "write": "8A841E70090000",
       "note": "0x7A6028: N-slot render: 0x7A5D50 slideUnpitchTo from C8 slideUnpitchTo[8]"
     },
@@ -1534,6 +1715,9 @@
       "pattern": "24 20 8A 45 1C 38 44 0A 04 8B 44 24 20 0F",
       "offset": "0x5",
       "expect": "38 44 0A 04",
+      "layout": {
+        "3": "T8.frets"
+      },
       "write": "38440A48",
       "note": "0x7A5749: N-slot render: Rnd_NeckTarget_Spawn 0x7A56F0 chord branch: compare with T8 frets[8] (stock read fingers[0] for string 6; replaces NT1)"
     },
@@ -1621,6 +1805,9 @@
       "pattern": "24 10 0F B6 C1 8A 5C 10 04 85 F6 0F 84 A6",
       "offset": "0x5",
       "expect": "8A 5C 10 04",
+      "layout": {
+        "3": "T8.frets"
+      },
       "write": "8A5C1048",
       "note": "0x7A6876: N-slot render: 0x7A6720: T8 frets[8]"
     },
@@ -1630,6 +1817,9 @@
       "pattern": "84 C9 74 61 8A 94 30 36 09 00 00 D8 D1 88",
       "offset": "0x4",
       "expect": "8A 94 30 36 09 00 00",
+      "layout": {
+        "3": "C8.slideUnp"
+      },
       "write": "8A943070090000",
       "note": "0x7A689B: N-slot render: 0x7A6720: C8 slideUnpitchTo[8]"
     },
@@ -1639,6 +1829,9 @@
       "pattern": "84 C9 74 1F 8A 84 30 30 09 00 00 51 D9 1C",
       "offset": "0x4",
       "expect": "8A 84 30 30 09 00 00",
+      "layout": {
+        "3": "C8.slideTo"
+      },
       "write": "8A843068090000",
       "note": "0x7A690B: N-slot render: 0x7A6720: C8 slideTo[8]"
     },
@@ -1648,6 +1841,9 @@
       "pattern": "74 51 8B 4D FC 8A 4C 08 04 3A 8C 10 36 09",
       "offset": "0x5",
       "expect": "8A 4C 08 04",
+      "layout": {
+        "3": "T8.frets"
+      },
       "write": "8A4C0848",
       "note": "0x7A6C20: N-slot render: 0x7A6B00: T8 frets[8]"
     },
@@ -1657,6 +1853,9 @@
       "pattern": "8A 4C 08 04 3A 8C 10 36 09 00 00 0F 83 54",
       "offset": "0x4",
       "expect": "3A 8C 10 36 09 00 00",
+      "layout": {
+        "3": "C8.slideUnp"
+      },
       "write": "3A8C1070090000",
       "note": "0x7A6C24: N-slot render: 0x7A6B00: C8 slideUnpitchTo[8]"
     },
@@ -1666,6 +1865,9 @@
       "pattern": "00 00 8B 4D FC 8A 4C 08 04 3A 8C 10 30 09",
       "offset": "0x5",
       "expect": "8A 4C 08 04",
+      "layout": {
+        "3": "T8.frets"
+      },
       "write": "8A4C0848",
       "note": "0x7A6C82: N-slot render: 0x7A6B00: T8 frets[8], second read"
     },
@@ -1675,6 +1877,9 @@
       "pattern": "8A 4C 08 04 3A 8C 10 30 09 00 00 73 36 B8",
       "offset": "0x4",
       "expect": "3A 8C 10 30 09 00 00",
+      "layout": {
+        "3": "C8.slideTo"
+      },
       "write": "3A8C1068090000",
       "note": "0x7A6C86: N-slot render: 0x7A6B00: C8 slideTo[8]"
     },
@@ -1742,11 +1947,86 @@
       "note": "0x55B9ED: N-slot render: SNG_Song_PostProcessNotes 0x55B430 (loader thread): the double-stop count reads T8 frets[8] over 7 strings (one stock string + string 6 is a double stop)"
     },
     {
+      "id": "LN1",
+      "kind": "jmp",
+      "length": 5,
+      "pattern": "0F B6 45 14 89 4D FC 8A 4D 18 8D 14 F6 03 C7 38 4C D0 04",
+      "offset": "0xA",
+      "expect": "8D 14 F6 03 C7",
+      "note": "CONFIRMED 0x55FA91 in SNG_FindLinkNextTarget 0x55FA20 (only caller SNG_Song_PostProcessNotes, loader thread): `lea edx,[esi+esi*8]; add eax,edi` before `cmp [eax+edx*8+4],cl` (template frets[string], 0x48 stride). The callback does both and resumes; for strings 6 / 7 the compare reads the T8 record's frets[string] (issue #514)"
+    },
+    {
+      "id": "LC1",
+      "kind": "jmp",
+      "length": 6,
+      "pattern": "FE C0 88 45 C0 3C 06 0F 82 09 FF FF FF 80 7D F7 00 75 19",
+      "offset": "0xD",
+      "expect": "80 7D F7 00 75 19",
+      "note": "CONFIRMED 0x55C151 in SNG_Song_PostProcessNotes, after the loop over a chord note's six ChordNotes columns that links each linkNext column to its target (0x55C052..0x55C14B): `cmp byte [ebp-9],0; jne +19h`. The callback links the extended columns from the extension block too and takes the branch itself (issue #514)"
+    },
+    {
+      "id": "X_LNT",
+      "kind": "callref",
+      "pattern": "8D 8B C8 01 00 00 50 C7 45 D8 00 00 00 00 E8 ?? ?? ?? ?? 84 C0",
+      "offset": "0xE",
+      "expect": "E8 3E 39 00 00",
+      "note": "0x55C0DD in SNG_Song_PostProcessNotes: call SNG_FindLinkNextTarget 0x55FA20 (thiscall ECX = next note; song, [ebp-14h], notes end, string, fret, word* target; ret 18h), used by LC1"
+    },
+    {
+      "id": "AP1",
+      "kind": "jmp",
+      "length": 8,
+      "pattern": "B9 12 00 00 00 8D 7D B0 F3 A5 8B B5 F4 FE FF FF 32 C9 90 0F B6 C1 80 7C 05 B4 FF",
+      "offset": "0xA",
+      "expect": "8B B5 F4 FE FF FF 32 C9",
+      "note": "CONFIRMED 0x55E3A7 in the anchor post-processing 0x55DDC0 (once per level from SNG_Song_PostProcess 0x559FD0, loader thread), after the chord template copy and before loop 1 (strings 0-5: unpitched slide without a pitched one sets [ebp-E1h]): `mov esi,[ebp-10Ch]; xor cl,cl`. EBX = chord id, EDX = ChordNotes index. The callback checks the extended columns too (issue #596)"
+    },
+    {
+      "id": "AP2",
+      "kind": "jmp",
+      "length": 8,
+      "pattern": "B9 12 00 00 00 8D BD 20 FF FF FF F3 A5 32 C0 8D 9B 00 00 00 00 0F B6 C8 8A 8C 0D 24 FF FF FF",
+      "offset": "0xD",
+      "expect": "32 C0 8D 9B 00 00 00 00",
+      "note": "CONFIRMED 0x55EAA8 in 0x55DDC0, before loop 2 (strings 0-5: a fret other than the capo [ebp-E2h] clears [ebp-E1h]): `xor al,al; lea ebx,[ebx+0]`. Chord id at the note cursor [ebp-134h]. The callback checks the extended columns too (issue #596)"
+    },
+    {
+      "id": "AP3",
+      "kind": "jmp",
+      "length": 5,
+      "pattern": "0F 8B ?? ?? ?? ?? FE C1 80 F9 06 72 CE DD D9 DD D8",
+      "offset": "0x8",
+      "expect": "80 F9 06 72 CE",
+      "target": {
+        "rel_at": 4,
+        "rel_size": 1,
+        "insn_end": 5
+      },
+      "note": "CONFIRMED 0x55EE67 in 0x55DDC0, back edge of loop 3 (`cmp cl,6; jb 0x55EE3A`; strings 0-5 fretted other than the capo with first-fretted time ST0 == -1 leave for 0x55EFC2). EBX = chord id. On exit the callback re-enters the body's compare (top + 16h) once when an extended string is fretted (issue #596)"
+    },
+    {
+      "id": "FN1",
+      "kind": "jmp",
+      "length": 7,
+      "pattern": "8B 45 D4 8B B8 94 00 00 00 8B 90 98 00 00 00 2B D7 B8 39 8E E3 38 F7 EA C1 FA 04 8B C2 C1 E8 1F 03 C2 3B C8 0F 83 ?? ?? ?? ?? 8D 0C C9 8D 1C CF 80 C9 FF 8D 53 04 BF 06 00 00 00 8A 02 3C FF 74 0B 80 F9 FF 74 04 3A C8 73 02 8A C8 42 4F 75 EB 84 C9 74 39 8A 4D F7 32 C0 0F B6 D0 38 4C 1A 04 74 15 FE C0 3C 06 72 F1 EB 23 F6 06 04 77 1E 8A 45 F7 38 46 11 75 16 D9 46 0C",
+      "offset": "0x50",
+      "expect": "84 C9 74 39 8A 4D F7",
+      "target": {
+        "rel_at": 3,
+        "rel_size": 1,
+        "insn_end": 4
+      },
+      "note": "CONFIRMED 0x55C582 in SNG_Song_PostProcessNotes 0x55B430, the fret-number pass (`or [esi+4],1` at 0x55C5B5): after the max-fret loop over the six stock template frets, `test cl,cl; jz 0x55C5BF; mov cl,[ebp-9]`, before the loop that compares them with the fret [ebp-9]. ESI = note, [ebp-2Ch] = song (pattern from 0x55C532). The callback adds the extended columns from the block and jumps to the marking block (resume + 20h) when one uses the fret (issue #601)"
+    },
+    {
       "id": "SMa",
       "kind": "bytes",
       "pattern": "33 F6 8B 45 C0 80 7C 30 04 FF 74 26 83 FF",
       "offset": "0x5",
       "expect": "80 7C 30 04 FF",
+      "layout": {
+        "3": "T8.frets"
+      },
       "write": "807C3048FF",
       "note": "0x55CC2C: N-slot render: PostProcessNotes, section string mask chord branch: T8 frets[8] (template from TP11)"
     },
@@ -1756,6 +2036,9 @@
       "pattern": "8B D9 0F B6 C2 80 7C 38 04 FF 75 25 80 FA",
       "offset": "0x5",
       "expect": "80 7C 38 04 FF",
+      "layout": {
+        "3": "T8.frets"
+      },
       "write": "807C3848FF",
       "note": "0x4608E3: N-slot render: Rnd_GuitarStrings_UpdateSectionDimming 0x460550: T8 frets[8] (template from TP2)"
     },
@@ -1809,76 +2092,88 @@
       "note": "0x4E7D18: N-slot detection: reference: the matcher's subharmonic table 0x119A398 (rows of six int32 per MIDI note from 22)"
     },
     {
-      "id": "RQ1",
-      "kind": "bytes",
+      "id": "SB1",
+      "kind": "jmp",
+      "length": 11,
+      "pattern": "8B 07 8D 54 40 BE 8D 14 D5 ?? ?? ?? ?? 33 C0 90 8B 0C 82 3B 4D 08",
+      "offset": "0x2",
+      "expect": "8D 54 40 BE 8D 14 D5 98 A3 19 01",
+      "note": "0x4DFD72: subharmonic table reader (#640): the `lea` pair indexes 0x119A398 unchecked; EAX = the note, EDX = its row in the mod's 128-row table"
+    },
+    {
+      "id": "SB2",
+      "kind": "jmp",
+      "length": 11,
+      "pattern": "8B 37 8D 54 76 BE 8D 14 D5 ?? ?? ?? ?? B8 01 00 00 00 8B 0C 82 3B 4D 08",
+      "offset": "0x2",
+      "expect": "8D 54 76 BE 8D 14 D5 98 A3 19 01",
+      "note": "0x4E05D2: subharmonic table reader (#640): the `lea` pair indexes 0x119A398 unchecked; ESI = the note, EDX = its row in the mod's 128-row table"
+    },
+    {
+      "id": "SB3",
+      "kind": "jmp",
+      "length": 11,
+      "pattern": "EB 0B 8D 4C 49 BE 8D 0C CD ?? ?? ?? ?? 89 8C 85 90 F5 FF FF",
+      "offset": "0x2",
+      "expect": "8D 4C 49 BE 8D 0C CD 98 A3 19 01",
+      "note": "0x4E6FF7: subharmonic table reader (#640): the `lea` pair indexes 0x119A398 unchecked; ECX = the note, then its row in the mod's 128-row table"
+    },
+    {
+      "id": "SB4",
+      "kind": "jmp",
+      "length": 11,
+      "pattern": "EB 0B 8D 4C 49 BE 8D 0C CD ?? ?? ?? ?? 89 8C 05 9C F5 FF FF",
+      "offset": "0x2",
+      "expect": "8D 4C 49 BE 8D 0C CD 98 A3 19 01",
+      "note": "0x4E7D11: subharmonic table reader (#640): the `lea` pair indexes 0x119A398 unchecked; matcher 0x4E7B30: ECX = the note, then its row in the mod's 128-row table"
+    },
+    {
+      "id": "RQF",
+      "kind": "jmp",
+      "length": 8,
       "pattern": "59 C3 CC CC CC CC 55 8B EC 83 EC 38 A1 40 B2 25 01 33 C5 89",
       "offset": "0x9",
-      "expect": "83 EC 38",
-      "write": "83EC78",
-      "note": "0x7B8823: N-slot detection: Play_NoteJudge_DetectRequest 0x7B8820 frame 38h -> 78h (int32 midi[8] at EBP-58h, pairs[8] at EBP-78h)"
+      "expect": "83 EC 38 A1 40 B2 25 01",
+      "note": "0x7B8823: N-slot detection: Play_NoteJudge_DetectRequest 0x7B8820 frame + 12 * kStringCapacity bytes below the stock 38h (int32 targets[capacity], (string, fret) pairs[capacity]) for RQT1, RQT2, RQP"
     },
     {
-      "id": "RQ2",
-      "kind": "bytes",
-      "pattern": "0F 8F 84 01 00 00 8D 55 E4 83 C7 10 C7 45",
-      "offset": "0x6",
-      "expect": "8D 55 E4",
-      "write": "8D55A8",
-      "note": "0x7B884B: N-slot detection: 0x7B8820 chord targets -> EBP-58h"
+      "id": "RQT1",
+      "kind": "call",
+      "pattern": "84 C0 74 1F 8D 4D E4 51 8B 4E 14 E8 A5 0D D3 FF",
+      "offset": "0xB",
+      "expect": "E8 A5 0D D3 FF",
+      "target": {
+        "rel_at": 1,
+        "rel_size": 4,
+        "insn_end": 5
+      },
+      "note": "0x7B88C6: N-slot detection: 0x7B8820 hammer-on/pull-off chord wrapper 0x4E9670 gets the request's int32 targets[capacity] (T8 midi, bass +12) from the RQF frame instead of the six at EBP-1Ch"
     },
     {
-      "id": "RQ3",
-      "kind": "bytes",
-      "pattern": "01 00 00 8D 55 E4 83 C7 10 C7 45 C8 06 00",
-      "offset": "0x6",
-      "expect": "83 C7 10",
-      "write": "83C758",
-      "note": "0x7B884E: N-slot detection: 0x7B8820 copies the T8 midi[8] (+58h) instead of the six stock targets (+10h)"
+      "id": "RQT2",
+      "kind": "call",
+      "pattern": "D9 46 08 D8 46 04 D9 5D C8 D9 45 C8 D9 1C 24 52 E8 EB 0A D3 FF",
+      "offset": "0x10",
+      "expect": "E8 EB 0A D3 FF",
+      "target": {
+        "rel_at": 1,
+        "rel_size": 4,
+        "insn_end": 5
+      },
+      "note": "0x7B8980: N-slot detection: 0x7B8820 chord wrapper 0x4E9470 gets the request's int32 targets[capacity] from the RQF frame instead of the six at EBP-1Ch"
     },
     {
-      "id": "RQ4",
-      "kind": "bytes",
-      "pattern": "E4 83 C7 10 C7 45 C8 06 00 00 00 8B 0F 3B",
-      "offset": "0x4",
-      "expect": "C7 45 C8 06 00 00 00",
-      "write": "C745C808000000",
-      "note": "0x7B8851: N-slot detection: 0x7B8820 copy loop 6 -> 8 targets (bass emulation +12 per target as before)"
-    },
-    {
-      "id": "RQ5",
-      "kind": "bytes",
-      "pattern": "00 00 84 C0 74 1F 8D 4D E4 51 8B 4E 14 E8",
-      "offset": "0x6",
-      "expect": "8D 4D E4",
-      "write": "8D4DA8",
-      "note": "0x7B88BF: N-slot detection: 0x7B8820 targets for the hammer-on/pull-off chord wrapper 0x4E9670 -> EBP-58h"
-    },
-    {
-      "id": "RQ6",
-      "kind": "bytes",
-      "pattern": "D8 46 04 83 EC 08 8D 55 E4 D9 5D C8 D9 45",
-      "offset": "0x6",
-      "expect": "8D 55 E4",
-      "write": "8D55A8",
-      "note": "0x7B8963: N-slot detection: 0x7B8820 targets for the chord wrapper 0x4E9470 -> EBP-58h"
-    },
-    {
-      "id": "PR1",
-      "kind": "bytes",
-      "pattern": "33 C9 89 5D CC 89 5D D0 89 5D D4 89 5D D8 89 5D DC 89 5D E0 89 5D E4 89 5D E8 89 5D EC 89 5D F0 89 5D F4 89 5D F8 8D 45 CC 83 C7 04 8D 59 06",
-      "offset": "0x0",
-      "expect": "33 C9 89 5D CC 89 5D D0 89 5D D4 89 5D D8 89 5D DC 89 5D E0 89 5D E4 89 5D E8 89 5D EC 89 5D F0 89 5D F4 89 5D F8 8D 45 CC 83 C7 04 8D 59 06",
-      "write": "578D7D888BC36A1059F3AB5F8D458883C7488D5908EB18CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
-      "note": "0x7B88E7: N-slot detection: 0x7B8820 harmonic-chord branch: 8 (string, fret) pairs at EBP-78h (16 dwords = -1 via rep stosd, EBX = -1), frets from T8 frets[8] (+48h), 8 strings; jumps into the stock pair loop 0x7B8916"
-    },
-    {
-      "id": "PR2",
-      "kind": "bytes",
-      "pattern": "0F 84 2E 01 00 00 8D 4D CC 51 50 E8 29 CF",
-      "offset": "0x6",
-      "expect": "8D 4D CC",
-      "write": "8D4D88",
-      "note": "0x7B893D: N-slot detection: 0x7B8820 pairs for Play_Matcher_AreStringFretsPlaying 0x4E5870 -> EBP-78h"
+      "id": "RQP",
+      "kind": "call",
+      "pattern": "0F 84 2E 01 00 00 8D 4D CC 51 50 E8 29 CF D2 FF",
+      "offset": "0xB",
+      "expect": "E8 29 CF D2 FF",
+      "target": {
+        "rel_at": 1,
+        "rel_size": 4,
+        "insn_end": 5
+      },
+      "note": "0x7B8942: N-slot detection: 0x7B8820 harmonic chord: Play_Matcher_AreStringFretsPlaying 0x4E5870 gets (string, fret) pairs[capacity] from the T8 frets (RQF frame) instead of the six at EBP-34h"
     },
     {
       "id": "PR3",
@@ -1886,6 +2181,9 @@
       "pattern": "74 03 FF 45 FC 46 83 FE 06 72 D8 83 FF 02",
       "offset": "0x6",
       "expect": "83 FE 06",
+      "layout": {
+        "2": "capacity"
+      },
       "write": "83FE08",
       "note": "0x4E58A8: N-slot detection: Play_Matcher_AreStringFretsPlaying 0x4E5870 (only caller 0x7B8942): 6 -> 8 pairs"
     },
@@ -1895,6 +2193,10 @@
       "pattern": "85 D2 74 32 33 C0 3C 06 73 26 0F B6 C8 F7 04 8A 00 02 00 00 0F 97 C1 84 C9 75 1E 3C 06 73 11 0F B6 C8 F7 04 8A 00 04 00 00 0F 97 C1 84 C9 75 09 40 83 F8 06 7C D0 32 C0 C3 B0 01 C3",
       "offset": "0x0",
       "expect": "85 D2 74 32 33 C0 3C 06 73 26 0F B6 C8 F7 04 8A 00 02 00 00 0F 97 C1 84 C9 75 1E 3C 06 73 11 0F B6 C8 F7 04 8A 00 04 00 00 0F 97 C1 84 C9 75 09 40 83 F8 06 7C D0 32 C0 C3 B0 01 C3",
+      "layout": {
+        "9": "C8.mask",
+        "22": "capacity"
+      },
       "write": "85D2741533C0F78482480900000006000075094083F8087CED32C0C3B001C3CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
       "note": "0x7B8CB0: N-slot detection: 0x7B8CB0 (only caller 0x7B88B6, EDX = ChordNotes, a C8): any of the C8 mask[8] with 200h|400h (hammer-on/pull-off chord)"
     },
@@ -1904,35 +2206,34 @@
       "pattern": "85 D2 74 2C 33 C0 3C 06 73 20 0F B6 C8 F6 04 8A 20 0F 97 C1 84 C9 75 1B 3C 06 73 0E 0F B6 C8 F6 04 8A 20 0F 97 C1 84 C9 75 09 40 83 F8 06 7C D6 32 C0 C3 B0 01 C3",
       "offset": "0x0",
       "expect": "85 D2 74 2C 33 C0 3C 06 73 20 0F B6 C8 F6 04 8A 20 0F 97 C1 84 C9 75 1B 3C 06 73 0E 0F B6 C8 F6 04 8A 20 0F 97 C1 84 C9 75 09 40 83 F8 06 7C D6 32 C0 C3 B0 01 C3",
+      "layout": {
+        "9": "C8.mask",
+        "19": "capacity"
+      },
       "write": "85D2741233C0F68482480900002075094083F8087CF032C0C3B001C3CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
       "note": "0x7B8CF0: N-slot detection: 0x7B8CF0 (only caller 0x7B88DE, EDX = ChordNotes, a C8): any of the C8 mask[8] with 20h (harmonic chord)"
     },
     {
-      "id": "LU1",
-      "kind": "bytes",
-      "pattern": "40 B2 25 01 33 C5 89 45 F8 8B 45 0C D9 05",
-      "offset": "0x6",
-      "expect": "89 45 F8",
-      "write": "8945DC",
-      "note": "0x40210D: N-slot detection: Lua IsChordBeingPlayed 0x402100: /GS cookie EBP-8 -> the free EBP-24h (EBP-8/-4 become targets 6/7)"
-    },
-    {
-      "id": "LU2",
-      "kind": "bytes",
-      "pattern": "F4 E8 26 73 0E 00 8B 4D F8 33 CD 83 C4 0C",
-      "offset": "0x6",
-      "expect": "8B 4D F8",
-      "write": "8B4DDC",
-      "note": "0x40214A: N-slot detection: 0x402100: cookie check reads EBP-24h"
-    },
-    {
-      "id": "LU3",
+      "id": "LUF",
       "kind": "jmp",
-      "length": 6,
-      "pattern": "18 8D 45 E0 89 4D F0 8B 4D 08 50 89 55 F4",
-      "offset": "0x4",
-      "expect": "89 4D F0 8B 4D 08",
-      "note": "0x40213B: N-slot detection: 0x402100: targets 6 and 7 = -1 (int32[8] at EBP-20h for 0x4E9470)"
+      "length": 8,
+      "pattern": "55 8B EC 83 EC 24 A1 40 B2 25 01 33 C5 89 45 F8 8B 45 0C D9 05",
+      "offset": "0x3",
+      "expect": "83 EC 24 A1 40 B2 25 01",
+      "note": "0x402103: N-slot detection: Lua IsChordBeingPlayed 0x402100 frame + 4 * kStringCapacity bytes below the stock 24h (int32 targets[capacity] for LUT)"
+    },
+    {
+      "id": "LUT",
+      "kind": "call",
+      "pattern": "8D 45 E0 89 4D F0 8B 4D 08 50 89 55 F4 E8 26 73 0E 00 8B 4D F8",
+      "offset": "0xD",
+      "expect": "E8 26 73 0E 00",
+      "target": {
+        "rel_at": 1,
+        "rel_size": 4,
+        "insn_end": 5
+      },
+      "note": "0x402145: N-slot detection: 0x402100: the chord wrapper 0x4E9470 gets int32 targets[capacity] (the six Lua arguments, the rest -1) from the LUF frame"
     },
     {
       "id": "AM1",
@@ -2117,6 +2418,10 @@
       "pattern": "53 32 C0 56 57 88 45 FB 88 45 FD 88 45 FC 88 45 FA 88 45 FE 32 DB 8B F1 8D 7A 10 90",
       "offset": "0x0",
       "expect": "53 32 C0 56 57 88 45 FB 88 45 FD 88 45 FC 88 45 FA 88 45 FE 32 DB 8B F1 8D 7A 10 90",
+      "layout": {
+        "15": "C8.mask",
+        "21": "T8.midi"
+      },
       "write": "53565733C08945FA8845FE32DB8DB1480900008D7A58909090909090",
       "note": "0x8749B4: N-slot tracker: technique census 0x874990 (ECX = C8, EDX = T8): counters cleared as stock, ESI = C8 mask[8], EDI = T8 midi[8]"
     },
@@ -2126,6 +2431,9 @@
       "pattern": "5E 0C 88 5E 10 8A 44 01 04 88 46 11 84 C0",
       "offset": "0x5",
       "expect": "8A 44 01 04",
+      "layout": {
+        "3": "T8.frets"
+      },
       "write": "8A440148",
       "note": "0x874847: N-slot tracker: chord string -> note 0x8747F0: fret from T8 frets[8]"
     },
@@ -2144,6 +2452,9 @@
       "pattern": "8B E5 5D C2 08 00 8D 4E 10 C6 85 04 F2 FF",
       "offset": "0x6",
       "expect": "8D 4E 10",
+      "layout": {
+        "2": "T8.midi"
+      },
       "write": "8D4E58",
       "note": "0x874D3D: N-slot tracker: Play_Tracker_AddNoteOrChord 0x874AB0 child loop: T8 midi[8]"
     },
@@ -2257,6 +2568,9 @@
       "pattern": "00 00 7F 09 FE C0 3C 06 72 ED 33 C0 C3 0F",
       "offset": "0x6",
       "expect": "3C 06",
+      "layout": {
+        "1": "capacity"
+      },
       "write": "3C08",
       "note": "0x877D01: N-slot tracker: 0x877CF0 (first sounding string's MIDI): eval+284h is int32[8], 6 -> 8"
     },
@@ -2322,6 +2636,9 @@
       "pattern": "B6 F0 8B 45 BC 80 7C 06 04 FF 89 75 B4 0F",
       "offset": "0x5",
       "expect": "80 7C 06 04 FF",
+      "layout": {
+        "3": "T8.frets"
+      },
       "write": "807C0648FF",
       "note": "0x7E386C: N-slot: note-in-progress update 0x7E3700, chord loop over T8 frets[8] (per-string success of sustained chords, bit s of render note +0CCh)"
     },
@@ -2331,6 +2648,9 @@
       "pattern": "33 C9 8D 51 06 80 7C 0E 04 FF 74 25 B8 01",
       "offset": "0x5",
       "expect": "80 7C 0E 04 FF",
+      "layout": {
+        "3": "T8.frets"
+      },
       "write": "807C0E48FF",
       "note": "0x7E42A1: N-slot: 0x7E4230 chord loop over T8 frets[8]"
     },
@@ -3881,6 +4201,9 @@
       "pattern": "C8 88 45 FA 66 3B 8A 00 0D 00 00 0F 82 E7",
       "offset": "0x4",
       "expect": "66 3B 8A 00 0D 00 00",
+      "layout": {
+        "3": "capacity"
+      },
       "write": "6683F908909090",
       "note": "Publish preparation capacity 8 variant of NN1",
       "publish": "native"
@@ -3891,6 +4214,9 @@
       "pattern": "FF 84 C0 74 19 80 7D FA 06 0F 83 96 00 00",
       "offset": "0x5",
       "expect": "80 7D FA 06",
+      "layout": {
+        "3": "capacity"
+      },
       "write": "807DFA08",
       "note": "Publish preparation capacity 8 variant of NN3",
       "publish": "native"
@@ -3901,6 +4227,9 @@
       "pattern": "FF 84 C0 74 19 80 7D FA 06 0F 83 C1 00 00",
       "offset": "0x5",
       "expect": "80 7D FA 06",
+      "layout": {
+        "3": "capacity"
+      },
       "write": "807DFA08",
       "note": "Publish preparation capacity 8 variant of NN4",
       "publish": "native"
@@ -4137,6 +4466,9 @@
       "offset": "0x8",
       "expect": "80 FB 06",
       "note": "0x7A62CC: native_chordloops opt-in; see docs/ARCHITECTURE.md",
+      "layout": {
+        "2": "capacity"
+      },
       "write": "80FB08"
     },
     {
@@ -4164,6 +4496,9 @@
       "offset": "0x8",
       "expect": "80 FB 06",
       "note": "0x7A6304: native_chordloops opt-in; see docs/ARCHITECTURE.md",
+      "layout": {
+        "2": "capacity"
+      },
       "write": "80FB08"
     },
     {
@@ -4173,6 +4508,9 @@
       "offset": "0x8",
       "expect": "80 FA 06",
       "note": "0x7E3C57: native_chordloops opt-in; see docs/ARCHITECTURE.md",
+      "layout": {
+        "2": "capacity"
+      },
       "write": "80FA08"
     },
     {
@@ -4226,6 +4564,9 @@
       "pattern": "BB FE C0 88 45 BB 3C 06 0F 82 E4 FE FF FF",
       "offset": "0x6",
       "expect": "3C 06",
+      "layout": {
+        "1": "capacity"
+      },
       "write": "3C08",
       "note": "0x7E397A: N-slot: 0x7E3700 chord loop end 6 -> 7 (string 6's per-string success through AG2/AG3); native_chordloops override: eight slots"
     },
@@ -4235,6 +4576,9 @@
       "pattern": "38 8B 77 30 33 C9 8D 51 06 80 7C 0E 04 FF",
       "offset": "0x6",
       "expect": "8D 51 06",
+      "layout": {
+        "2": "capacity"
+      },
       "write": "8D5108",
       "note": "0x7E429E: N-slot: note-end update 0x7E4230, chord loop count 6 -> 7; native_chordloops override: eight slots"
     },
@@ -4244,6 +4588,9 @@
       "pattern": "88 85 55 FE FF FF 3C 06 72 05 80 C9 FF EB",
       "offset": "0x6",
       "expect": "3C 06",
+      "layout": {
+        "1": "capacity"
+      },
       "write": "3C08",
       "note": "0x7A791E: N-slot render: 0x7A7770 loop B string guard 6 -> 7; native_chordloops override: eight slots"
     },
@@ -4253,6 +4600,9 @@
       "pattern": "88 8D 56 FE FF FF 3C 06 72 05 80 C9 FF EB",
       "offset": "0x6",
       "expect": "3C 06",
+      "layout": {
+        "1": "capacity"
+      },
       "write": "3C08",
       "note": "0x7A7936: N-slot render: 0x7A7770 loop B string guard 6 -> 7; native_chordloops override: eight slots"
     },
@@ -4262,6 +4612,9 @@
       "pattern": "88 8D 57 FE FF FF 3C 06 72 04 32 C9 EB 09",
       "offset": "0x6",
       "expect": "3C 06",
+      "layout": {
+        "1": "capacity"
+      },
       "write": "3C08",
       "note": "0x7A7953: N-slot render: 0x7A7770 loop B string guard 6 -> 7; native_chordloops override: eight slots"
     },
@@ -4271,6 +4624,9 @@
       "pattern": "D9 9D 58 FE FF FF 3C 06 72 04 32 C9 EB 06",
       "offset": "0x6",
       "expect": "3C 06",
+      "layout": {
+        "1": "capacity"
+      },
       "write": "3C08",
       "note": "0x7A7979: N-slot render: 0x7A7770 loop B string guard 6 -> 7; native_chordloops override: eight slots"
     },
@@ -4280,6 +4636,9 @@
       "pattern": "88 8D 5C FE FF FF 3C 06 72 04 33 C9 EB 09",
       "offset": "0x6",
       "expect": "3C 06",
+      "layout": {
+        "1": "capacity"
+      },
       "write": "3C08",
       "note": "0x7A798F: N-slot render: 0x7A7770 loop B string guard 6 -> 7; native_chordloops override: eight slots"
     },
@@ -4289,6 +4648,9 @@
       "pattern": "FE FF FF 89 4D E8 3C 06 72 04 32 C9 EB 09",
       "offset": "0x6",
       "expect": "3C 06",
+      "layout": {
+        "1": "capacity"
+      },
       "write": "3C08",
       "note": "0x7A79B9: N-slot render: 0x7A7770 loop B string guard 6 -> 7; native_chordloops override: eight slots"
     },
@@ -4298,6 +4660,9 @@
       "pattern": "88 4D EC D9 5D F0 3C 06 73 1B 8B B5 3C FE",
       "offset": "0x6",
       "expect": "3C 06",
+      "layout": {
+        "1": "capacity"
+      },
       "write": "3C08",
       "note": "0x7A79D6: N-slot render: 0x7A7770 loop B string guard 6 -> 7; native_chordloops override: eight slots"
     },
@@ -4307,6 +4672,9 @@
       "pattern": "88 85 4B FE FF FF 3C 06 0F 82 34 FD FF FF",
       "offset": "0x6",
       "expect": "3C 06",
+      "layout": {
+        "1": "capacity"
+      },
       "write": "3C08",
       "note": "0x7A7B70: N-slot render: 0x7A7770 loop B end 6 -> 7 (sustain tails of the 7th string in chords); native_chordloops override: eight slots"
     },
@@ -4341,6 +4709,16 @@
       "note": "CONFIRMED 007E7140: WIP [neck] native_tuner GuitarStrings reader copy; session/sequence unchanged"
     },
     {
+      "id": "TU8TD",
+      "tuner": "native",
+      "kind": "jmp",
+      "length": 6,
+      "pattern": "8B 46 2C 8B 50 24 FE C1 3A 4A 0B 72 DF 8B 46 2C 8B 78 0C E8",
+      "offset": "0xD",
+      "expect": "8B 46 2C 8B 78 0C",
+      "note": "CONFIRMED 0x5AF0D5 in the tuner teardown 0x5AF080 after its highlight loop over the stock count (store at 0x5AF0C4; ESI session): the extra native strings lose their highlight too (Rsxr_Mid_TU8TD, issue #583)"
+    },
+    {
       "id": "TU8ALLOC",
       "tuner": "native",
       "kind": "bytes",
@@ -4348,8 +4726,11 @@
       "pattern": "68 78 02 00 00 E8 32 42 34 00 8B F0 83 C4 08 85",
       "offset": "0x0",
       "expect": "68 78 02 00 00",
-      "note": "CONFIRMED 005B5B04: WIP native tuner session storage owner (380h); targets/count unpublished",
-      "write": "68 80 03 00 00"
+      "note": "CONFIRMED 005B5B04: WIP native tuner session storage owner (380h at capacity 8: rsxrtu kSessionSize); targets/count unpublished",
+      "write": "68 80 03 00 00",
+      "layout": {
+        "1": "TU.size"
+      }
     },
     {
       "id": "TU8INIT",
@@ -4796,6 +5177,9 @@
       "pattern": "C9 FF 83 C2 04 BE 06 00 00 00 8D 64 24 00",
       "offset": "0x5",
       "expect": "BE 06 00 00 00",
+      "layout": {
+        "1": "capacity"
+      },
       "write": "BE08000000",
       "note": "0x79E237: N-slot render: 0x79E1A0 min-fret scan 6 -> 8 strings"
     },
@@ -4805,6 +5189,9 @@
       "pattern": "3F 01 00 00 FE C0 3C 06 72 E9 C6 44 24 18",
       "offset": "0x6",
       "expect": "3C 06",
+      "layout": {
+        "1": "capacity"
+      },
       "write": "3C08",
       "note": "0x79E283: N-slot render: 0x79E1A0 first-string scan bound 6 -> 8"
     },
@@ -4814,6 +5201,9 @@
       "pattern": "83 C6 04 C7 44 24 1C 06 00 00 00 8A 06 88",
       "offset": "0x3",
       "expect": "C7 44 24 1C 06 00 00 00",
+      "layout": {
+        "4": "capacity"
+      },
       "write": "C744241C08000000",
       "note": "0x79E32F: N-slot render: 0x79E1A0 unique-fret scan 6 -> 8"
     },
@@ -4823,6 +5213,9 @@
       "pattern": "04 FF 75 08 FE C0 3C 06 72 F0 0C FF 8B 7E",
       "offset": "0x6",
       "expect": "3C 06",
+      "layout": {
+        "1": "capacity"
+      },
       "write": "3C08",
       "note": "0x7A29AC: N-slot render: 0x7A2500 first-string scan bound 6 -> 8"
     },
@@ -4832,6 +5225,9 @@
       "pattern": "0F 84 C8 00 00 00 80 FB 06 0F 83 BF 00 00",
       "offset": "0x6",
       "expect": "80 FB 06",
+      "layout": {
+        "2": "capacity"
+      },
       "write": "80FB08",
       "note": "0x7A0A48: N-slot render: 0x7A0950 gem loop, bend-notation guard 6 -> 8"
     },
@@ -4841,6 +5237,9 @@
       "pattern": "C0 39 45 E8 74 0A 80 FB 06 73 05 8B 55 E4",
       "offset": "0x6",
       "expect": "80 FB 06",
+      "layout": {
+        "2": "capacity"
+      },
       "write": "80FB08",
       "note": "0x7A0B17: N-slot render: 0x7A0950 gem loop, ChordNotes mask -> gem model guard 6 -> 8 (an open string 6 gets the stock open-string gem)"
     },
@@ -4850,6 +5249,9 @@
       "pattern": "88 5D EF 89 75 C0 80 FB 06 0F 82 43 FB FF",
       "offset": "0x6",
       "expect": "80 FB 06",
+      "layout": {
+        "2": "capacity"
+      },
       "write": "80FB08",
       "note": "0x7A0EC4: N-slot render: 0x7A0950 gem loop end 6 -> 8 (replaces H1)"
     },
@@ -4859,6 +5261,9 @@
       "pattern": "04 FE C0 88 45 EF 3C 06 0F 82 D8 FB FF FF",
       "offset": "0x6",
       "expect": "3C 06",
+      "layout": {
+        "1": "capacity"
+      },
       "write": "3C08",
       "note": "0x7A1310: N-slot render: 0x7A0950 technique-gem loop end 6 -> 8"
     },
@@ -4868,6 +5273,9 @@
       "pattern": "FE C3 83 C7 04 46 80 FB 06 72 A0 5F 5E B8",
       "offset": "0x6",
       "expect": "80 FB 06",
+      "layout": {
+        "2": "capacity"
+      },
       "write": "80FB08",
       "note": "0x7A093A: N-slot render: 0x7A08A0 loop end 6 -> 8"
     },
@@ -4877,6 +5285,9 @@
       "pattern": "16 04 74 0A FE C0 3C 06 72 F1 32 C0 5E C3",
       "offset": "0x6",
       "expect": "3C 06",
+      "layout": {
+        "1": "capacity"
+      },
       "write": "3C08",
       "note": "0x552C8E: N-slot render: 0x552C80 bound 6 -> 8"
     },
@@ -4886,6 +5297,10 @@
       "pattern": "8A 4D 0C 80 F9 06 72 04 33 C0 EB 10 8B 50 34 0F B6 C9 69 C9 84 01 00 00 8D 44 11 18",
       "offset": "0x0",
       "expect": "8A 4D 0C 80 F9 06 72 04 33 C0 EB 10 8B 50 34 0F B6 C9 69 C9 84 01 00 00 8D 44 11 18",
+      "layout": {
+        "11": "capacity",
+        "23": "C8.bends"
+      },
       "write": "0FB64D0C8B503433C083F908730E69C9840100008D84118809000090",
       "note": "0x7A63B6: N-slot render: bend head offset 0x7A6390, chord branch: string < 8 -> C8 bends[8]"
     },
@@ -4895,6 +5310,9 @@
       "pattern": "E8 FE C1 88 4D F4 80 F9 06 0F 82 FC FC FF",
       "offset": "0x6",
       "expect": "80 F9 06",
+      "layout": {
+        "2": "capacity"
+      },
       "write": "80F908",
       "note": "0x7A03C7: N-slot render: 0x79FF30 loop end 6 -> 8"
     },
@@ -4904,6 +5322,10 @@
       "pattern": "85 F6 0F 84 A6 00 00 00 80 F9 06 0F 83 9D 00 00 00 8B 3C 86",
       "offset": "0x0",
       "expect": "85 F6 0F 84 A6 00 00 00 80 F9 06 0F 83 9D 00 00 00 8B 3C 86",
+      "layout": {
+        "2": "capacity",
+        "16": "C8.mask"
+      },
       "write": "80F9081BD223F20F84A10000008BBC8648090000",
       "note": "0x7A687A: N-slot render: neck-target slide motion 0x7A6720: string < 8 -> C8 mask[8] (ESI = 0 otherwise: the stock exit)"
     },
@@ -4913,6 +5335,10 @@
       "pattern": "80 FB 06 73 3A 0F B6 D3 8B 04 91 A9 00 00 40 00 0F 97 C2 84 D2 75 0C A9 00 08 00 00 0F 97 C0 84 C0 74 1C",
       "offset": "0x0",
       "expect": "80 FB 06 73 3A 0F B6 D3 8B 04 91 A9 00 00 40 00 0F 97 C2 84 D2 75 0C A9 00 08 00 00 0F 97 C0 84 C0 74 1C",
+      "layout": {
+        "6": "C8.mask",
+        "12": "capacity"
+      },
       "write": "0FB6D38B84914809000080FB087330A900004000750DA9000800007422EB0490909090",
       "note": "0x7A6A89: N-slot render: neck-target slide 0x7A6A50: C8 mask[8], string < 8"
     },
@@ -4922,6 +5348,10 @@
       "pattern": "8A 45 08 3C 06 0F 83 05 01 00 00 8B 55 F8 0F B6 C0 8B 3C 82",
       "offset": "0x0",
       "expect": "8A 45 08 3C 06 0F 83 05 01 00 00 8B 55 F8 0F B6 C0 8B 3C 82",
+      "layout": {
+        "5": "capacity",
+        "14": "C8.mask"
+      },
       "write": "0FB645083C081BC98B55F88BBC824809000023F9",
       "note": "0x7A6BFC: N-slot render: neck-target slide 0x7A6B00: C8 mask[8], string < 8 (else mask 0)"
     },
@@ -4931,6 +5361,9 @@
       "pattern": "88 55 0B 89 4D F4 80 FA 06 0F 82 6D FF FF",
       "offset": "0x6",
       "expect": "80 FA 06",
+      "layout": {
+        "2": "capacity"
+      },
       "write": "80FA08",
       "note": "0x58CDAA: N-slot render: 0x58CC80 per-string loop end 6 -> 8 (replaces FN1)"
     },
@@ -4940,6 +5373,9 @@
       "pattern": "73 0A 2B FB C7 45 CC 06 00 00 00 8B FF 8A",
       "offset": "0x4",
       "expect": "C7 45 CC 06 00 00 00",
+      "layout": {
+        "3": "capacity"
+      },
       "write": "C745CC08000000",
       "note": "0x58C3D7: N-slot render: 0x58C300 loop count 6 -> 8 (replaces FK)"
     },
@@ -4949,6 +5385,9 @@
       "pattern": "26 83 FF FF 74 21 80 FA 06 73 1C 81 7D E4",
       "offset": "0x6",
       "expect": "80 FA 06",
+      "layout": {
+        "2": "capacity"
+      },
       "write": "80FA08",
       "note": "0x55CC38: N-slot render: PostProcessNotes section mask: bit guard 6 -> 8"
     },
@@ -4958,6 +5397,9 @@
       "pattern": "8B 5D EC FE C2 46 80 FA 06 72 C8 EB 2D 8A",
       "offset": "0x6",
       "expect": "80 FA 06",
+      "layout": {
+        "2": "capacity"
+      },
       "write": "80FA08",
       "note": "0x55CC5C: N-slot render: PostProcessNotes section mask: chord loop end 6 -> 8 (replaces SM1)"
     },
@@ -4967,6 +5409,9 @@
       "pattern": "90 83 3F 00 7E 56 80 FB 06 73 4E 8B 0E F7",
       "offset": "0x6",
       "expect": "80 FB 06",
+      "layout": {
+        "2": "capacity"
+      },
       "write": "80FB08",
       "note": "0x8749D5: N-slot tracker: 0x874990: string guard 6 -> 8"
     },
@@ -4976,6 +5421,9 @@
       "pattern": "83 C7 04 83 C6 04 80 FB 06 72 98 80 7D FA",
       "offset": "0x6",
       "expect": "80 FB 06",
+      "layout": {
+        "2": "capacity"
+      },
       "write": "80FB08",
       "note": "0x874A33: N-slot tracker: 0x874990: loop end 6 -> 8 (a chord is tracked as a whole only if string 6 shares the techniques)"
     },
@@ -4985,6 +5433,9 @@
       "pattern": "81 26 FF DF FF FF 80 FB 06 0F 83 F0 00 00",
       "offset": "0x6",
       "expect": "80 FB 06",
+      "layout": {
+        "2": "capacity"
+      },
       "write": "80FB08",
       "note": "0x874885: N-slot tracker: 0x8747F0: technique guard 6 -> 8"
     },
@@ -4994,6 +5445,10 @@
       "pattern": "55 8B EC 3C 06 72 06 32 C0 5D C2 04 00 0F B6 C0 69 C0 84 01 00 00 56 57 8B 7D 08 8D 74 08 18 B9 61 00 00 00 F3 A5 5F B0 01 5E 5D C2 04 00",
       "offset": "0x0",
       "expect": "55 8B EC 3C 06 72 06 32 C0 5D C2 04 00 0F B6 C0 69 C0 84 01 00 00 56 57 8B 7D 08 8D 74 08 18 B9 61 00 00 00 F3 A5 5F B0 01 5E 5D C2 04 00",
+      "layout": {
+        "1": "capacity",
+        "22": "C8.bends"
+      },
       "write": "3C0873220FB6C069C08401000056578B7C240C8DB408880900006A6159F3A55F5EB001C2040032C0C20400CCCCCC",
       "note": "0x79BA50: N-slot tracker: 0x79BA50 (only caller 0x8748BA): copy a string's BendData32 from C8 bends[8] (+988h), strings 0-7"
     },
@@ -5003,6 +5458,9 @@
       "pattern": "88 85 04 F2 FF FF 3C 06 72 8F 8B 85 FC F1",
       "offset": "0x6",
       "expect": "3C 06",
+      "layout": {
+        "1": "capacity"
+      },
       "write": "3C08",
       "note": "0x874DC4: N-slot tracker: 0x874AB0 child loop end 6 -> 8 (a child eval for string 6)"
     },

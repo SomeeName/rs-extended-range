@@ -1,3 +1,4 @@
+#include "executable.h"
 #include "features/colours/colours.h"
 #include "features/colours/state.h"
 #include "hook_rules.h"
@@ -13,10 +14,16 @@
 namespace {
 struct Batch {
     static constexpr size_t kAlloc = 1 + (0x518AC4 - 0x5184F6);
+    static constexpr size_t kCodeOffset = 0x1000;  // the constructor range starts 0x585 bytes below bytes[0]
+    static constexpr size_t kCodeBytes = 0x2000;   // the creation range ends 0x2C bytes past bytes[kAlloc]
     rsxrtest::Restore<uintptr_t> colours{g_rsxr_native_colours};
     rsxrtest::Restore<uintptr_t> managerRef{g_rsxr_colormgr};
     void* manager = nullptr;
-    uint8_t bytes[kAlloc + 1] = {};
+    // The fake game code gets its own allocation. The checked ranges reach 0x585 bytes below bytes[0] and past
+    // the last patched byte, so in shared heap or stack memory any live pointer to a neighbour (the callee object,
+    // the sanitizer's thread data) could land in them and refuse the batch, depending on the allocator's layout.
+    rsxrtest::CodePage code{kCodeBytes};
+    uint8_t* const bytes = code.p + kCodeOffset;
     const RsxrHook core = Rsxr_Site("batch-core");
     const RsxrSite sites[3] = {
         {"batch-core", "", 0, "00", RsxrKind::Bytes, 1, -1, 0, 0, "01"},
@@ -207,7 +214,6 @@ TIMING_TEST(colour_startup_refuses_frozen_constructor_and_allocation_eips) {
 }
 
 TIMING_TEST(colour_startup_refuses_allocator_return_into_creation_before_any_write) {
-    // On the heap, so no stack neighbour of the batch's buffer (the fake creation code) is hit before the planted word.
     const auto owned = std::make_unique<Batch>();
     const auto calleeOwned = std::make_unique<FrozenCallee>();
     Batch& batch = *owned;
@@ -230,8 +236,6 @@ TIMING_TEST(colour_startup_refuses_allocator_return_into_creation_before_any_wri
 }
 
 TIMING_TEST(colour_startup_writes_with_clean_callee_stack) {
-    // Both on the heap: the scanned "creation code" is this batch's buffer, and a stack object next to it (like the
-    // callee, whose thread keeps a pointer to it) would look like a return address into creation.
     const auto owned = std::make_unique<Batch>();
     const auto calleeOwned = std::make_unique<FrozenCallee>();
     Batch& batch = *owned;

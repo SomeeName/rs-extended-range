@@ -156,16 +156,28 @@ extern "C" void __cdecl Rsxr_Mid_GKB(RsxrMid::Context& c) {
     }
 }
 
-// GKE 0x596341: Rnd_GuitarProfile_Equals before the +13h compare (ESI / EDI the two profiles).
+// GKT's one-shot "rebuild even at the same count" per player (ForceNeckRebuild), game thread only: set right before
+// GKT's rebuild of a guitar whose neck failed and cleared right after it.
+static bool g_forceRebuild[2] = {};
+
+// GKE 0x596341: Rnd_GuitarProfile_Equals before the +13h compare (ESI / EDI the two profiles). Its caller 0x595EA0
+// starts at GKM, which set g_loadPlayer to the player it rebuilds.
 extern "C" void __cdecl Rsxr_Mid_GKE(RsxrMid::Context& c) {
     const uint8_t a = *reinterpret_cast<const uint8_t*>(c.esi + kProfileCount);
     const uint8_t b = *reinterpret_cast<const uint8_t*>(c.edi + kProfileCount);
-    if (a == b) {
+    const bool force = g_forceRebuild[g_loadPlayer & 1];
+
+    if (!ProfilesDiffer(a, b, force)) {
         return;
     }
 
     c.jump = kGKENotEqual;
-    CliteLog("clite: profiles differ in the string count (%u vs %u) -> guitar rebuild", a, b);
+
+    if (a != b) {
+        CliteLog("clite: profiles differ in the string count (%u vs %u) -> guitar rebuild", a, b);
+    } else {
+        CliteLog("clite: profiles match (%u strings) but the neck failed -> forced guitar rebuild", a);
+    }
 }
 
 // GKL 0x77CE9F in GuitarBindings::GetGuitarStringCount 0x77CE50 (the Lua binding; no native caller): ESI = the
@@ -199,8 +211,8 @@ extern "C" void __cdecl Rsxr_Mid_GKM(RsxrMid::Context& c) {
 }
 
 // The game's own rebuild of `player`'s guitar through Rnd_Guitar_EnsureForPlayer (GKC supplies the count of its new
-// profile).
-static void RebuildPlayer(unsigned player, uintptr_t mgr, unsigned want) {
+// profile). True when the game rebuilt it (EnsureForPlayer returned 1).
+static bool RebuildPlayer(unsigned player, uintptr_t mgr, unsigned want) {
     const LONG64 t0 = Now();
 
     g_selQpc = t0;
@@ -238,6 +250,11 @@ static void RebuildPlayer(unsigned player, uintptr_t mgr, unsigned want) {
                 Rsxr_GuitarGone(reinterpret_cast<void*>(before[i]));
             }
         }
+
+        // The new guitar starts with no GridBuild wait and no failed neck, also when it reuses the old guitar's address
+        // and the native free did not reach Rsxr_GuitarStringsFreed. GridWait runs only at song load, so no wait of
+        // the new guitar is pending here.
+        RsxrPublish_GridForget(reinterpret_cast<const void*>(after[player & 1]));
     }
 
     CliteLog("clite: EnsureForPlayer(%u) for %u strings -> %d (%s) in %.2f ms on the game thread", player, want, r,
@@ -245,22 +262,37 @@ static void RebuildPlayer(unsigned player, uintptr_t mgr, unsigned want) {
              : r == 0 ? "kept"
                       : "?",
              MsSince(t0));
+
+    return r == 1;
+}
+
+// The extra-string manifest keys a Tuning JSON object has (bit = slot, rsxr::kSlotKeys), from the instrument's first
+// extra slot up to the first missing key: the keys rsxr::CountFromKeys reads.
+static uint32_t PresentKeys(void* obj, bool bass) {
+    uint32_t present = 0;
+
+    for (unsigned s = rsxr::StockStrings(bass); s < rsxr::MaxSlots(bass) && rsxr::HasOffset(obj, rsxr::kSlotKeys[s]);
+         ++s) {
+        present |= 1u << s;
+    }
+
+    return present;
 }
 
 // RebuildPlayer from the GKT mid-hook (full mode): the game's rebuild runs with the game's x87 control word. A function
 // of its own: GKT uses __try, which allows no object with a destructor.
-static void RebuildPlayerFcw(const RsxrMid::Context& c, unsigned player, uintptr_t mgr, unsigned want) {
+static bool RebuildPlayerFcw(const RsxrMid::Context& c, unsigned player, uintptr_t mgr, unsigned want) {
     const RsxrMid::GameFcw fcw(c);
 
-    RebuildPlayer(player, mgr, want);
+    return RebuildPlayer(player, mgr, want);
 }
 
 // GKT's extended-bass part: the bass build count from RsxrString4 / RsxrString5, rebuilt by the same rules (stock 4).
 // The count is stored before any rebuild (GKB reads it in the profile load); `guitarRebuilds`: GKT rebuilds anyway.
 static void StoreBass(const RsxrMid::Context& c, void* obj, uint32_t ret, uint32_t player, uintptr_t mgr, bool tuners,
                       bool songs, bool guitarRebuilds) {
-    const bool has4 = rsxr::HasOffset(obj, "RsxrString4");
-    const unsigned want = BassDesired(has4, has4 && rsxr::HasOffset(obj, "RsxrString5"));
+    const uint32_t keys = PresentKeys(obj, true);
+    const unsigned want = BassDesired(keys);
     const unsigned was = unsigned(g_rsxr_clite_bass[player & 1]);
     const unsigned target = RebuildTarget(ret, player, want, was, tuners, songs, 4);
 
@@ -268,7 +300,7 @@ static void StoreBass(const RsxrMid::Context& c, void* obj, uint32_t ret, uint32
         return;
     }
 
-    CliteLog("clite: bass count %u -> %u (RsxrString4 %d)%s", was, target, has4, mgr ? "" : " - pending");
+    CliteLog("clite: bass count %u -> %u (extra-string keys %03X)%s", was, target, keys, mgr ? "" : " - pending");
 
     g_rsxr_clite_bass[player & 1] = target;
 
@@ -284,8 +316,11 @@ namespace {
 struct GktStore {
     uint32_t player, ret, ret2;
     void* obj;
-    bool has6, has7, menu, songSelect;
+    uint32_t keys;  // manifest keys present (bit = slot)
+    bool menu, songSelect;
     unsigned want, was, tuners;
+    unsigned rebuildWas;  // was, or 0 for a guitar whose neck failed (BuiltCountForRebuild)
+    bool neckFailed;
     const char* mode;
     uintptr_t tunerMgr, tunerGuitar;
     int songs;
@@ -294,12 +329,12 @@ struct GktStore {
 // GKT's log of a store: what was stored, and why it does not rebuild when a loaded song or a live tuner holds back a
 // rebuild the store would otherwise do.
 void LogStore(const GktStore& s, unsigned target) {
-    if (!target && !s.tuners && s.songs > 0 && RebuildTarget(s.ret, s.player, s.want, s.was, false, false)) {
+    if (!target && !s.tuners && s.songs > 0 && RebuildTarget(s.ret, s.player, s.want, s.rebuildWas, false, false)) {
         CliteLog("clite: tuner menu store while %d song(s) are loaded - NO rebuild under a song; %u strings stay built",
                  s.songs, s.was);
     }
 
-    if (!target && s.tuners && RebuildTarget(s.ret, s.player, s.want, s.was, false, s.songs > 0)) {
+    if (!target && s.tuners && RebuildTarget(s.ret, s.player, s.want, s.rebuildWas, false, s.songs > 0)) {
         CliteLog(
             "clite: %u live tuner(s) of manager %08X hold guitar %08X - NO rebuild while a tuner is open (it would "
             "update the freed guitar); %u strings stay built, the next listed store decides again",
@@ -313,11 +348,13 @@ void LogStore(const GktStore& s, unsigned target) {
                                      : " - not the song-select path / a mode entry: no rebuild";
     const bool named = s.mode && !s.songSelect;
 
-    CliteLog("clite: target tuning stored (player %u, caller %08X / %08X, tuning %p): RsxrString6 %d RsxrString7 %d -> "
+    CliteLog("clite: target tuning stored (player %u, caller %08X / %08X, tuning %p): extra-string keys %03X -> "
              "%u strings (current %u)%s%s%s",
-             s.player, s.ret, s.ret2, s.obj, s.has6, s.has7, s.want, s.was, why, named ? ": " : "",
-             named ? s.mode : "");
+             s.player, s.ret, s.ret2, s.obj, s.keys, s.want, s.was, why, named ? ": " : "", named ? s.mode : "");
 }
+
+// Rebuilds in a row that GKT started for a player's guitar after its neck failed (kMaxNeckRetries), game thread only.
+unsigned g_neckRetries[2] = {};
 
 // What GKT sees at a target tuning store (ESI player, [EBP+8] the Tuning JSON object, [EBP+4] the caller).
 GktStore GatherStore(const RsxrMid::Context& c) {
@@ -333,11 +370,13 @@ GktStore GatherStore(const RsxrMid::Context& c) {
     }
 
     s.obj = *reinterpret_cast<void**>(c.ebp + 8);
-    s.has6 = rsxr::HasOffset(s.obj, "RsxrString6");
-    s.has7 = s.has6 && rsxr::HasOffset(s.obj, "RsxrString7");
-    s.want = Desired(s.has6, s.has7);
+    s.keys = PresentKeys(s.obj, false);
+    s.want = Desired(s.keys);
     s.was = unsigned(g_rsxr_clite_desired[s.player & 1]);
     s.mode = ModeEntry(s.ret);
+    s.neckFailed = g_rsxr_clite_mgr && s.player <= 1 &&
+                   RsxrPublish_NeckFailed(reinterpret_cast<const void*>(Read(g_rsxr_clite_mgr, s.player).guitar));
+    s.rebuildWas = BuiltCountForRebuild(s.was, s.neckFailed, g_neckRetries[s.player & 1]);
     s.tunerMgr = *reinterpret_cast<const uintptr_t*>(uintptr_t(kTunerMgrGlobal));
     s.tuners = TunersHolding(s.tunerMgr, &s.tunerGuitar);
     s.menu = TunerMenu(s.ret);
@@ -347,8 +386,39 @@ GktStore GatherStore(const RsxrMid::Context& c) {
     return s;
 }
 
-// GKT's guitar part: stores the new build count `target` of the storing player and rebuilds that player's guitar.
-void RebuildGuitar(const RsxrMid::Context& c, const GktStore& s, unsigned target, uintptr_t mgr) {
+// A failed neck is retried at the next rebuild the store allows, at most kMaxNeckRetries times in a row. Only a forced
+// rebuild that the game really ran counts (NeckRetriesAfter); a healthy neck starts the count over.
+void CountNeckRetry(const GktStore& s, unsigned target, bool forced, bool rebuilt) {
+    if (s.player > 1) {
+        return;
+    }
+
+    unsigned& retries = g_neckRetries[s.player];
+    const unsigned before = retries;
+
+    retries = NeckRetriesAfter(retries, s.neckFailed, forced, rebuilt);
+
+    if (forced) {
+        CliteLog("clite: player %u's guitar has a failed neck (GridBuild timed out) -> rebuild with %u strings: %s",
+                 s.player, target, rebuilt ? "rebuilt" : "NOT rebuilt (not counted as a retry)");
+
+        if (retries != before) {
+            CliteLog("clite: player %u neck retry %u of %u", s.player, retries, kMaxNeckRetries);
+        }
+    } else if (s.neckFailed && target) {
+        CliteLog("clite: player %u's guitar has a failed neck and gets a new count (%u -> %u): a normal rebuild, no "
+                 "retry",
+                 s.player, s.was, target);
+    } else if (s.rebuildWas == s.was && retries >= kMaxNeckRetries) {
+        CliteLog("clite: player %u's guitar still has a failed neck after %u rebuilds - no more retries until a "
+                 "healthy neck",
+                 s.player, retries);
+    }
+}
+
+// GKT's guitar part: stores the new build count `target` of the storing player and rebuilds that player's guitar
+// (`force`: even at an unchanged count, see ForceNeckRebuild). True when the game rebuilt it.
+bool RebuildGuitar(const RsxrMid::Context& c, const GktStore& s, unsigned target, uintptr_t mgr, bool force) {
     if (s.menu && RsxrLog_Upto(&g_lines, kLogCap)) {
         RsxrLog("clite: tuner menu tuning with %u strings on a guitar built with %u -> rebuild before the tuner opens",
                 target, s.was);
@@ -360,9 +430,15 @@ void RebuildGuitar(const RsxrMid::Context& c, const GktStore& s, unsigned target
 
     if (!mgr) {
         CliteLog("clite: no guitar manager seen yet - %u strings stay pending", target);
-    } else {
-        RebuildPlayerFcw(c, s.player, mgr, target);
+        return false;
     }
+
+    g_forceRebuild[s.player & 1] = force;
+    const bool rebuilt = RebuildPlayerFcw(c, s.player, mgr, target);
+
+    g_forceRebuild[s.player & 1] = false;
+
+    return rebuilt;
 }
 
 // GKT's mode-entry part: player 1's guitar goes back to 6 strings and the bass to 4.
@@ -388,7 +464,7 @@ extern "C" void __cdecl Rsxr_Mid_GKT(RsxrMid::Context& c) {
 
     const GktStore s = GatherStore(c);
     const uint32_t player = s.player;
-    const unsigned target = RebuildTarget(s.ret, player, s.want, s.was, s.tuners != 0, s.songs > 0);
+    const unsigned target = RebuildTarget(s.ret, player, s.want, s.rebuildWas, s.tuners != 0, s.songs > 0);
 
     LogStore(s, target);
 
@@ -407,9 +483,10 @@ extern "C" void __cdecl Rsxr_Mid_GKT(RsxrMid::Context& c) {
 
     StoreBass(c, s.obj, s.ret, player, mgr, s.tuners != 0, s.songs > 0, target != 0);
 
-    if (target) {
-        RebuildGuitar(c, s, target, mgr);
-    }
+    const bool forced = ForceNeckRebuild(s.neckFailed, target, s.was);
+    const bool rebuilt = target && RebuildGuitar(c, s, target, mgr, forced);
+
+    CountNeckRetry(s, target, forced, rebuilt);
 
     if (norm1) {
         NormalisePlayer1(c, s, mgr);

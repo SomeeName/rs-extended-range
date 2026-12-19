@@ -19,7 +19,7 @@ def _effective(state):
 def test_native_tuner_sites_require_the_switch_and_its_layouts_in_every_configuration():
     sites = _sites()
     native = [s for s in sites if s.tuner == "native"]
-    assert len(native) == 6 + 31 and not [s for s in sites if s.tuner == "legacy"]
+    assert len(native) == 7 + 31 and not [s for s in sites if s.tuner == "legacy"]
     assert all(s.id.startswith(("TU8", "TS8")) for s in native)
     for bits in itertools.product((False, True), repeat=len(sitecheck.SWITCH_NAMES)):
         state = dict(zip(sitecheck.SWITCH_NAMES, bits))

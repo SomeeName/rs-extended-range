@@ -197,13 +197,3 @@ bool Logged(const char* text) {
 
 using rsxrtest::Put;
 }  // namespace
-
-TEST(s7_extrapolate_lane_is_a_correctly_rounded_float) {
-    CHECK_EQ(RsxrString7_ExtrapolateLane(1.5f, 0.75f), 2.25f);
-    CHECK_EQ(RsxrString7_ExtrapolateLane(-2.25f, 0.5f), -5.0f);
-    // 2 * 0.1f - 0.7f is not a float: one rounding of the exact value (double holds it exactly here).
-    CHECK_EQ(RsxrString7_ExtrapolateLane(0.1f, 0.7f), float(2.0 * double(0.1f) - double(0.7f)));
-    CHECK(std::isinf(RsxrString7_ExtrapolateLane(3e38f, -3e38f)));  // past FLT_MAX: infinity, as the x87 store
-    CHECK(std::signbit(RsxrString7_ExtrapolateLane(-0.0f, 0.0f)));  // -0 - 0 = -0
-    CHECK(std::isnan(RsxrString7_ExtrapolateLane(std::nanf(""), 1.0f)));
-}

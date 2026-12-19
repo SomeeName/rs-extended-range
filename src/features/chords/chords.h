@@ -30,6 +30,9 @@ void RsxrChord_OnSong();
 // guitar build (InstrumentInfo +0 / +0Bh), so in local co-op each player's frames follow their own instrument.
 extern "C" __declspec(dllexport) void __cdecl RsxrChord_OnBoxGeom(void* geom, const void* chordObj, const void* player);
 extern "C" __declspec(dllexport) int __cdecl RsxrChord_BoxScale(const void* geom);
+// BA1 / BA2: an accent piece's entity was placed for a chord on the highway `player`: on an extended instrument it gets
+// the chord frame's string-axis span (Rnd_Gem_SetScaleTranslate).
+extern "C" __declspec(dllexport) void __cdecl RsxrChord_OnAccentPiece(void* entity, const void* player);
 extern "C" __declspec(dllexport) float g_rsxr_box_scale[3];
 extern "C" __declspec(dllexport) float g_rsxr_box_trans[3];
 // Sets g_rsxr_match_misses (nslot.h) from [chords] wide_misses (0..2, default 2) at startup.

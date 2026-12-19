@@ -2,9 +2,12 @@
 
 **Developer reference for the extension block produced while loading native charts.**
 
-The extension block is an internal representation, not an on-disk chart format. Chart writers use the
-[native format](../NATIVE-FORMAT.md) (`PSXR`, `SNXR`, `ExtendedRange` and positional `Tuning`).
-CONFIRMED (source): `src/model/nativesng.cpp` writes the `RSXR` magic, and `src/model/extblock.cpp` reads it.
+The stock SNG has room for six strings per chord. The extension block holds the chord data for the strings
+above six. The mod builds it in memory while it loads a native chart. It is not an on-disk chart format.
+
+Chart writers use the [native format](../NATIVE-FORMAT.md) (`PSXR`, `SNXR`, `ExtendedRange` and positional
+`Tuning`). CONFIRMED (source): `src/model/nativesng.cpp` writes the `RSXR` magic, and `src/model/extblock.cpp`
+reads it.
 
 [Contributing](../../CONTRIBUTING.md) · [Development](../DEVELOPMENT.md) · [Architecture](../ARCHITECTURE.md) · **Extension block** · [Chart tools](../release/CHART-TOOLS.md) · [Releasing](../RELEASING.md) · [Agents](../../AGENTS.md)
 
@@ -33,12 +36,15 @@ CONFIRMED (source): `src/model/nativesng.cpp` writes the `RSXR` magic, and `src/
 
 ## 1. Why a block, and where it goes
 
-The stock SNG has a fixed six-slot layout for chords. A chord template (0x48 bytes) holds `frets[6]`,
-`fingers[6]` and `notes[6]`, and a ChordNotes record (0x948 bytes) holds six per-string technique slots. The
-file has no instrument string count either. Bass uses the same six slots, with strings 4/5 empty. Single notes
-are fine, because the note's `string` byte can be 6 or 7. But all per-string chord data beyond string 5 needs
-another home. The extension block is that home. It is one block appended to the SNG body after the last stock
-section.
+The stock SNG has a fixed six-slot layout for chords:
+
+- A chord template (0x48 bytes) holds `frets[6]`, `fingers[6]` and `notes[6]`.
+- A ChordNotes record (0x948 bytes) holds six per-string technique slots.
+- The file has no instrument string count. Bass uses the same six slots, with strings 4/5 empty.
+
+Single notes are fine, because the note's `string` byte can be 6 or 7. But all per-string chord data beyond
+string 5 needs another home. The extension block is that home. It is one block appended to the SNG body after
+the last stock section.
 
 **Placement.** The block sits inside the zlib-compressed SNG body, immediately after the MetaData section.
 MetaData is the last stock section and ends with `maxDifficulty`. The container's "uncompressed size" field
@@ -49,18 +55,26 @@ counts the block.
 
 **Why the stock game is fine with it** (September 2022 exe, `SNG_Song_Load` 0x558BD0):
 
-- Checked in the game code: the loader reads the body size from the container. It inflates with zlib's
-  `uncompress` (0xE316E0: `inflateInit_`, `inflate(Z_FINISH)`, `*destLen = total_out`) into a buffer of
-  exactly that size. It fails only if `uncompress` fails or if the inflated length differs from the size
-  field (0x558DBD / 0x558DC9). It then reads the sections from a memory stream (vtable 0x11E7C64; `+10h`
-  buffer, `+14h` position, `+18h` size; reads clamp at the end). After the last MetaData read (0x55922A),
-  it destroys the stream and returns success (0x55922C..0x559246). The position is never compared with
-  the size, so bytes after MetaData are never read.
-- Checked in game: packages with the block load and play. RS Extended Range's XB1 hook logs the stream
-  position (end of MetaData) below the body size on every such load.
-- As a result, the block must be **inside** the zlib stream. Data after the zlib stream (before the
-  56-byte signature slot) is a different matter and is not used. A body larger than the size field makes
-  `uncompress` fail (Z_BUF_ERROR), and the song does not load.
+Checked in the game code:
+
+1. The loader reads the body size from the container.
+2. It inflates with zlib's `uncompress` (0xE316E0: `inflateInit_`, `inflate(Z_FINISH)`,
+   `*destLen = total_out`) into a buffer of exactly that size.
+3. It fails only if `uncompress` fails or if the inflated length differs from the size field
+   (0x558DBD / 0x558DC9).
+4. It reads the sections from a memory stream (vtable 0x11E7C64; `+10h` buffer, `+14h` position, `+18h`
+   size; reads clamp at the end).
+5. After the last MetaData read (0x55922A), it destroys the stream and returns success
+   (0x55922C..0x559246).
+
+The position is never compared with the size, so bytes after MetaData are never read.
+
+Checked in game: packages with the block load and play. RS Extended Range's XB1 hook logs the stream
+position (end of MetaData) below the body size on every such load.
+
+As a result, the block must be **inside** the zlib stream. Data after the zlib stream (before the 56-byte
+signature slot) is a different matter and is not used. A body larger than the size field makes `uncompress`
+fail (Z_BUF_ERROR), and the song does not load.
 
 The block exists only in the loader buffer after native conversion. Package readers consume the native body.
 
@@ -107,9 +121,10 @@ Bend      { f32 time; f32 step; u32 reserved = 0; }
 | 6 | u16 | flags | bit 0 = critical; other bits 0 |
 | 8 | u32 | size | payload bytes after this header |
 
-A reader may not know a section's id, or may know the id but not its version. If that section is not
-critical, the reader skips `size` bytes. If it is critical, the reader ignores the **whole block**. Every
-section appears at most once.
+Every section appears at most once. When a reader does not know a section's id or its version:
+
+- a non-critical section is skipped (`size` bytes)
+- a critical section makes the reader ignore the **whole block**
 
 ### 2.3 `STRS` - strings (version 1, critical, must be the first section)
 
@@ -123,17 +138,22 @@ section appears at most once.
 
 Payload size = 4 + columnCount. Below, "column" means one of these extended strings, in this order.
 
-Extended bass (instrument 1) has stringCount 5 (low B) or 6 (low B and high C), columnCount 0 and no strings.
-Its MetaData tuning has six entries. The extra strings use the stock six-slot data. String index 4 = B0
-(MIDI 23 + tuning[4]) and 5 = C3 (MIDI 48 + tuning[5]). Strings 0-3 stay E A D G. This applies to chords too,
-where chord template columns 4 / 5 hold the low B / high C. This was checked: bass chords with string 4 and 5
-scored 20/20 in the 2026-10-30 low-tuning runs.
+**Extended bass** (instrument 1) has stringCount 5 (low B) or 6 (low B and high C), columnCount 0 and no
+strings. Its MetaData tuning has six entries. The extra strings use the stock six-slot data:
 
-For bass, the block only marks the arrangement, because a six-entry tuning alone cannot tell it apart from a
-stock padded four-string bass. Bass blocks must omit `CHDT` and `CHNT`, even with zero records, because the
-reader rejects these sections with zero columns. The manifest and .hsan `Tuning` object get `RsxrString4`
-(low B) and, for six strings, `RsxrString5` (high C) after `string5`. RS Extended Range builds the bass with as
-many strings as these keys say.
+- String index 4 = B0 (MIDI 23 + tuning[4]).
+- String index 5 = C3 (MIDI 48 + tuning[5]).
+- Strings 0-3 stay E A D G.
+- Chords work the same way. Chord template columns 4 / 5 hold the low B / high C. This was checked: bass
+  chords with string 4 and 5 scored 20/20 in the 2026-10-30 low-tuning runs.
+
+For bass, the block only marks the arrangement. A six-entry tuning alone cannot tell it apart from a stock
+padded four-string bass.
+
+Bass blocks must omit `CHDT` and `CHNT`, even with zero records, because the reader rejects these sections
+with zero columns. The manifest and .hsan `Tuning` object get `RsxrString4` (low B) and, for six strings,
+`RsxrString5` (high C) after `string5`. RS Extended Range builds the bass with as many strings as these keys
+say.
 
 String indices are 0 = low E ... 5 = high e (stock), 6 = the 7th string (B1, MIDI 35) and 7 = the 8th string
 (F#1, MIDI 30).
@@ -150,9 +170,10 @@ Record `t` belongs to stock chord template `t` (the note's `chordId`), with the 
 - `fret`: -1 = the string is not part of this chord, 0 = open, 1..24 = fretted.
 - `finger`: -1 = none, 0 = thumb, 1..4 = index..pinky (the stock template's convention).
 
-Payload size = 4 + 2 x templateCount x columnCount. The expected pitch is not stored. It is
-`openMidi[string] + tuning[string] + fret`, using the MetaData tuning and open MIDI 35 for string 6 and 30 for
-string 7. The six stock `notes[]` follow the same formula.
+Payload size = 4 + 2 x templateCount x columnCount.
+
+The expected pitch is not stored. It is `openMidi[string] + tuning[string] + fret`, using the MetaData tuning
+and open MIDI 35 for string 6 and 30 for string 7. The six stock `notes[]` follow the same formula.
 
 ### 2.5 `CHNT` - chord notes (version 1, not critical)
 
@@ -178,8 +199,10 @@ chord, or that has no technique, gets the empty entry `00 00 00 00 ff ff 00 00 0
 ### 2.6 Future sections
 
 New data goes into new sections or a new section version. Readers skip a non-critical section they do not
-know, and drop the block for a critical one. Possible candidates are per-level data and handshape/arpeggio
-extensions. Extended bass needs no new section, because its extra strings use the stock columns 4 / 5.
+know, and drop the block for a critical one.
+
+Possible candidates are per-level data and handshape/arpeggio extensions. Extended bass needs no new section,
+because its extra strings use the stock columns 4 / 5.
 
 ## 3. Validation rules
 
@@ -209,40 +232,80 @@ Without `CHDT`, every extended column is -1. Without `CHNT`, there are no extend
 
 These rules describe the internal converter output and synthetic test fixtures.
 
-- **When to write it:** write the block for every guitar arrangement with more than six strings (MetaData
-  tuning has 7 or 8 entries), with `STRS`, `CHDT` and `CHNT` in this order, even when the counts are 0.
-  Also write it for every five- or six-string bass (`STRS` instrument 1,
+### When to write it
+
+- Write the block for every guitar arrangement with more than six strings (MetaData tuning has 7 or 8
+  entries). Use `STRS`, `CHDT` and `CHNT` in this order, even when the counts are 0.
+- Write it for every five- or six-string bass (`STRS` instrument 1,
   [section 2.3](#23-strs---strings-version-1-critical-must-be-the-first-section)). Bass blocks must omit
-  `CHDT` and `CHNT`, even with zero records. Write no block for 6-string guitar and 4-string bass, so their
-  SNG stays byte-for-byte stock.
-- **Chord templates:** the six stock columns stay a valid six-column projection. Strings 0..5 have
-  frets/fingers as usual, unused ones are -1, and MIDI `notes[s]` is -1 for unused strings. Never put an
-  extended string's pitch into a free stock MIDI slot. A template keeps at least one stock column. For
-  example, a C#5 = s6 fret 2 + s0 fret 4 becomes a one-column template with stock column s0 only. This was
-  checked to load, render and score with RS Extended Range (M4). The extended columns go to `CHDT`.
-  Deduplicate templates on all columns, so two chords with the same stock columns but different string-6
-  frets are two templates.
-- **Template names:** leave the last byte of the 32-byte name 0. The extension block supplies the extra
-  columns. Names are printable ASCII, at most 30 characters.
-- **Chord notes:** create a ChordNotes record when any string, stock or extended, has technique data
-  **or is open** (fret 0: mask OPEN 0x4). Also set the note's `chordNotesId` and the chord note's
-  CHORD_NOTES mask bit 0x1000000. This is exactly what stock tools do for open stock strings. Deduplicate
-  records on stock + extended data. The data of the extended strings goes to the `CHNT` entry of that
-  record. The game draws an open string's chord gem as the open-string bar only from that OPEN bit (chord
-  spawner 0x7A0950). With RS Extended Range's native N-slot chords (stage 2), the 7th string runs through
-  the same code. So an open extended string without a record is drawn as a fretted gem. (Changed
-  2026-10-13: version 1 packages written before this rule have no record for chords whose only open string
-  is extended.)
+  `CHDT` and `CHNT`, even with zero records.
+- Write no block for 6-string guitar and 4-string bass, so their SNG stays byte-for-byte stock.
+
+### Chord templates
+
+- The six stock columns stay a valid six-column projection. Strings 0..5 have frets/fingers as usual, unused
+  ones are -1, and MIDI `notes[s]` is -1 for unused strings.
+- Never put an extended string's pitch into a free stock MIDI slot.
+- A template keeps at least one stock column. For example, a C#5 = s6 fret 2 + s0 fret 4 becomes a one-column
+  template with stock column s0 only. This was checked to load, render and score with RS Extended Range (M4).
+- The extended columns go to `CHDT`.
+- Deduplicate templates on all columns. Two chords with the same stock columns but different string-6 frets
+  are two templates.
+- Template names: leave the last byte of the 32-byte name 0. The extension block supplies the extra columns.
+  Names are printable ASCII, at most 30 characters.
+
+### Chord notes
+
+- Create a ChordNotes record when any string, stock or extended, has technique data **or is open** (fret 0:
+  mask OPEN 0x4).
+- Also set the note's `chordNotesId` and the chord note's CHORD_NOTES mask bit 0x1000000. This is exactly
+  what stock tools do for open stock strings.
+- Deduplicate records on stock + extended data. The data of the extended strings goes to the `CHNT` entry of
+  that record.
+
+Why the open bit matters: the game draws an open string's chord gem as the open-string bar only from that
+OPEN bit (chord spawner 0x7A0950). With RS Extended Range's native N-slot chords (stage 2), the 7th string runs
+through the same code. So an open extended string without a record is drawn as a fretted gem. (Changed
+2026-10-13: version 1 packages written before this rule have no record for chords whose only open string is
+extended.)
+
+### Other notes
+
 - **Double stop:** a chord with exactly two sounding strings, counting stock and extended strings together,
   gets the note's DOUBLE_STOP bit 0x02000000. RS Extended Range recounts it over all 8 strings at load anyway.
 - **Single notes** on extended strings are stock note records with `string` = 6 (7). They have no block data.
-- **Sections:** set `StringMask` bit 6 (bit 7 for the 8th string) in sections that use the string, for
-  chords too. For bass, set bits 4 / 5 as for any stock string. A missing bit is not an error. When the song
-  loads, the game ORs `1 << string` into each section's mask for every single note and chord fret, and then
-  fills it in for earlier sections (checked, `SNG_Song_PostProcessNotes`, chord frets `0x55CC1C`, single
-  notes `0x55CC71`, fill-in `0x55CD30`). Stock code covers strings 0-5, so bass bits 4 / 5 come for free.
-  RS Extended Range adds guitar bits 6 / 7 (`Rsxr_Mid_N12`, `N13`, `TP11`). A bit that the file sets but no
-  note uses is kept (not verified, but no clearing pass was seen), so write exact masks.
+- **Link next:** a single note on string 6 / 7 with linkNext finds its target chord through the template's
+  frets[string] (`SNG_FindLinkNextTarget 0x55FA20`). RS Extended Range points that compare at the T8 record
+  (LN1, issue #514). A chord whose only linkNext is on string 6 / 7 is not linked yet. The chord-side loop
+  (`0x55C052`, inside `SNG_Song_PostProcessNotes`) reads the stock six columns and runs before the C8 records
+  exist (HYPOTHESIS for the visible effect).
+- **Anchors at the end of an unpitched slide:** the anchor post-processing `0x55DDC0` (once per level from
+  `SNG_Song_PostProcess 0x559FD0`) removes such an anchor or moves its start to the next fretted note. Its three
+  chord loops read only the six stock columns (CONFIRMED, loop bounds at `0x55E3E5`, `0x55EAC5`, `0x55EE67`).
+  AP1-AP3 (issue #596) add the extended columns from the block: an unpitched slide without a pitched one on
+  string 6 / 7 (ChordNotes), and a string 6 / 7 fret other than the capo (templates). The in-game effect is not
+  tested yet (HYPOTHESIS).
+- **Fret-number labels:** `SNG_Song_PostProcessNotes 0x55B430` marks a note "numbered" (note `+4` bit 0,
+  `or [esi+4],1` at `0x55C5B5`) for the first note under an anchor that uses each fret 0-24, and again every 3 s.
+  The chord render `0x79E1A0` spawns its fret-number labels only for such notes. For a chord the pass reads the six
+  stock template frets only (CONFIRMED, max-fret loop `0x55C568`, compare loop `0x55C586..0x55C598`), so a chord
+  fretted only on string 6 / 7 never matched. FN1 (issue #601, `0x55C582`) adds the extended columns from the block,
+  with the capo rule `0x55B4A2` applied as for the stock frets. The T8 records are not used there because the capo
+  rule has just rewritten the stock frets. The in-game effect is not tested yet (HYPOTHESIS).
+
+### Section string masks
+
+Set `StringMask` bit 6 (bit 7 for the 8th string) in sections that use the string, for chords too. For bass,
+set bits 4 / 5 as for any stock string.
+
+A missing bit is not an error. When the song loads, the game ORs `1 << string` into each section's mask for
+every single note and chord fret. Then it fills it in for earlier sections (checked,
+`SNG_Song_PostProcessNotes`, chord frets `0x55CC1C`, single notes `0x55CC71`, fill-in `0x55CD30`).
+
+- Stock code covers strings 0-5, so bass bits 4 / 5 come for free.
+- RS Extended Range adds guitar bits 6 / 7 (`Rsxr_Mid_N12`, `N13`, `TP11`).
+- A bit that the file sets but no note uses is kept (not verified, but no clearing pass was seen). So write
+  exact masks.
 
 ## 5. Rules for every extended chart (not only the block)
 
@@ -262,20 +325,29 @@ package export.
 
 ## 6. How RS Extended Range reads it
 
-The parser is `src/model/extblock.cpp` and the store is `src/features/nslot/hooks_extblock.cpp`. Hook XB1 at
-0x55922C runs at the end of `SNG_Song_Load`, on the loader thread, before the body is freed. It parses the
-bytes between the stream position and its size and validates them against the loaded song (template count
-`+94h`, ChordNotes count `+0ACh`, tuning `+110h`). Then it keeps the parsed block per song. The log gets one
-`extblock: SNG ...` line per loaded SNG, with the block summary or the reason the block was ignored.
+The parser is `src/model/extblock.cpp` and the store is `src/features/nslot/hooks_extblock.cpp`.
 
-Stage 2 is the native N-slot chords (`src/features/nslot/`, docs/ARCHITECTURE.md). At load, the song's chord
-templates and ChordNotes records are converted once into superset records. A superset record is the stock
-record followed by 8-slot arrays (template frets/fingers/MIDI, ChordNotes masks/slides/vibrato/bends). `CHDT`
-fills template slots 6/7 and `CHNT` fills ChordNotes slots 6/7. The game's own chord code reads those records.
-CONFIRMED (source: `src/features/nslot/hooks.cpp`, `ExtCols`): without a valid block, template slots 6/7 stay
-empty. Template names carry no chord data. Native extended guitar charts always supply a block. Since 1.0 the
-game's chord bend, vibrato, slide and sustain loops also run over slots 6/7, so the `CHNT` entries are used,
-not only parsed.
+**Parsing.** Hook XB1 at 0x55922C runs at the end of `SNG_Song_Load`, on the loader thread, before the body
+is freed. It does these steps:
+
+1. Parse the bytes between the stream position and its size.
+2. Validate them against the loaded song (template count `+94h`, ChordNotes count `+0ACh`, tuning `+110h`).
+3. Keep the parsed block per song.
+
+The log gets one `extblock: SNG ...` line per loaded SNG, with the block summary or the reason the block was
+ignored.
+
+**Use (stage 2).** Stage 2 is the native N-slot chords (`src/features/nslot/`, docs/ARCHITECTURE.md). At load,
+the song's chord templates and ChordNotes records are converted once into superset records. A superset record
+is the stock record followed by 8-slot arrays (template frets/fingers/MIDI, ChordNotes
+masks/slides/vibrato/bends).
+
+- `CHDT` fills template slots 6/7, and `CHNT` fills ChordNotes slots 6/7.
+- The game's own chord code reads those records.
+- CONFIRMED (source: `src/features/nslot/hooks.cpp`, `ExtCols`): without a valid block, template slots 6/7
+  stay empty. Template names carry no chord data. Native extended guitar charts always supply a block.
+- Since 1.0 the game's chord bend, vibrato, slide and sustain loops also run over slots 6/7. So the `CHNT`
+  entries are used, not only parsed.
 
 ## 7. Examples
 

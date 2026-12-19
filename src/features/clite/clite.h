@@ -22,7 +22,7 @@
 //  - GKL 0x77CE9F in GetGuitarStringCount 0x77CE50 (Lua): the answer for a guitar is the build count.
 //  - GKT 0x5B6098 in Play_Tuning_SetPlayerTargetTuning 0x5B6030 after Play_TargetTuningStore_Set
 //    (ESI = player, [EBP+8] = the Tuning JSON): desired count from the manifest keys (RsxrString6 -> 7,
-//    + RsxrString7 -> 8, else 6); when it changed and the caller is the song-select
+//    + RsxrString7 -> 8 and so on, else 6); when it changed and the caller is the song-select
 //    path (Play_SetPlayerTuningFromManifest), call Rnd_Guitar_EnsureForPlayer 0x596030 like the
 //    route buttons 0x597C80 do (then 0x4B24F0 for both slots). From a mode entry (kRetModeEntries: Session Mode,
 //    Guitarcade, Lessons, Technique hub) a guitar built with 7/8 is rebuilt with 6 the same way (door (b)).
@@ -37,12 +37,13 @@
 // publishes or restores it at song setup any more (features/publish/publish.h RsxrSong_WidenDetector: only the per-song
 // detector is widened).
 namespace rsxrclite {
-// Desired count from the manifest keys (8 only with RsxrString7 next to RsxrString6).
-unsigned Desired(bool has6, bool has7);
-// Extended bass (docs/ARCHITECTURE.md "Extended bass"): the bass build count from the manifest keys, 4 stock, 5 with
-// RsxrString4 (low B), 6 with RsxrString4 and RsxrString5 (high C). GKB writes it into the bass profile of the player
-// whose arrangement asked for it.
-unsigned BassDesired(bool has4, bool has5);
+// Desired guitar count from the manifest keys present (bit `slot` for rsxr::kSlotKeys[slot]): 6 plus every extra slot
+// from 6 up whose key is there (rsxr::CountFromKeys).
+unsigned Desired(uint32_t present);
+// Extended bass (docs/ARCHITECTURE.md "Extended bass"): the bass build count from the manifest keys present, 4 stock,
+// 5 with RsxrString4 (low B), 6 with RsxrString5 (high C) as well, and so on (rsxr::CountFromKeys). GKB writes it into
+// the bass profile of the player whose arrangement asked for it.
+unsigned BassDesired(uint32_t present);
 // The bass count GKB writes for player `player` (0/1) whose desired count is `desired`: 5/6, else 4 (stock); an
 // unknown player (> 1) gets 4.
 unsigned BassCountFor(unsigned desired, unsigned player);
@@ -112,6 +113,24 @@ const char* ModeEntry(uint32_t ret);
 //   stock: the instrument's stock count (6 guitar, 4 bass) a mode entry rebuilds back to.
 unsigned RebuildTarget(uint32_t ret, uint32_t player, unsigned want, unsigned was, bool tunerLive = false,
                        bool songLive = false, unsigned stock = 6);
+// A guitar whose neck GridBuild gave up on (RsxrPublish_NeckFailed) keeps that mark until the guitar object is freed,
+// and the count rules above rebuild only when the wanted count changes. So the next store treats a failed neck as
+// "built with 0 strings" and rebuilds at the same count. At most kMaxNeckRetries rebuilds in a row for one player (a
+// neck that fails every time must not rebuild at every song select); a store that finds a healthy neck starts over.
+constexpr unsigned kMaxNeckRetries = 3;
+// The built count GKT passes to RebuildTarget: `was`, or 0 when the neck failed and fewer than kMaxNeckRetries
+// rebuilds were tried (`retries`).
+unsigned BuiltCountForRebuild(unsigned was, bool neckFailed, unsigned retries);
+// The game keeps a ready guitar whose old and new profiles are equal (Rnd_Guitar_RebuildIfProfileChanged 0x595EA0,
+// CONFIRMED), and GKE reports "not equal" only for different string counts. So a retry at the same count needs a
+// one-shot force: GKT sets it for the storing player right before the rebuild and clears it right after.
+//   ForceNeckRebuild: the store rebuilds (target) at the count the failed guitar was built with (was).
+//   ProfilesDiffer: GKE's answer for the two profiles' counts a / b while the player's force flag is `force`.
+//   NeckRetriesAfter: the retry count after a store; a healthy neck starts over, and only a forced rebuild that the
+//   game really ran (EnsureForPlayer returned 1) counts against kMaxNeckRetries. A normal count change is no retry.
+bool ForceNeckRebuild(bool neckFailed, unsigned target, unsigned was);
+bool ProfilesDiffer(unsigned a, unsigned b, bool force);
+unsigned NeckRetriesAfter(unsigned retries, bool neckFailed, bool forced, bool rebuilt);
 // The tuning-list screen "TuningOptionsMenu" (factory 0x5D48F0 registered under that name at
 // 0x5D198E, vtable 0x11C2418, CONFIRMED static) stores the picked tuning in its select handler 0x745D90 and only then
 // opens the "Tuner" / "TunerMP" screen (0x5D1E90 after 0x4079D0 "Tuner"): 0x745E46 = the store of player 0, 0x745EC3
@@ -134,6 +153,9 @@ constexpr unsigned kTunerSlotCount = 4;
 // Number of player tuners of the manager `mgr` (0 = none) that hold a guitar (+2Ch != 0); SEH-guarded reads (an
 // unreadable manager counts as one: no rebuild). The first such guitar goes to *guitar when given.
 unsigned TunersHolding(uintptr_t mgr, uintptr_t* guitar = nullptr);
+// A player tuner of the game's tuner manager holds `guitar` (the tuner screen shows it); SEH-guarded, false when the
+// manager is missing or unreadable.
+bool TunerHolds(uintptr_t guitar);
 
 // Rnd_Headstock_LoadStringMeshes' loop count for an InstrumentInfo count n (GKH1/GKH2): at most the stock model's
 // string_size nodes, six on a guitar, four on a bass (instrument 2; an extended 5/6-string bass otherwise waits

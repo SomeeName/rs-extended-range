@@ -2,6 +2,7 @@
 #include "features/arrangements/coop_state.h"
 #include "test.h"
 #include <cstring>
+#include <string>
 
 TEST(arrangements_alt_slots_stop_at_the_four_authored_buttons) {
     CHECK(rsxrarr::AltSlotFits(0));
@@ -55,6 +56,79 @@ TEST(arrangements_label_tags_count_the_hidden_alternates) {
     CHECK(t[0] == 0);
     rsxrarr::LabelTag(0, 1, 7, t, sizeof t);  // outside a shown record
     CHECK(t[0] == 0);
+}
+
+// The edge markers are read by RSMods 2.0's "More than five arrangements" movie (arrangements.h). These strings are an
+// interface: leading space, parentheses, sign, decimal count, nothing else.
+TEST(arrangements_edge_marker_format_is_pinned_for_rsmods) {
+    char t[16];
+
+    CHECK(std::strcmp(rsxrarr::kMarkerFormat, " (%c%u)") == 0);
+    CHECK(rsxrarr::kMarkerAbove == '-');
+    CHECK(rsxrarr::kMarkerBelow == '+');
+    CHECK(std::strcmp(rsxrarr::kRedrawPad, " ") == 0);
+
+    rsxrarr::EdgeMarker(rsxrarr::kMarkerAbove, 2, t, sizeof t);
+    CHECK(std::strcmp(t, " (-2)") == 0);
+    rsxrarr::EdgeMarker(rsxrarr::kMarkerBelow, 12, t, sizeof t);
+    CHECK(std::strcmp(t, " (+12)") == 0);
+}
+
+namespace {
+// A port of RSMods 2.0's RsmArrReadLabel (las_songoptions.gfx, commit 02c7a74a): skip trailing spaces, then a final
+// ')', the last " (" after a non-empty name, a sign and a number. Returns the marker value (0 = none) and the name.
+int RsmodsReadLabel(const std::string& text, std::string& name) {
+    size_t end = text.size();
+
+    while (end > 0 && text[end - 1] == ' ') {
+        --end;
+    }
+
+    name = text.substr(0, end);
+    if (end == 0 || text[end - 1] != ')') {
+        return 0;
+    }
+
+    const size_t at = text.rfind(" (", end);
+
+    if (at == std::string::npos || at == 0 || (text[at + 2] != '+' && text[at + 2] != '-')) {
+        return 0;
+    }
+
+    const std::string number = text.substr(at + 3, end - 1 - (at + 3));
+
+    if (number.empty() || number.find_first_not_of("0123456789") != std::string::npos) {
+        return 0;
+    }
+
+    name = text.substr(0, at);
+
+    return (text[at + 2] == '-' ? -1 : 1) * std::stoi(number);
+}
+
+std::string Labelled(const char* name, uint32_t slot, uint32_t offset, uint32_t alternates, bool rebuild) {
+    char tag[16];
+
+    rsxrarr::LabelTag(slot, offset, alternates, tag, sizeof tag);
+
+    std::string text = std::string(name) + tag;
+
+    return rebuild ? text + rsxrarr::kRedrawPad : text;
+}
+}  // namespace
+
+TEST(arrangements_edge_markers_parse_as_rsmods_reads_them) {
+    std::string name;
+
+    // 10 alternates at offset 3: three above, three below. Page entry and a rebuild (trailing space) read the same.
+    for (bool rebuild : {false, true}) {
+        CHECK_EQ(RsmodsReadLabel(Labelled("Alt. Lead", 1, 3, 10, rebuild), name), -3);
+        CHECK(name == "Alt. Lead");
+        CHECK_EQ(RsmodsReadLabel(Labelled("Bass (Pick)", 4, 3, 10, rebuild), name), 3);
+        CHECK(name == "Bass (Pick)");
+        CHECK_EQ(RsmodsReadLabel(Labelled("Rhythm", 2, 3, 10, rebuild), name), 0);
+        CHECK(name == "Rhythm");
+    }
 }
 
 TEST(arrangements_coop_short_lists_are_not_windowed) {

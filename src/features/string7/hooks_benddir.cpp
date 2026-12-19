@@ -9,6 +9,7 @@
 // Light mid-hooks (per gem on the note highway, integer only; LIGHT_CALLBACKS in tools/tests/emu_harness.py). The
 // old stubs left the flags of their own `add [esp],n` at the join; no continuation reads them
 // (tools/tests/test_midhook_cold.py, contract "free").
+#include "features/nslot/nslot.h"
 #include "model/instrument.h"
 #include "platform/midhook.h"
 #include <cstdint>
@@ -30,9 +31,17 @@ bool Added(uint32_t s) {
     return s == kString6 || s == kString6 + 1;
 }
 
+// The chord sustain builder 0x7A7770's frame (BD5).
+constexpr uint32_t kChordMode0Count = 0x1BC;        // [ebp-1BCh]: u32 count of bent strings with perStringMode 0
+constexpr uint32_t kChordGuitar = 0x1C0;            // [ebp-1C0h]: Rnd_Guitar*
+constexpr uint32_t kChordFrets = 0x1C4;             // [ebp-1C4h]: the template's frets, T8 frets[] (site CT1)
+constexpr uint32_t kMaskBend = 0x1000;              // ChordNotes mask: the string bends
+constexpr uint8_t kFretUnused = 0xFF;               // template fret: the string is not in the chord
+constexpr uint32_t kModeTreble = 0, kModeBass = 1;  // perStringMode values the vote counts
+
 // String 0's perStringMode of an InstrumentInfo.
 uint32_t Mode0(uint32_t info) {
-    return Dword(info + 0x20);
+    return Dword(info + rsxr::kInfoStringMode);
 }
 }  // namespace
 
@@ -88,4 +97,29 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_BD4(RsxrMid::Context& c) 
     c.eax = Mode0(c.edx);
     *reinterpret_cast<uint32_t*>(c.ebp - 0x18) = c.eax;
     c.jump = uint32_t(g_rsxr_resume_BD4) + 0x20;
+}
+
+// 0x7A7842, after the vote loop, at `cmp [ebp-1BCh],edi` (replayed after the callback). ECX = ChordNotes (C8 record),
+// EDI = mode-1 count. The extra slots run to the template's slot count (T8 +78h), so a six-string chord adds nothing.
+extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_BD5(RsxrMid::Context& c) {
+    const uint32_t frets = Dword(c.ebp - kChordFrets);
+    uint32_t slots = RsxrMid::Byte(frets - rsxrns::kT8Frets + rsxrns::kT8Slots);
+
+    if (slots > uint32_t(rsxrns::kSlots)) {
+        slots = uint32_t(rsxrns::kSlots);
+    }
+
+    for (uint32_t s = kString6; s < slots; ++s) {
+        if (RsxrMid::Byte(frets + s) == kFretUnused || !(Dword(c.ecx + rsxrns::kC8Mask + 4 * s) & kMaskBend)) {
+            continue;
+        }
+
+        const uint32_t mode = Mode0(Dword(Dword(c.ebp - kChordGuitar) + rsxr::kGuitarInfo));
+
+        if (mode == kModeTreble) {
+            ++*reinterpret_cast<uint32_t*>(c.ebp - kChordMode0Count);
+        } else if (mode == kModeBass) {
+            ++c.edi;
+        }
+    }
 }

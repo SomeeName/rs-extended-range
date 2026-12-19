@@ -3,9 +3,11 @@
 #include "backends/imgui_impl_win32.h"
 #include "d3d/present.h"
 #include "features/arrangements/arrangements.h"
+#include "features/colours/colours.h"
 #include "features/extras/extras.h"
 #include "imgui.h"
 #include "overlay/capture.h"
+#include "overlay/hotkey.h"
 #include "overlay/overlaycmd.h"
 #include "overlay/ui.h"
 #include "platform/config.h"
@@ -13,7 +15,9 @@
 #include "platform/settings.h"
 #include "platform/xinputmodule.h"
 #include <cstring>
+#include <cwchar>
 #include <d3d9.h>
+#include <iterator>
 #include <string>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -379,8 +383,10 @@ void OnPresent(IDirect3DDevice9* dev) {
 
     if (!g_renderTid) {
         g_renderTid = GetCurrentThreadId();
+        char key[16];
+
         RsxrLog("overlay: first Present on thread %lu (hotkey %s = VK %02X)", g_renderTid,
-                RsxrSet_Text("overlay.hotkey"), unsigned(g_hotkey));
+                RsxrHotkey_Name(g_hotkey, key, sizeof key), unsigned(g_hotkey));
     }
 
     if (!g_wndTried) {
@@ -419,6 +425,71 @@ void BeforeReset(IDirect3DDevice9*) {
 void AfterReset(IDirect3DDevice9*, HRESULT hr) {
     RsxrLog("overlay: device Reset -> %08lX (ImGui objects are recreated at the next frame)", hr);
 }
+
+// RSMods.ini's key bindings when RSMods is the installed proxy next to rsxr.ini, else none.
+RsxrRsmodsKeys ReadRsmodsKeys(const wchar_t* iniPath) {
+    RsxrRsmodsKeys keys;
+    std::wstring dir(iniPath);
+
+    dir.resize(dir.find_last_of(L"\\/") + 1);  // npos + 1: no folder, no RSMods
+    const std::wstring rsmods = rsxrrsmods::IniIn(dir);
+
+    if (rsmods.empty()) {
+        return keys;
+    }
+
+    const auto narrow = [](const wchar_t* w) {
+        char a[256] = {};
+
+        WideCharToMultiByte(CP_UTF8, 0, w, -1, a, int(sizeof a), nullptr, nullptr);
+
+        return std::string(a);
+    };
+    static wchar_t buf[16384];  // startup worker only
+
+    for (const wchar_t* section : {L"Keybinds", L"Audio Keybindings"}) {
+        const DWORD n = GetPrivateProfileSectionW(section, buf, DWORD(std::size(buf)), rsmods.c_str());
+
+        for (const wchar_t* line = buf; n && *line; line += wcslen(line) + 1) {
+            const wchar_t* eq = wcschr(line, L'=');
+
+            if (eq) {
+                keys.binds.emplace_back(narrow(std::wstring(line, eq).c_str()), narrow(eq + 1));
+            }
+        }
+    }
+
+    wchar_t on[16] = {};
+
+    GetPrivateProfileStringW(L"Toggle Switches", L"SettingsMenuEnabled", L"", on, DWORD(std::size(on)), rsmods.c_str());
+    keys.menuOn = RsxrHotkey_IsOn(narrow(on));
+
+    return keys;
+}
+
+// RSMods 2.0 opens its settings window with F9 too: take the first free fallback key for this session.
+void AvoidRsmodsKeys(const wchar_t* iniPath) {
+    const RsxrHotkeyPick pick = RsxrHotkey_Pick(g_hotkey, ReadRsmodsKeys(iniPath));
+    char want[16], use[16];
+
+    if (pick.conflict.empty()) {
+        return;
+    }
+
+    RsxrHotkey_Name(g_hotkey, want, sizeof want);
+    RsxrHotkey_Name(pick.vk, use, sizeof use);
+
+    if (pick.vk == g_hotkey) {
+        RsxrLog("overlay: hotkey %s is RSMods' %s key, and RSMods binds F6, F7, F8 and F11 too; keeping %s (set "
+                "[overlay] hotkey to choose another)",
+                want, pick.conflict.c_str(), want);
+        return;
+    }
+
+    RsxrLog("overlay: hotkey %s is RSMods' %s key; using %s this session (set [overlay] hotkey to choose another)",
+            want, pick.conflict.c_str(), use);
+    g_hotkey = pick.vk;
+}
 }  // namespace
 
 void RsxrOverlay_Configure(const wchar_t* iniPath) {
@@ -434,6 +505,9 @@ void RsxrOverlay_Configure(const wchar_t* iniPath) {
             RsxrSet_Text("overlay.hotkey"), vk ? "" : " (INVALID, F9 used)", int(RsxrSet_Bool("overlay.open")),
             double(RsxrSet_Float("overlay.scale")),
             g_enabled ? "in-game overlay (Present/Reset hooks once the device is found)" : "off (no hooks)");
+    if (g_enabled) {
+        AvoidRsmodsKeys(iniPath);
+    }
 }
 
 bool RsxrOverlay_Enabled() {

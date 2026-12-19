@@ -45,7 +45,7 @@ TEST(model_guitar_info_reads_the_info_pointer) {
 }
 
 // Catches: the bass neighbour table pointing an extended string at a missing stock string (>= 4) or a stock string
-// away from itself; the low B must sit next to the E, the high C next to the G.
+// away from itself; the low strings (B, F#) must sit next to the E, the high ones (C, F) next to the G.
 TEST(model_bass_neighbour_table) {
     for (unsigned s = 0; s < rsxr::kStockBassStrings; ++s) {
         CHECK_EQ(static_cast<unsigned>(rsxr::kBassNeighbour[s]), s);
@@ -53,7 +53,9 @@ TEST(model_bass_neighbour_table) {
 
     CHECK_EQ(static_cast<unsigned>(rsxr::kBassNeighbour[4]), 0u);
     CHECK_EQ(static_cast<unsigned>(rsxr::kBassNeighbour[5]), 3u);
-    CHECK_EQ(sizeof rsxr::kBassNeighbour, size_t{rsxr::kMaxBassSlots});
+    CHECK_EQ(static_cast<unsigned>(rsxr::kBassNeighbour[6]), 0u);
+    CHECK_EQ(static_cast<unsigned>(rsxr::kBassNeighbour[7]), 3u);
+    CHECK_EQ(sizeof rsxr::kBassNeighbour, size_t{rsxr::kBassTuningSlots});
 }
 
 // Catches: swapped bass / guitar limits, and GuitarStrings accepting a corrupt tuning size (0, 9, a bass count).
@@ -112,4 +114,45 @@ TEST(model_open_midi_of_the_extended_strings) {
     CHECK_EQ(rsxr::kGuitarOpenMidi[7], rsxr::kGuitarOpenMidi[6] - 5);
     CHECK_EQ(rsxr::kBassOpenMidi[4], rsxr::kBassOpenMidi[0] - 5);
     CHECK_EQ(rsxr::kBassOpenMidi[5], rsxr::kBassOpenMidi[3] + 5);
+    CHECK_EQ(rsxr::kGuitarOpenMidi[8], rsxr::kGuitarOpenMidi[7] - 5);  // C#1
+    CHECK_EQ(rsxr::kGuitarOpenMidi[9], rsxr::kGuitarOpenMidi[8] - 5);  // G#0
+    CHECK_EQ(rsxr::kBassOpenMidi[6], rsxr::kBassOpenMidi[4] - 5);      // F#0
+    CHECK_EQ(rsxr::kBassOpenMidi[7], rsxr::kBassOpenMidi[5] + 5);      // F3
+}
+
+// Catches: a slot order that puts a string out of pitch order. For every count the tuning tables describe, the
+// strings counted from the thickest must rise in pitch, use each slot below the count once, and keep the stock
+// strings in their stock slots.
+TEST(model_slot_order_follows_the_pitch) {
+    for (int bass = 0; bass < 2; ++bass) {
+        const int* open = bass ? rsxr::kBassOpenMidi : rsxr::kGuitarOpenMidi;
+        const int stock = int(rsxr::StockStrings(bass != 0));
+        const int table = int(bass ? rsxr::kBassTuningSlots : rsxr::kGuitarTuningSlots);
+
+        for (int count = stock; count <= table; ++count) {
+            unsigned used = 0;
+            int last = -1;
+
+            for (int i = 0; i < count; ++i) {
+                const int slot = rsxr::SlotOrder(bass != 0, count, i);
+
+                CHECK(slot >= 0 && slot < count);
+                CHECK(open[slot] > last);
+                last = open[slot];
+                used |= 1u << slot;
+            }
+
+            CHECK_EQ(used, (1u << count) - 1);
+            CHECK_EQ(rsxr::SlotOrder(bass != 0, count, count), -1);
+        }
+
+        CHECK_EQ(rsxr::SlotOrder(bass != 0, table + 1, 0), -1);
+        CHECK_EQ(rsxr::SlotOrder(bass != 0, stock - 1, 0), -1);
+    }
+
+    CHECK_EQ(rsxr::SlotOrder(false, 10, 0), 9);  // G#0
+    CHECK_EQ(rsxr::SlotOrder(false, 10, 3), 6);  // B1
+    CHECK_EQ(rsxr::SlotOrder(true, 8, 0), 6);    // F#0
+    CHECK_EQ(rsxr::SlotOrder(true, 8, 7), 7);    // F3
+    CHECK_EQ(rsxr::SlotOrder(true, 7, 6), 5);    // C3
 }

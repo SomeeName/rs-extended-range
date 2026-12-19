@@ -1,6 +1,7 @@
 // The ports' prerequisites and the played-note classification over the published count (logic, values in and out).
 #include "features/publish/publish.h"
 #include "features/pitch/pitch.h"
+#include "model/slots.h"
 #include <cstring>
 
 namespace rsxrpub {
@@ -22,7 +23,7 @@ bool PublicationReady() {
 }
 
 int Classify(uint8_t* r, const int16_t* t, unsigned n, int midi, int initial) {
-    if (!r || !t || n < 6 || n > 8) {
+    if (!r || !t || n < rsxr::kStockGuitarStrings || n > rsxr::kMaxGuitarSlots) {
         return initial;
     }
 

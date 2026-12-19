@@ -21,7 +21,7 @@
 
 | Requirement | Notes |
 |---|---|
-| Tools | Windows, Visual Studio Build Tools (v145, Win32), PowerShell, Git and `uv` (the Python dependencies come from `pyproject.toml`). |
+| Tools | The build tools from [DEVELOPMENT.md](DEVELOPMENT.md#build-and-test), plus Git. The Python dependencies come from `pyproject.toml`. |
 | Clean checkout | Commit the release changes and the changelog first. Untracked files also make the checkout dirty. Ignored build outputs and `dist/` are allowed. |
 | Changelog | `-Version` must match a `##` heading in [CHANGELOG.md](release/CHANGELOG.md) exactly, for example `1.0.0-beta.4`. Bracketed headings and a ` - date` suffix are also accepted. Missing, duplicate or empty sections fail before building. |
 | Tag | The tag is `v<version>`. An existing local tag fails before building. If the checkout may be missing remote tags, fetch the tags first. |
@@ -57,8 +57,8 @@ The script runs these in order and stops at the first failure:
 3. `uv run python tools\sitecheck.py`. It needs a local analysis copy of your own game executable (see
    [DEVELOPMENT.md](DEVELOPMENT.md#build-and-test)).
 4. `uv run python tools\check_exports.py bin\Release\dinput8.dll`.
-5. `scripts\package.ps1`. It builds again, refuses game/Ubisoft files and checks the archive
-   against an allowlist.
+5. `scripts\package.ps1`. It builds again, refuses game/Ubisoft files and checks the archive against an
+   allowlist.
 
 > [!WARNING]
 > Do not bypass the package script's refusal and allowlist checks.
@@ -74,8 +74,10 @@ All outputs are ignored by Git:
 | `dist/release-notes-<version>.md` | Only the requested changelog section, including its heading and any subheadings. |
 
 At the end, the script prints the exact PowerShell commands for publishing. Review them and the artifacts.
-Both commands pin the current full commit hash. The GitHub command uses the extracted notes as the release body and
-attaches the zip, checksums and notes.
+
+- Both commands pin the current full commit hash.
+- The GitHub command uses the extracted notes as the release body.
+- It attaches the zip, checksums and notes.
 
 ## Publishing explicitly
 
@@ -83,37 +85,44 @@ attaches the zip, checksums and notes.
 .\scripts\release.ps1 -Version 1.0.0-beta.4 -Publish
 ```
 
-You cannot combine `-Publish` and `-DryRun`. Publishing does these steps:
+You can't combine `-Publish` and `-DryRun`. Publishing does these steps:
 
 1. Reruns the preparation.
-2. Checks that the tag is absent on `origin` (and fails if the remote cannot be checked).
+2. Checks that the tag is absent on `origin`. It fails if the remote can't be checked.
 3. Checks `gh` authentication.
 4. Creates a local annotated tag.
-5. Runs `gh release create`. GitHub creates the remote tag at the specified commit. There is no
-   `git push` step, and no branch is pushed.
+5. Runs `gh release create`. GitHub creates the remote tag at the specified commit. There is no `git push` step,
+   and no branch is pushed.
 
-Requirements and failure handling:
+Before you publish:
 
-- The commit must already exist on GitHub, and `origin` and `gh` must refer to the intended repository.
+- The commit must already exist on GitHub.
+- `origin` and `gh` must refer to the intended repository.
+
+If something fails:
+
 - If GitHub publication fails after tagging, the script deletes the local tag again. Inspect the failure and the
   local/remote state before retrying.
 - The script refuses existing tags and does not overwrite an existing release.
 
 ### The public tree
 
-The public repository gets one commit per release. Its tree has every tracked file of the private repository,
-except the maintainer's private-only files (internal plans, handover notes and the tooling that lists them).
+The public repository gets one commit per release. Its tree has every tracked file of the private repository. The
+maintainer's private-only files are left out: internal plans, handover notes and the tooling that lists them.
 
 ### Pull requests on the public repository
 
 Outside contributors open pull requests on the public repository, and accepted ones are merged there. The release
-commit replaces the public tree with the private one, so a merged change that is not in the private repository would
-be undone by the next release. Bring each one over (`git apply` its diff on a private branch, keeping the
-contributor as the commit author), and before every release check a clone of the public repository:
+commit replaces the public tree with the private one. So a merged change that is not in the private repository
+would be undone by the next release.
 
-```powershell
-uv run python tools\public_merged.py <public clone>
-```
+1. Bring each merged change over. `git apply` its diff on a private branch, and keep the contributor as the commit
+   author.
+2. Before every release, check a clone of the public repository:
 
-It lists the public commits since the last "Update to v..." commit as `present`, `missing` or `unclear` (changed
-again since, compare by hand) and fails unless all are present.
+    ```powershell
+    uv run python tools\public_merged.py <public clone>
+    ```
+
+The tool lists the public commits since the last "Update to v..." commit as `present`, `missing` or `unclear`.
+`unclear` means the commit was changed again since. Compare those by hand. The tool fails unless all are present.

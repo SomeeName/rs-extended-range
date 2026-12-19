@@ -126,7 +126,15 @@ extern "C" int __cdecl RsxrApi_Init(const RsxrHostConfig* cfg) {
     const wchar_t* ini = g_host.ini.c_str();
 
     // [debug] log_redact=0 keeps user, profile path and computer name in the log (our own debugging only).
-    RsxrLog_Open(g_host.dir + L"rsxr.log", GetPrivateProfileIntW(L"debug", L"log_redact", 1, ini) != 0);
+    // An invalid value keeps redaction on, because the log may be shared. The log is not open yet when the read
+    // reports it, so it is logged again below.
+    bool redactInvalid = false;
+
+    RsxrLog_Open(g_host.dir + L"rsxr.log",
+                 RsxrConfig_ReadInt(L"debug", L"log_redact", 1, ini, 1, 1, &redactInvalid) != 0);
+    if (redactInvalid) {
+        RsxrLog("config: [debug] log_redact in rsxr.ini is not 0 or 1; keeping the log redacted until fixed");
+    }
     if (IsLearnAndPlay()) {
         Rsxr_UnhookNtProtectOnLoad(L"RS_ASIO.dll");  // before RS ASIO loads; see ntprotect_unhook.h
     }

@@ -1,197 +1,144 @@
-// RSMods note ramps (render thread only). With custom string colours / Extended Range, RSMods binds its own
-// 256x128 ramp on stage 1 after the game bound the stock one (its DrawIndexedPrimitive / DrawPrimitive hooks).
-// Its rows 7 / 15 hold fixed greys, so string 6 (V6) would show grey. Each such texture gets its own copy with
-// string 6's lines repainted (same RsxrRamp_Build + self-check as the stock ramps). We hold a reference on the
-// source, so its address cannot be reused while it is cached: a rebuilt RSMods texture is a new address.
-// Refused textures are cached too (ours = nullptr), so each is read once.
+// RSMods note ramps (render thread only). With custom string colours, Extended Range, separate note colours or rainbow
+// notes, RSMods binds its own 256x128 ramp on stage 1 after the game bound the stock one (its DrawIndexedPrimitive /
+// DrawPrimitive hooks call SetTexture through our hook). Its rows 7 / 15 hold fixed greys (or, under rainbow notes,
+// string 5's hue), so the extra strings would show that row. Each such ramp gets its band lines painted in place at
+// its first bind, before the draw that follows (same RsxrRamp_Build + self-check + read-back as the stock ramps).
+// The texture itself remembers that it is done: a private data tag holding the colour generation it was painted with.
+// A ramp RSMods builds anew is a new texture without the tag, even at a reused address, and a colour change makes every
+// tag stale, so nothing is cached here and no reference is held.
 #include "d3d/swap_foreign.h"
 #include "d3d/hookutil.h"
 #include "d3d/iids.h"
 #include "d3d/swap.h"
-#include "d3d/swap_hook.h"
 #include "d3d/swap_ramp.h"
 #include "d3d/swap_texio.h"
 #include "features/colours/colours.h"
-#include "model/groups.h"
 #include <cstdio>
-#include <vector>
 
 namespace {
 using namespace rsxrswap;
 using rsxrd3d::LogQuiet;
-// More than kForeignMax distinct RSMods ramps within kForeignWindowMs (rainbow notes) switch the copies off. A window,
-// not a session count: RSMods builds new ramps on every colour change, which over many songs passed any fixed count.
-constexpr unsigned kForeignSlots = 8, kForeignMax = 32;
-constexpr DWORD kForeignWindowMs = 10000;
+constexpr DWORD kRsmodsStage = 1;  // RSMods binds its note ramps on stage 1 (D3DHooks.cpp)
+// RSMods' ramps: D3DXCreateTexture(256, 128, 1 level, A8R8G8B8, MANAGED), no usage (RSMods D3D.cpp).
+constexpr UINT kRampW = 256, kRampH = 128;
+// One first-sight line per RSMods ramp up to this many (rainbow notes make 180 of them), then one line saying so.
+constexpr unsigned kMaxLogLines = 48;
+constexpr size_t kWhyLen = 200, kDescLen = 320;
 
-struct Foreign {
-    IDirect3DTexture9* src;   // RSMods' texture (our reference)
-    IDirect3DTexture9* ours;  // the copy, nullptr = refused (pass-through)
-    DWORD lastUse;
+// {5C0A4E1D-7B2F-4D6A-9E31-2A846F11C358}: our private data on an RSMods ramp.
+const GUID kPaintTag = {0x5C0A4E1D, 0x7B2F, 0x4D6A, {0x9E, 0x31, 0x2A, 0x84, 0x6F, 0x11, 0xC3, 0x58}};
+
+struct Tag {
+    uint32_t generation;  // g_ramp.colourGeneration of the last attempt
+    uint32_t painted;     // 1: painted, 0: left as it is
 };
 
 struct ForeignState {
-    Foreign slots[kForeignSlots];
-    unsigned seen;      // distinct textures processed since windowStart
-    DWORD windowStart;  // GetTickCount of the first of them
-    bool off;           // too many distinct textures (e.g. RSMods rainbow notes): pass-through from then on
+    unsigned painted, left, logLines;
 } g_foreign;
 
-void ForgetBound(IDirect3DBaseTexture9* ours) {
-    for (auto& b : g_hook.bound) {
-        if (ours && b.ours == ours) {
-            b = {};
-        }
+bool ReadTag(IDirect3DBaseTexture9* tex, Tag* tag) {
+    DWORD size = sizeof *tag;
+
+    return SUCCEEDED(tex->GetPrivateData(kPaintTag, tag, &size)) && size == sizeof *tag;
+}
+
+void Log(bool first, IDirect3DBaseTexture9* tex, const Inspection& in, bool ok, const char* why) {
+    if (!first && ok) {
+        return;
+    }
+    if (g_foreign.logLines > kMaxLogLines) {
+        return;
+    }
+
+    if (++g_foreign.logLines > kMaxLogLines) {
+        LogQuiet("ramp: more than %u RSMods ramps seen (rainbow notes?): further RSMods ramp lines not logged",
+                 kMaxLogLines);
+        return;
+    }
+
+    char desc[kDescLen];
+
+    Describe(in, desc, sizeof desc);
+    if (ok) {
+        LogQuiet("ramp: RSMods ramp %p: %s; %s; painted, read-back ok (%06X / %06X)", static_cast<void*>(tex), desc,
+                 RsxrRamp_KindName(in.kind), unsigned(g_ramp.cfg.rgb[0]), unsigned(g_ramp.cfg.rgb[1]));
+    } else {
+        LogQuiet("ramp: RSMods ramp %p: %s; %s; not painted: %s", static_cast<void*>(tex), desc,
+                 RsxrRamp_KindName(in.kind), why);
     }
 }
 
-void ReleaseForeign(Foreign& f) {
-    ForgetBound(f.ours);
-    if (f.ours) {
-        f.ours->Release();
-    }
-    if (f.src) {
-        f.src->Release();
-    }
-    f = {};
-}
-
-void ReleaseAllForeign() {
-    for (auto& f : g_foreign.slots) {
-        ReleaseForeign(f);
-    }
-}
-
-// Builds the copy of an RSMods ramp, or nullptr (why). Only ramps whose rows 7 and 15 are grey (RSMods' fixed
-// rows for strings 6/7) qualify. RSMods' GDI+ rows are not uniform line by line (in game: non-uniform-rows=16);
-// the self-check still requires every line outside the V6 taps to stay as it was.
-IDirect3DTexture9* BuildForeign(IDirect3DDevice9* dev, IDirect3DTexture9* t, const D3DSURFACE_DESC& d, char* why,
-                                size_t whyLen) {
-    const unsigned levels = t->GetLevelCount();
-    std::vector<RsxrImage> src(levels);
-
-    if (!ReadLevels(t, src, why, whyLen)) {
-        return nullptr;
+// Paints t's band lines; false (why) when it is not an RSMods note ramp or the paint failed.
+bool Paint(IDirect3DTexture9* t, Inspection& in, char* why, size_t whyLen) {
+    if (!Inspect(t, in, why, whyLen)) {
+        return false;
     }
 
-    const RsxrRowStats rs = RsxrRamp_RowStats(src[0]);
-
-    if (!rs.grey7 || !rs.grey15) {
-        std::snprintf(why, whyLen, "not a ramp with grey rows 7/15 (non-uniform-rows=%u grey7=%d grey15=%d)",
-                      rs.nonUniformRows, int(rs.grey7), int(rs.grey15));
-        return nullptr;
+    if (in.kind == RsxrRampKind::Other) {
+        std::snprintf(why, whyLen, "rows 7/15 are neither grey nor string 5's");
+        return false;
     }
 
-    CheckedBuild cb;
+    PaintReport rep;
 
-    if (!BuildChecked(src, g_ramp.cfg.rgb, cb, why, whyLen)) {
-        return nullptr;
-    }
-
-    IDirect3DTexture9* ours = nullptr;
-
-    if (MakeCopy(dev, d, levels, cb.build.levels, &ours, why, whyLen) != CopyResult::Ok) {
-        return nullptr;
-    }
-
-    return ours;
+    return PaintInPlace(t, in, g_ramp.cfg.rgb, rep, why, whyLen);
 }
 }  // namespace
 
 namespace rsxrswap {
-// Render thread, stage 1, not a stock candidate: an RSMods ramp gets its copy bound instead.
-IDirect3DBaseTexture9* OnForeign(IDirect3DDevice9* dev, DWORD stage, IDirect3DBaseTexture9* tex) {
-    if (!g_ramp.cfg.rsmods || g_foreign.off || stage != 1 || dev != g_hook.vt.dev || g_rsxr_v6[0] == 0.0f) {
-        return tex;
+void OnForeign(DWORD stage, IDirect3DBaseTexture9* tex) {
+    if (!g_ramp.cfg.rsmods || stage != kRsmodsStage) {
+        return;
     }
 
-    Foreign* hit = nullptr;
+    Tag tag{};
+    const bool tagged = ReadTag(tex, &tag);
 
-    for (auto& f : g_foreign.slots) {
-        if (f.src && static_cast<IDirect3DBaseTexture9*>(f.src) == tex) {
-            hit = &f;
-            break;
-        }
+    if (tagged && tag.generation == g_ramp.colourGeneration) {
+        return;  // painted (or left) with the current colours
     }
 
-    if (!hit) {
-        IDirect3DTexture9* t = nullptr;
-        if (FAILED(tex->QueryInterface(kRsxrIID_Texture9, reinterpret_cast<void**>(&t))) || !t) {
-            return tex;
-        }
-
-        D3DSURFACE_DESC d{};
-
-        // Cheap filter first (every stage-1 bind passes here): RSMods creates its ramps 256x128 A8R8G8B8 MANAGED
-        // (D3D::GenerateTexture / GenerateExactColorTexture); the game's own ramps are X8R8G8B8 or DXT and are
-        // handled as candidates only (a stock ramp the worker has not listed yet stays stock).
-        if (FAILED(t->GetLevelDesc(0, &d)) || d.Width != 256 || d.Height != 128 || d.Format != D3DFMT_A8R8G8B8 ||
-            d.Pool != D3DPOOL_MANAGED || d.Usage) {
-            t->Release();
-            return tex;
-        }
-
-        const DWORD now = GetTickCount();
-
-        if (!g_foreign.seen || now - g_foreign.windowStart > kForeignWindowMs) {
-            g_foreign.seen = 0;
-            g_foreign.windowStart = now;
-        }
-
-        if (++g_foreign.seen > kForeignMax) {
-            t->Release();
-            ReleaseAllForeign();
-            g_foreign.off = true;
-            LogQuiet(
-                "ramp: more than %u RSMods note ramps in %u s (rainbow notes?): string 6 keeps RSMods' row from now "
-                "on",
-                kForeignMax, unsigned(kForeignWindowMs / 1000));
-            return tex;
-        }
-
-        char why[160] = {};
-        IDirect3DTexture9* ours = BuildForeign(dev, t, d, why, sizeof why);
-
-        hit = &g_foreign.slots[0];
-
-        for (auto& f : g_foreign.slots) {
-            if (!f.src) {
-                hit = &f;
-                break;
-            }
-
-            if (f.lastUse < hit->lastUse) {
-                hit = &f;
-            }
-        }
-
-        ReleaseForeign(*hit);
-        *hit = {t, ours, 0};  // keeps t's reference
-
-        if (ours) {
-            LogQuiet("ramp: RSMods ramp %p (levels=%u) -> copy %p with string 6 %06X / %06X", static_cast<void*>(tex),
-                     t->GetLevelCount(), static_cast<void*>(ours), unsigned(g_ramp.cfg.rgb[0]),
-                     unsigned(g_ramp.cfg.rgb[1]));
-        } else {
-            LogQuiet("ramp: RSMods ramp %p (levels=%u) left alone: %s", static_cast<void*>(tex), t->GetLevelCount(),
-                     why);
-        }
+    IDirect3DTexture9* t = nullptr;
+    if (FAILED(tex->QueryInterface(kRsxrIID_Texture9, reinterpret_cast<void**>(&t))) || !t) {
+        return;
     }
 
-    hit->lastUse = GetTickCount();
-    if (!hit->ours) {
-        return tex;
+    D3DSURFACE_DESC d{};
+
+    // Cheap filter first (every stage-1 bind of an untagged texture passes here). The game's own ramps are candidates
+    // (swap_ramp.cpp); a stock ramp the worker has not listed yet is not RSMods' and fails the content test.
+    if (FAILED(t->GetLevelDesc(0, &d)) || d.Width != kRampW || d.Height != kRampH || d.Format != D3DFMT_A8R8G8B8 ||
+        d.Pool != D3DPOOL_MANAGED || d.Usage) {
+        t->Release();
+        return;
     }
 
-    g_hook.bound[stage] = {tex, hit->ours};
-    RsxrRamp_CountSwap();
+    char why[kWhyLen] = {};
+    Inspection in;
+    const bool ok = Paint(t, in, why, sizeof why);
+    const Tag now{g_ramp.colourGeneration, ok ? 1u : 0u};
 
-    return hit->ours;
+    t->SetPrivateData(kPaintTag, &now, sizeof now, 0);
+    t->Release();
+    if (in.read && in.kind != RsxrRampKind::Other) {
+        RsxrRamp_CountPaint(ok);
+    }
+    if (!tagged) {
+        ++(ok ? g_foreign.painted : g_foreign.left);
+    }
+    Log(!tagged, tex, in, ok, why);
+}
+
+unsigned ForeignPainted() {
+    return g_foreign.painted;
+}
+
+unsigned ForeignLeft() {
+    return g_foreign.left;
 }
 
 void ResetForeign() {
-    ReleaseAllForeign();
-    g_foreign.seen = 0;
-    g_foreign.off = false;
+    g_foreign = {};
 }
 }  // namespace rsxrswap

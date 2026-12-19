@@ -113,3 +113,34 @@ TEST(headstock8_extra_peg_palette_is_the_eighth_string_colour) {
     CHECK_EQ(buf[5], 1.0f);
     rsxrcolour::SetPalette8(saved);
 }
+
+TEST(headstock8_stock_in_line_frames_seat_the_extra_pegs_past_the_tip) {
+    using rsxrhead::InLineStep;
+    float inLine[6][3], step[3];
+
+    for (int s = 0; s < 6; ++s) {
+        inLine[s][0] = 10.0f - 1.5f * float(s);
+        inLine[s][1] = 2.0f + 0.25f * float(s);
+        inLine[s][2] = 0.5f;
+    }
+
+    CHECK(InLineStep(inLine, 6, step));
+    CHECK_EQ(step[0], -1.5f);
+    CHECK_EQ(step[1], 0.25f);
+    CHECK_EQ(step[2], 0.0f);
+
+    float threeThree[6][3] = {{0, 0, 0}, {1, 0, 0}, {2, 0, 0}, {0, 3, 0}, {1, 3, 0}, {2, 3, 0}};
+
+    CHECK(!InLineStep(threeThree, 6, step));  // 3+3: no natural seat
+
+    float same[6][3] = {};
+
+    CHECK(!InLineStep(same, 6, step));   // no step at all
+    CHECK(InLineStep(inLine, 4, step));  // a stock 4-in-line bass frame: the same step from its 4th locator
+    CHECK_EQ(step[0], -1.5f);
+
+    float twoTwo[4][3] = {{0, 0, 0}, {1, 0, 0}, {0, 3, 0}, {1, 3, 0}};
+
+    CHECK(!InLineStep(twoTwo, 4, step));  // 2+2 bass: no natural seat
+    CHECK(!InLineStep(inLine, 1, step));  // one locator: no step
+}

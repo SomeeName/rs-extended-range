@@ -4,15 +4,19 @@
 #include <cstring>
 
 namespace rsxrarr {
+void EdgeMarker(char sign, uint32_t count, char* out, size_t n) {
+    std::snprintf(out, n, kMarkerFormat, sign, count);
+}
+
 void LabelTag(uint32_t slot, uint32_t offset, uint32_t alternates, char* out, size_t n) {
     out[0] = 0;
 
     const uint32_t below = alternates > offset + kAltSlots ? alternates - offset - kAltSlots : 0;
 
     if (slot == 1 && offset > 0) {
-        std::snprintf(out, n, " (-%u)", offset);
+        EdgeMarker(kMarkerAbove, offset, out, n);
     } else if (slot == kAltSlots && below > 0) {
-        std::snprintf(out, n, " (+%u)", below);
+        EdgeMarker(kMarkerBelow, below, out, n);
     }
 }
 

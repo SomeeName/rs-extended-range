@@ -102,7 +102,7 @@ def test_loaded_serializer_tail_real_output(emus, count, pointer_kind):
             assert values == {}
         else:
             assert values["StartFret"] == 12 and values["LowEFret"] == 0
-            assert values["LowBFret"] == 1 and values["LowB_Finger"] == 0 and values["LowB_Color"] == 0x808080
+            assert values["LowBFret"] == 1 and values["LowB_Finger"] == 0 and values["LowB_Color"] == 0xA0A0A0
             assert ("LowFsFret" in values) == (count == 8)
             if count == 8:
                 assert values["LowFsFret"] == 3 and values["LowFs_Finger"] == 2

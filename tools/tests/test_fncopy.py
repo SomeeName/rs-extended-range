@@ -9,7 +9,7 @@ from __future__ import annotations
 import struct
 
 from unicorn import UC_ARCH_X86, UC_HOOK_CODE, UC_MODE_32, UC_PROT_ALL, Uc
-from unicorn.x86_const import UC_X86_REG_EDI, UC_X86_REG_ESP
+from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EDI, UC_X86_REG_ESP
 
 import gen_fncopy
 from emu_common import run_checked
@@ -123,6 +123,58 @@ def test_reset_copy_resets_string_six_with_seven_loaded():
     assert copy[6] == stock[0]  # main string 6 reset like string 0
     assert copy[14] == stock[8]  # its ghost like ghost 0
     assert copy[7] != stock[0]  # string 7 (not loaded) untouched
+
+
+# ---- Issue #580: the ResetState copy releases the bends of the extra strings and their ghosts ----
+STOP_PLUCK, STOP_BEND = 0x005992E0, 0x00598CC0  # replaced by a `ret`; StopBend's string arrives in EAX
+ENTITY = 0x50000
+
+
+def run_reset_bends(count: int, loaded: int) -> list[int]:
+    """The string objects GSRS's copy passed to Rnd_GuitarString_StopBend, in call order (loaded strings, entity set)."""
+    uc = Uc(UC_ARCH_X86, UC_MODE_32)
+    install_teb(uc)
+    for a, n in (
+        (GS, 0x1000),
+        (INFO, 0x1000),
+        (OWNER, 0x1000),
+        (KIDS, 0x10000),
+        (ENTITY, 0x1000),
+        (STOP_BEND & ~0xFFF, 0x2000),
+        (STACK - 0x10000, 0x20000),
+        (RET, 0x1000),
+        (CODE_COPY, 0x10000),
+    ):
+        uc.mem_map(a, n, UC_PROT_ALL)
+    uc.mem_write(RET, b"\xf4")  # hlt
+    uc.mem_write(STOP_PLUCK, b"\xc3")
+    uc.mem_write(STOP_BEND, b"\xc3")
+    _, copy = build_copy("GSRS")
+    uc.mem_write(CODE_COPY, copy)
+    kid = [KIDS + 0x200 * i for i in range(16)]  # main 0..7, ghost 8..15
+    for k in kid:
+        uc.mem_write(k + 4, struct.pack("<I", ENTITY))
+    uc.mem_write(GS, struct.pack("<I", OWNER))
+    uc.mem_write(OWNER + 0x24, struct.pack("<I", INFO))
+    uc.mem_write(INFO + 0x0B, bytes([count]))
+    uc.mem_write(INFO + 0x40, bytes([count, loaded]))
+    for s in range(8):
+        uc.mem_write(GS + 0x40 + 4 * s, struct.pack("<I", kid[s]))
+        uc.mem_write(GS + 0x60 + 4 * s, struct.pack("<I", kid[8 + s]))
+    stopped = []
+    uc.hook_add(UC_HOOK_CODE, lambda u, *_: stopped.append(u.reg_read(UC_X86_REG_EAX)), begin=STOP_BEND, end=STOP_BEND)
+    uc.mem_write(STACK, struct.pack("<I", RET))
+    uc.reg_write(UC_X86_REG_ESP, STACK)
+    uc.reg_write(UC_X86_REG_EDI, GS)
+    run_checked(uc, CODE_COPY, RET, count=100000)
+    return stopped
+
+
+def test_reset_copy_releases_the_extra_strings_ghost_bends():
+    kid = [KIDS + 0x200 * i for i in range(16)]
+    for count, loaded in ((6, 8), (7, 8), (8, 8), (6, 7)):
+        stopped = run_reset_bends(count, loaded)
+        assert stopped == [k for s in range(loaded) for k in (kid[s], kid[8 + s])], (count, loaded)
 
 
 # ---- UpdateTransforms 0x59A920 (GSXF; EDI = owner, arg1 = GuitarStrings): pluck swing euler per string ----

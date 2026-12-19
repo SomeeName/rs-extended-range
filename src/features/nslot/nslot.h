@@ -1,5 +1,6 @@
 #pragma once
 #include "model/extblock.h"
+#include "model/slots.h"
 #include "platform/midhook.h"
 #include <cstddef>
 #include <cstdint>
@@ -12,6 +13,14 @@ extern const RsxrHookTable kRsxrNslotHooks;
 // masks, tracker; docs/ARCHITECTURE.md section 12). Always written. Every record they index holds eight slots (T8 frets
 // / fingers / midi, C8 mask / slideTo / slideUnpitchTo / bends), so a 6- or 7-string song sees empty slots there.
 extern const RsxrHookTable kRsxrNslotEightHooks;
+// The mod's subharmonic table for the four unchecked readers SB1-SB4 (subharm.h, issue #640). Prepare builds it from
+// the bound X_MTAB (startup, before the hooks are written) and logs the result; LogSong (song start) logs how often
+// the previous song read a row outside the game's MIDI 22-93 and resets the count.
+void RsxrSubharm_Prepare();
+// True once RsxrSubharm_Prepare ran (whatever it found). SB1-SB4 must not be written before: X_MTAB lies in SB4's
+// bytes.
+bool RsxrSubharm_Prepared();
+void RsxrSubharm_LogSong();
 
 // Native N-slot chord data. The SNG's chord templates (0x48 bytes, six string
 // slots) and ChordNotes records (0x948 bytes, six string slots) are converted once per song into
@@ -36,20 +45,30 @@ extern const RsxrHookTable kRsxrNslotEightHooks;
 // those slots are empty.
 namespace rsxrns {
 
-constexpr int kSlots = 8;   // record slots: strings 0..7
-constexpr int kNative = 7;  // strings the widened gameplay loops cover (0..6)
-                            // diagrams7 additionally populates both tails for 8-string diagrams
+constexpr int kSlots = int(rsxr::kStringCapacity);  // record slots: strings 0..kSlots-1
+constexpr int kNative = 7;                          // strings the widened gameplay loops cover (0..6)
+                                                    // diagrams7 additionally populates both tails for 8-string diagrams
 constexpr uint32_t kTplSize = rsxrext::kTemplateSize;
 constexpr uint32_t kTplFrets = 0x04, kTplFingers = 0x0A, kTplMidi = 0x10, kTplName = 0x28;  // stock template
-constexpr uint32_t kT8Size = 0x80;
-constexpr uint32_t kT8Frets = 0x48, kT8Fingers = 0x50, kT8Midi = 0x58, kT8Slots = 0x78, kT8Used = 0x79;
+// T8: the stock template, then int8 frets[kSlots], int8 fingers[kSlots], int32 midi[kSlots], u8 slots, u8 used mask,
+// rounded up to 16 bytes.
+constexpr uint32_t kT8Frets = kTplSize, kT8Fingers = kT8Frets + kSlots, kT8Midi = kT8Fingers + kSlots;
+constexpr uint32_t kT8Slots = kT8Midi + 4 * kSlots, kT8Used = kT8Slots + 1;
+constexpr uint32_t kT8Size = (kT8Used + 1 + 15) & ~15u;
+static_assert(kSlots != 8 || (kT8Fingers == 0x50 && kT8Midi == 0x58 && kT8Slots == 0x78 && kT8Size == 0x80),
+              "T8 layout the byte patches use at capacity 8");
 constexpr uint8_t kT8UsedExtra = 0xC0;  // the used-string mask bits of slots 6 and 7
 constexpr int kExtraSlot = 6;           // the first slot past the stock six (the 7th string)
 constexpr uint32_t kCnSize = 0x948;
 constexpr uint32_t kCnMask = 0, kCnBends = 0x18, kCnSlideTo = 0x930, kCnSlideUnp = 0x936, kCnVib = 0x93C;  // stock
 constexpr uint32_t kBendSize = 0x184;  // BendData32: 32 x 12-byte values + u32 usedCount (+0x180)
 constexpr uint32_t kBendUsed = 0x180;
-constexpr uint32_t kC8Mask = 0x948, kC8SlideTo = 0x968, kC8SlideUnp = 0x970, kC8Vib = 0x978, kC8Bends = 0x988;
+// C8: the stock record, then u32 mask[kSlots], int8 slideTo[kSlots], int8 slideUnpitchTo[kSlots], int16
+// vibrato[kSlots], BendData32 bends[kSlots].
+constexpr uint32_t kC8Mask = kCnSize, kC8SlideTo = kC8Mask + 4 * kSlots, kC8SlideUnp = kC8SlideTo + kSlots;
+constexpr uint32_t kC8Vib = kC8SlideUnp + kSlots, kC8Bends = kC8Vib + 2 * kSlots;
+static_assert(kSlots != 8 || (kC8SlideTo == 0x968 && kC8SlideUnp == 0x970 && kC8Vib == 0x978 && kC8Bends == 0x988),
+              "C8 layout the byte patches use at capacity 8");
 constexpr uint32_t kC8Size = kC8Bends + kSlots * kBendSize;  // 0x15A8
 
 // One extended column (string >= 6) of a template, as authored.
@@ -78,6 +97,10 @@ void BuildC8(const uint8_t* cn, const Tech* tech6, const Tech* tech7, uint8_t* o
 // palm mute (note 0x40) -> 0x40, fret-hand mute (note 8) -> 0x20000, note 0x4000000 -> same, open
 // (fret 0 or fret == capo != 0xFF) -> 4. The same rule for an extended string of such a record.
 uint32_t SynthMask(uint32_t noteMask, int fret, uint8_t capo);
+// What SNG_ChordNotes_Equals 0x552D90 compares for one stock string, over strings 6 and 7: the mask, both slide
+// targets, vibrato and the bend values. a[i] / b[i] = nullptr is a string without technique (a default Tech).
+// Fixup reuses a record only when this holds as well (FX2, issue #582).
+bool SameExtendedTech(const Tech* const a[2], const Tech* const b[2]);
 // SNG_ChordNotes_TestStringMask over a C8's mask[8] (TM1-TM6; integer only, a light mid-hook calls it): false when
 // `string` has no mask slot (>= 8); else true and *bits = mask[string] & flag (the string is set when *bits != 0).
 bool StringMask8(const uint8_t* c8, uint32_t string, uint32_t flag, uint32_t* bits);
@@ -115,6 +138,11 @@ extern "C" __declspec(dllexport) RsxrNsEntry g_rsxr_ns[kRsxrNsEntries];
 void RsxrNs_OnSngLoaded(void* song);
 // PP1 (loader thread, after SNG_Song_PostProcess): re-syncs the T8 prefixes, builds the C8 array.
 extern "C" __declspec(dllexport) void __cdecl RsxrNs_OnPostProcessed(void* song);
+// FX2 (loader thread, SNG_Level_FixupChordNotes 0x55D490): whether Fixup may reuse ChordNotes `record`, which the
+// stock compare found equal over the six stock strings, for a repeated chord note (`noteMask`, template `chord`).
+// False when strings 6/7 of the record differ from the ones Fixup would synthesize for the note (issue #582). A song
+// without an extension block, or with no T8 entry, keeps the stock answer (true). Must not throw.
+bool RsxrNs_FixupKeepsMatch(const void* song, uint32_t record, uint32_t noteMask, uint32_t chord);
 // SF1 (song destructor 0x558680, before the stock body): drops the song's arrays.
 extern "C" __declspec(dllexport) void __cdecl RsxrNs_OnSongFree(void* song);
 // C++ users (tests): the T8 record a template pointer points at (nullptr if the
@@ -139,6 +167,20 @@ uint32_t RsxrNs_CnRecord(uint32_t begin, uint32_t id);
 extern "C" __declspec(dllexport) void __cdecl Rsxr_CallIn_TP2(RsxrMid::Context& c);
 // Logging of the last builds (overlay status line).
 int RsxrNs_LiveSongs();
+// Unpublished T8/C8 arrays waiting for their deferred free (issue #642): a lock-free reader may still hold a record,
+// so an array is freed only after a later song free (SF1) and at least one second after it was unpublished.
+int RsxrNs_RetiredArrays();
+// Tests: replace the millisecond clock of the deferred free (nullptr restores GetTickCount64), and free every
+// retired array now.
+void RsxrNs_SetTickForTests(uint64_t (*tick)());
+void RsxrNs_FreeRetiredForTests();
+// Tests: while on, a freed T8/C8 array is filled with RsxrNs_kPoison and kept, so a late read is visible. Switching
+// it off frees the kept arrays.
+constexpr uint8_t RsxrNs_kPoison = 0xDD;
+void RsxrNs_SetPoisonForTests(bool on);
+// A consistent copy of registry entry `i` for the lock-free readers, or false while a writer changes it (a miss).
+// The fields are read once each between two reads of the entry's write sequence (hooks.cpp, WriteGuard).
+bool RsxrNs_ReadEntry(int i, RsxrNsEntry* out);
 
 // ---- the tracker's Play_NoteEval (0xC28 bytes, 100 inline slots: it cannot grow). Its template copy
 // (+274h) keeps midi[6] at +284h; the copy's name (+29Ch..+2BBh) has no reader once copied, so the
@@ -158,6 +200,27 @@ constexpr uint32_t kEvChild67 = 0xC1E;   // u8 child eval slot of strings 6, 7 (
 void WriteEvalTails(uint8_t* eval, const uint8_t* t8, const uint8_t* c8);
 // The empty tails (WriteEvalTails' first step; CS1 in Play_Eval_ClearState clears them in place, hooks_eval.cpp).
 void ClearEvalTails(uint8_t* eval);
+}  // namespace rsxrns
+
+// ---- anchor post-processing 0x55DDC0 (once per level, SNG_Song_PostProcess; issue #596). Its chord checks read the
+// six stock template frets and ChordNotes columns only. These answer the same questions for the extended columns of
+// the extension block (anchor.cpp). `chordNotes` is the note's ChordNotes index (-1: none).
+namespace rsxrns {
+// An extended string of chord template `chord` is played and has an unpitched slide without a pitched one.
+bool AnchorUnpitchedSlide(const rsxrext::Block& block, uint32_t chord, int32_t chordNotes);
+// An extended string of chord template `chord` is played at a fret other than `capo` (the stock "not open" test).
+bool AnchorFretted(const rsxrext::Block& block, uint32_t chord, int capo);
+
+// ---- fret-number pass of SNG_Song_PostProcessNotes (0x55C4E4..0x55C5CB, issue #601). For each fret 0-24 the pass
+// marks a note "numbered" (note +4 bit 0, the chord render's fret-number labels) when it is the first under an anchor
+// to use that fret, or 3 s after the last marked one. A chord counts when its highest fret is not 0 and one of its
+// strings uses the fret, over the six stock template frets only. This is the same answer for the extended columns.
+struct FretLabelColumns {
+    int maxFret = -1;       // the highest extended fret after the capo rule (-1: no extended string played)
+    bool usesFret = false;  // an extended string is played at `fret` (after the capo rule)
+};
+
+FretLabelColumns FretLabelExtended(const rsxrext::Block& block, uint32_t chord, int capo, int fret);
 }  // namespace rsxrns
 
 // BT1: Play_Eval_Build 0x874180 copied the template / ChordNotes (T8 / C8 or nullptr) into `eval`.

@@ -18,6 +18,20 @@ TEST(publish_grid_physical_order_and_barres) {
     }
 }
 
+// Catches: edges that only know 7/8-string guitar and 5/6-string bass. The thickest string of a guitar is its last
+// extra slot; a bass's thickest is its lowest extra (B, then F#), its thinnest the highest (C, then F).
+TEST(publish_grid_edges_follow_the_slot_order) {
+    CHECK_EQ(rsxrpubgrid::PhysicalEdge(10, true), 9u);
+    CHECK_EQ(rsxrpubgrid::PhysicalEdge(10, false), 5u);
+
+    const unsigned first[] = {0, 4, 4, 6, 6}, last[] = {3, 3, 5, 5, 7};
+
+    for (unsigned n = 4; n <= 8; ++n) {
+        CHECK_EQ(rsxrpubgrid::PhysicalEdge(n, true, true), first[n - 4]);
+        CHECK_EQ(rsxrpubgrid::PhysicalEdge(n, false, true), last[n - 4]);
+    }
+}
+
 TEST(publish_grid_finger_anchor_is_the_lowest_physical_string) {
     // Seven strings: slot 6 is the low B, below slot 0 (E). A B+E barre found first on the E anchors on the B.
     const uint8_t barre7[8] = {1, 1, 255, 255, 255, 255, 1, 255};

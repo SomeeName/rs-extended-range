@@ -18,6 +18,7 @@ import pefile
 import pytest
 
 from rsxrlib import game_files
+from rsxrlib.capacity import CAPACITY
 from game_requirements import require
 from rsxrlib.pe import text_section
 
@@ -157,11 +158,14 @@ def test_instrumentinfo_flag_fill_stays_inside_the_native_info():
     assert _bytes(0x58AC85, 4) == bytes.fromhex("89 54 B1 20")  # mov [ecx+esi*4+20h],edx
     assert _bytes(0x58AC8B, 3) == bytes.fromhex("3A 41 0B")  # cmp al,[ecx+0Bh]
     h = (SRC.parent / "strings" / "strings.h").read_text(encoding="utf-8")
-    size = int(re.search(r" kInfoSize = (0x[0-9A-F]+)", h).group(1), 16)
-    active = int(re.search(r"kInfoActive = (0x[0-9A-F]+)", h).group(1), 16)
+    # strings.h derives the native tail from the capacity: the modes of every slot end where the counts start.
+    assert "kInfoActive = kInfoStringMode + 4 * rsxr::kStringCapacity;" in h
+    assert "kInfoSize = kInfoMagicOff + 4;" in h
+    mode = int(re.search(r" kInfoStringMode = (0x[0-9A-F]+)", h).group(1), 16)
     stock = int(re.search(r"kStockInfoSize = (0x[0-9A-F]+)", h).group(1), 16)
+    assert mode == 0x20
     assert stock == 0x38  # stock: slot 6 would be past the object
-    assert 0x20 + 4 * 8 <= active <= size  # native: slots 6/7 end before the rsxr tail (+40h)
+    assert mode + 4 * CAPACITY > stock  # native: the extra slots end before the rsxr tail (+40h at capacity 8)
 
 
 def test_session_harmony_rows_are_six_strings_wide():

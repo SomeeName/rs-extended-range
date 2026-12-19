@@ -6,10 +6,18 @@
 // TSUM (Wrap) and TFLT (After) move extended charts out of the stock tuning groups and filters; they run about as often
 // as TJ (tools/tests/test_midhook_tunesort.py).
 #include "features/tuner/hooks.h"
+#include "features/tuner/tuningsort.h"
 #include "platform/safecopy.h"
 
 using RsxrMid::Context;
 using RsxrMid::Frame;
+
+namespace {
+constexpr uint32_t kTfllMenuAt = uint32_t(-0x58);                 // TFLL: [ebp-58h] = the song list menu
+constexpr uint32_t kTflmStateAt = 8;                              // TFLM: [ebp+8] = the filter state
+constexpr uint32_t kTflmSongAt = 0xC;                             // TFLM: [ebp+0Ch] = the song
+constexpr uint32_t kTflmReleaseFromResume = 0x4ED67C - 0x4ED61B;  // TFLM: the JSON release after the compare
+}  // namespace
 
 extern "C" {
 // TJ - entry of the manifest tuning-name resolver 0x56C950 (ECX = raw out, EDX = display out, [esp+4] = owned Tuning
@@ -110,5 +118,45 @@ __declspec(dllexport) void __cdecl Rsxr_Mid_TFLT(Context& c) {
         Rsxr_TnSortKind(RsxrMid::Ptr<void>(json))) {
         c.eax = (c.eax & ~0xFFu) | 1u;
     }
+}
+
+// TFLL - 0x67B36D in the song list menu builder 0x67A630, right after the last stock tuning filter label (C Standard)
+// went in: `mov esi,[ebp-58h]; mov edx,[esi+310h]` (replayed). [ebp-58h] = the menu. The extended entries go after
+// the stock nine (issue #620).
+__declspec(dllexport) void __cdecl Rsxr_Mid_TFLL(Context& c) {
+    const RsxrMid::GameFcw fcw(c);  // game code runs below: the game's x87 control word
+
+    uint32_t menu = 0;
+
+    if (g_rsxr_tn_on && Rsxr_SafeCopy(&menu, RsxrMid::Ptr<void>(c.ebp + kTfllMenuAt), sizeof menu)) {
+        Rsxr_TnFilterAppend(RsxrMid::Ptr<void>(menu));
+    }
+}
+
+// TFLM - 0x4ED612 in the tuning filter 0x4ED5B0, once the song's Tuning JSON is in EDI (held, released at 0x4ED67C):
+// `mov esi,[ebp+8]; add esi,0E0h` (replayed). [ebp+8] = the filter state, [ebp+0Ch] = the song (its attributes are
+// the first dword). For an extended entry's id the stock code has no definition and matches nothing; the callback
+// answers in BL instead and goes to the release at 0x4ED67C (resume + 61h). Stock ids run the stock code (and TFLT).
+__declspec(dllexport) uintptr_t g_rsxr_resume_TFLM = 0;
+
+__declspec(dllexport) void __cdecl Rsxr_Mid_TFLM(Context& c) {
+    const RsxrMid::GameFcw fcw(c);  // game code runs below: the game's x87 control word
+
+    uint32_t state = 0, id = 0, song = 0, attrs = 0;
+
+    if (!g_rsxr_tn_on || !Rsxr_SafeCopy(&state, RsxrMid::Ptr<void>(c.ebp + kTflmStateAt), sizeof state) ||
+        !Rsxr_SafeCopy(&id, RsxrMid::Ptr<void>(state + rsxrtn::kFilterSelectedAt), sizeof id) ||
+        !rsxrtn::FilterOf(id)) {
+        return;
+    }
+
+    if (Rsxr_SafeCopy(&song, RsxrMid::Ptr<void>(c.ebp + kTflmSongAt), sizeof song)) {
+        Rsxr_SafeCopy(&attrs, RsxrMid::Ptr<void>(song), sizeof attrs);
+    }
+
+    const uint32_t match = Rsxr_TnFilterMatch(RsxrMid::Ptr<void>(c.edi), RsxrMid::Ptr<void>(attrs), id);
+
+    c.ebx = (c.ebx & ~0xFFu) | match;
+    c.jump = static_cast<uint32_t>(g_rsxr_resume_TFLM) + kTflmReleaseFromResume;
 }
 }

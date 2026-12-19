@@ -60,6 +60,11 @@ struct Block {
     int Column(int string) const;
     // Extended column `string` of template `t`: false if the string is not extended or not played.
     bool TemplateColumn(uint32_t t, int string, int* fretOut, int* fingerOut) const;
+    // Whether the extended strings of a chord note keep its ChordNotes record and chord panel bit. The game's
+    // per-level fixup (SNG_Level_FixupChordNotes 0x55D490) drops both when none of the six stock strings needs them:
+    // a played string always does unless the note mask has bit 8, and then only a string with a technique bit does.
+    // `chordNotes` is the note's ChordNotes index (-1: none).
+    bool NeedsChordNotes(uint32_t t, int32_t chordNotes, uint32_t noteMask) const;
 };
 
 enum class Status {

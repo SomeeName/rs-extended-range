@@ -167,9 +167,10 @@ def test_every_native_case_differs_from_stock(name):
 
 def test_every_callin_has_a_spec():
     """Each call-in the DLL defines is compared in this module or in test_midhook_callin.py (ShapeDone through Shape)."""
+    from test_callin_pubtolow import NAMES as NEW
     from test_midhook_callin import SPECS as STRINGS
 
-    assert set(CALLINS) == set(SPECS) | set(STRINGS) | {"ShapeDone"}
+    assert set(CALLINS) == set(SPECS) | set(STRINGS) | NEW | {"ShapeDone"}
 
 
 def _built(header: str, prefix: str) -> tuple[str, dict]:

@@ -158,6 +158,20 @@ for(const movie of report.movies) {
   delete d.LowBFret;apply(obj,d);assert.equal(obj.GfxPatchCount(),6);
   checkRows(obj,6,0,0);
   scenarios+=2;
+  // Common Chords (issue #622): a database shape on a seven/eight-string guitar sends the extra rows as muted
+  // (fret -1, no finger key) with their colours; every extra row shows the muted marker.
+  for(const n of [7,8]) for(const left of [0,1]) for(const inverted of [0,1]) {
+    const obj=make(patched),d=data(n,left,inverted,[-1,3,2,0,1,0,-1,-1]);
+    delete d.LowB_Finger;delete d.LowFs_Finger;
+    d.LowB_Color=colours[6];d.LowFs_Color=colours[7];
+    apply(obj,d,true);apply(obj,d);checkRows(obj,n,left,inverted);
+    assert.equal(obj.GfxPatchCount(),n);
+    for(let i=6;i<n;i++) {
+      assert.equal(obj.mImages[prefixes[i]+'NoteMuted']._alpha,100);
+      assert.equal(obj.mImages[prefixes[i]+'NoteMuted'].rgb,colours[i]);
+    }
+    scenarios++;
+  }
   if(!frames.length) for(const n of [6,7,8]) for(const left of [0,1]) for(const inverted of [0,1]) {
     const obj=make(patched);
     apply(obj,data(n,left,inverted,[1,0,-1,2,3,4,1,4]),true);

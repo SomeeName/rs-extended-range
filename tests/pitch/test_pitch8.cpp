@@ -323,3 +323,18 @@ TEST(pitch8_expected_pitch8_matches_the_raw8_cases) {
     CHECK(rsxrp::ExpectedPitch8(t, 2, 2, 1) == 38u + 1 + 1);
     CHECK(rsxrp::ExpectedPitch8(t, 2, 6, 0) == 0xFFFFFFFFu);
 }
+
+TEST(pitch8_lowest_slot_follows_the_lowest_sounding_string) {
+    const int16_t six[8] = {40, 45, 50, 55, 59, 64, 0, 0};
+    const int16_t seven[8] = {40, 45, 50, 55, 59, 64, 35, 0};
+    const int16_t eightDrop[8] = {38, 43, 48, 53, 57, 62, 33, 28};
+    const int16_t tie[8] = {35, 45, 50, 55, 59, 64, 35, 0};
+
+    CHECK_EQ(rsxrp::LowestSlot(six, 6), 0u);
+    CHECK_EQ(rsxrp::LowestSlot(seven, 6), 0u);  // slot 6 not counted
+    CHECK_EQ(rsxrp::LowestSlot(seven, 7), 6u);
+    CHECK_EQ(rsxrp::LowestSlot(eightDrop, 8), 7u);
+    CHECK_EQ(rsxrp::LowestSlot(tie, 7), 0u);
+    CHECK_EQ(rsxrp::LowestSlot(eightDrop, 0), 0u);
+    CHECK_EQ(rsxrp::LowestSlot(eightDrop, 20), 7u);
+}

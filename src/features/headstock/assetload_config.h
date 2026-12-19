@@ -21,6 +21,7 @@ struct ConfigState {
     // Startup writes; loader builds then read without a lock.
     std::wstring sbDllDir;
     std::vector<std::wstring> sbProtected;  // explicit paths: dependency builds must never write them
+    std::wstring rsmodsIni;                 // RSMods.ini when RSMods is the installed proxy, else ""
 };
 
 extern ConfigState g_config;

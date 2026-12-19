@@ -17,8 +17,8 @@
 
 namespace {
 struct Fixture {
-    // CMINIT / CMBUILD -> Colours, DGM -> Diagrams, R1 -> Core (real registry ids).
-    const char* ids[4] = {"R2", "CMINIT", "CMBUILD", "DGM"};
+    // N5 -> Core, CMINIT / CMBUILD -> Colours, DGM -> Diagrams (real registry ids).
+    const char* ids[4] = {"N5", "CMINIT", "CMBUILD", "DGM"};
     bool written[4] = {};
     bool failPrepare[4] = {}, failApply[4] = {};
     int restored = 0;
@@ -164,7 +164,7 @@ TEST(isolation_resolve_failure_of_a_colour_site_aborts) {
         if (!std::strcmp(kRsxrSites[i].id, "CMUV")) {
             cm = &kRsxrSites[i];
         }
-        if (!std::strcmp(kRsxrSites[i].id, "R2")) {
+        if (!std::strcmp(kRsxrSites[i].id, "N5")) {
             core = &kRsxrSites[i];
         }
         if (!std::strcmp(kRsxrSites[i].id, "DGM")) {
@@ -256,7 +256,7 @@ TEST(tuner8_sites_have_their_own_group) {
         }
     }
 
-    CHECK_EQ(n, 37u);
+    CHECK_EQ(n, 38u);
     Rsxr_ResetFeatureFailures();
     rsxrtest::Restore restoreTuner(g_rsxr_native_tuner);
     rsxrtest::Restore restoreColours(g_rsxr_native_colours);

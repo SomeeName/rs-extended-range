@@ -5,14 +5,14 @@
 struct RsxrMemReader;  // d3d/texlist.h
 
 // Helpers shared by the device-hook modules (swap_*.cpp, present.cpp, worker.cpp): logging that cannot throw into a
-// hook, the module that owns an address (for the install log lines) and the two-slot vtable hook.
+// hook, the module that owns an address (for the install log lines) and the one- or two-slot vtable hook.
 namespace rsxrd3d {
 // RsxrLog that never throws into the hook (std::string allocation inside RsxrLog).
 void LogQuiet(const char* fmt, ...);
 // File name of the module that contains `addr`, or "no module".
 void ModuleName(const void* addr, char* out, size_t n);
 
-// One value per slot of a VtSlotPair: slot `lo` and slot `lo + 1`.
+// One value per slot of a VtSlotPair: slot `lo` and slot `lo + 1` (hi = 0: a hook of slot `lo` alone).
 struct SlotValues {
     uintptr_t lo, hi;
 };
@@ -25,11 +25,14 @@ enum class VtInstall {
 };
 
 // Two neighbouring device vtable slots `lo` and `lo + 1` patched with our hot-patchable thunks. `lo` is written
-// first and restored last. `orig` holds d3d9's entry points of both slots. Log lines start with `tag`.
+// first and restored last. `orig` holds d3d9's entry points of both slots. Log lines start with `tag`. With
+// thunk.hi == 0 only slot `lo` is hooked (Single) and slot `lo + 1` is never read or written.
 struct VtSlotPair {
     const char* tag;
     unsigned lo;
     SlotValues thunk;
+
+    bool Single() const { return thunk.hi == 0; }
 
     bool Ours(void* const* vt) const;
     // The checks every install starts with. `installed` and `hookedVt` describe the vtable hooked before, if any.

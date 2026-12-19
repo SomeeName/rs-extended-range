@@ -89,6 +89,8 @@ MID_CALLBACKS = {
     "TS": "Rsxr_Mid_TS",
     "TUT": "Rsxr_Mid_TUT",
     "XB1": "Rsxr_Mid_XB1",
+    "FX1": "Rsxr_Mid_FX1",
+    "FX2": "Rsxr_Mid_FX2",
     "N1": "Rsxr_Mid_N1",
     "N21": "Rsxr_Mid_N21",
     "GSZ1": "Rsxr_Mid_GSZ1",
@@ -105,14 +107,21 @@ MID_CALLBACKS = {
     "CBUV": "Rsxr_Mid_CBUV",  # bass low-B colour slot per player (features/colours/hooks_bass.cpp), light
     "CBRGB": "Rsxr_Mid_CBRGB",
     "CBSTR": "Rsxr_Mid_CBUV",  # same callback
+    "CBNFX": "Rsxr_Mid_CBNFX",  # the note-hit effects' colour (Rnd_NoteFx_Init), light
     "BD1": "Rsxr_Mid_BD1",  # former naked stubs from here on (test_midhook_cold.py); bend direction guards, light
     "BD2": "Rsxr_Mid_BD2",
     "BD3": "Rsxr_Mid_BD3",
     "BD4": "Rsxr_Mid_BD4",
+    "BD5": "Rsxr_Mid_BD5",  # chord sustain bend direction vote over strings 6/7 (issue #593)
+    "TL1": "Rsxr_Mid_TL1",  # note tail draw layer of strings 6/7 (features/string7/hooks_taillayer.cpp)
     "D5": "Rsxr_Mid_D5",  # gem position log (features/diag/hooks.cpp)
     "FRG1": "Rsxr_Mid_FRG1",  # fret range glow ends (features/frets/hooks.cpp)
     "FRG2": "Rsxr_Mid_FRG2",  # fret range glow bar scale (features/frets/hooks.cpp)
     "B1": "Rsxr_Mid_B1",  # chord frame marks (features/chords/hooks_frames.cpp)
+    "BA1": "Rsxr_Mid_BA1",  # accent pieces of a chord frame (features/chords/hooks_frames.cpp)
+    "BA2": "Rsxr_Mid_BA2",
+    "BA3": "Rsxr_Mid_BA3",
+    "BA4": "Rsxr_Mid_BA4",
     "N13": "Rsxr_Mid_N13",
     "PM0": "Rsxr_Mid_PM0",  # native pitch tails (features/pitch/hooks_mid.cpp)
     "PR0": "Rsxr_Mid_PR0",
@@ -139,7 +148,12 @@ MID_CALLBACKS = {
     "DS1": "Rsxr_Mid_DS1",
     "CP1": "Rsxr_Mid_CP1",
     "CP2": "Rsxr_Mid_CP2",
-    "LU3": "Rsxr_Mid_LU3",
+    "RQF": "Rsxr_Mid_RQF",
+    "RQT1": "Rsxr_Mid_RQT",
+    "RQT2": "Rsxr_Mid_RQT",
+    "RQP": "Rsxr_Mid_RQP",
+    "LUF": "Rsxr_Mid_LUF",
+    "LUT": "Rsxr_Mid_LUT",
     "WC2": "Rsxr_Mid_WC2",
     "CS1": "Rsxr_Mid_CS1",
     "CC3": "Rsxr_Mid_CC3",
@@ -166,9 +180,12 @@ MID_CALLBACKS = {
     "PC2": "Rsxr_Mid_PCM",
     "PC3": "Rsxr_Mid_PC3",
     "PSL2": "Rsxr_Mid_PSL2",  # After placement
+    "PSS1": "Rsxr_Mid_PSS1",  # seats of pegs 7/8 follow peg 6
     "PBH": "Rsxr_Mid_PBH",  # After placement (features/pitch/hooks_calls.cpp)
     **{sid: f"Rsxr_Mid_{sid}" for sid in ("PP1", "F1", "IN1", "PSN2", "TJ", "TU", "TN", "TSUM")},  # Wrap (CALL_WRAP)
     "TFLT": "Rsxr_Mid_TFLT",  # After placement (features/tuner/hooks_wrap.cpp)
+    "TFLL": "Rsxr_Mid_TFLL",  # features/tuner/hooks_wrap.cpp
+    "TFLM": "Rsxr_Mid_TFLM",  # features/tuner/hooks_wrap.cpp
     "AM1": "Rsxr_Mid_AM1Before",  # Wrap placement, no after callback
     "MD1": "Rsxr_Mid_MD1Before",
     "PSN3": "Rsxr_Mid_PSN3Before",
@@ -183,13 +200,9 @@ MID_CALLBACKS = {
     # asm reduction part 3: the plain-PSARC unit's jmp_atomic8 sites (features/psarc/hooks_mid.cpp), full
     "PP_TOC": "Rsxr_Mid_PP_TOC",
     "PP_SNGF": "Rsxr_Mid_PP_SNGF",
-    # x87 result (Context::PushSt0) and jmp_atomic8 sites (features/string7/hooks_lanes.cpp, features/pitch/hooks_mid.cpp)
-    "R3a": "Rsxr_Mid_R3a",
-    "R3b": "Rsxr_Mid_R3b",
-    "R3c": "Rsxr_Mid_R3c",
-    "R4": "Rsxr_Mid_R4",
-    "S3": "Rsxr_Mid_S3",
-    "PT1": "Rsxr_Mid_PT1",
+    # jmp_atomic8 sites (features/pitch/hooks_mid.cpp)
+    "S3": "Rsxr_Mid_DetTuned",  # one callback for S3 / PT1
+    "PT1": "Rsxr_Mid_DetTuned",
     # Tone slots (features/tones/registration.cpp): all full mode; Wrap entries name the after callback.
     "ToneLoad": "Rsxr_Mid_ToneLoad",
     "ToneAuto": "Rsxr_Mid_ToneAutoAfter",
@@ -236,6 +249,7 @@ LIGHT_CALLBACKS: set[str] = {  # BD*, TF1, N19/N20, N-slot but TP11, DS1 (loader
     "CBUV",
     "CBRGB",
     "CBSTR",
+    "CBNFX",
     "AG1",
     "AG2",
     "AG3",
@@ -244,6 +258,8 @@ LIGHT_CALLBACKS: set[str] = {  # BD*, TF1, N19/N20, N-slot but TP11, DS1 (loader
     "BD2",
     "BD3",
     "BD4",
+    "BD5",
+    "TL1",
     "TF1",
     "TP1",
     "TP2",
@@ -256,7 +272,12 @@ LIGHT_CALLBACKS: set[str] = {  # BD*, TF1, N19/N20, N-slot but TP11, DS1 (loader
     "TP12",
     "CP1",
     "CP2",
-    "LU3",
+    "RQF",
+    "RQT1",
+    "RQT2",
+    "RQP",
+    "LUF",
+    "LUT",
     "WC2",
     "CS1",
     "CC3",
@@ -297,13 +318,26 @@ BATCH5_LIGHT = {
 }
 MID_CALLBACKS.update({sid: f"Rsxr_Mid_{sid}" for sid in BATCH5_MID})
 LIGHT_CALLBACKS |= BATCH5_LIGHT
-# The sse pass (test_midhook_sse_sites.py): W (full), R2, R6 and PUBGP (site R1) in sse mode.
-MID_CALLBACKS.update({"W": "Rsxr_Mid_W", "R2": "Rsxr_Mid_R2", "R6": "Rsxr_Mid_R6", "R1": "Rsxr_Mid_PUBGP"})
-MID_CALLBACKS.update({"FRG2B": "Rsxr_Mid_FRG2", "FRG3": "Rsxr_Mid_FRG3"})  # fret range glow: moved bars, box
+# The sse pass (test_midhook_sse_sites.py): W (full), R2 and PUBGP (site R1) in sse mode.
+MID_CALLBACKS.update({"GT": "Rsxr_Mid_GT"})  # tuner tolerance base of strings 6 / 7, light
+LIGHT_CALLBACKS.add("GT")
+MID_CALLBACKS.update({"TE1": "Rsxr_Mid_TE1", "TE2": "Rsxr_Mid_TE2"})  # tuner needed: extra strings, full
+MID_CALLBACKS.update({"LN1": "Rsxr_Mid_LN1"})  # linkNext target fret of strings 6 / 7 (T8), full
+MID_CALLBACKS.update({"LC1": "Rsxr_Mid_LC1"})  # extended linkNext columns of a chord note, full
+MID_CALLBACKS.update(
+    {sid: f"Rsxr_Mid_{sid}" for sid in ("AP1", "AP2", "AP3", "FN1")}
+)  # anchor post-processing, fret-number pass, full
+MID_CALLBACKS.update({"W": "Rsxr_Mid_W", "R2": "Rsxr_Mid_R2", "R1": "Rsxr_Mid_PUBGP"})
+# fret glow: moved bars, box, a single note's bars
+MID_CALLBACKS.update({"FRG2B": "Rsxr_Mid_FRG2", "FRG3": "Rsxr_Mid_FRG3", "FRG4": "Rsxr_Mid_FRG4"})
 MID_CALLBACKS.update({"XI1": "Rsxr_Mid_XI1", "JM1": "Rsxr_Mid_JM1", "PN1": "Rsxr_Mid_PN1"})  # native charts
+# the subharmonic table readers (features/nslot/hooks_subharm.cpp, issue #640), light
+SUBHARM_SITES = ("SB1", "SB2", "SB3", "SB4")
+MID_CALLBACKS.update({sid: f"Rsxr_Mid_{sid}" for sid in SUBHARM_SITES})
+LIGHT_CALLBACKS.update(SUBHARM_SITES)
 # Sites registered with RsxrHook::midMode = RsxrMid::Mode::Sse; keep in sync with the registration tables. Built with
 # RsxrMid_BuildSse (mode 2); test_midhook_emu.py checks their callbacks for x87/MMX code (SSE is allowed).
-SSE_CALLBACKS: set[str] = {"R2", "R6", "R1"}
+SSE_CALLBACKS: set[str] = {"R2", "R1"}
 assert not LIGHT_CALLBACKS & SSE_CALLBACKS
 
 

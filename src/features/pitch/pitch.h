@@ -1,5 +1,6 @@
 #pragma once
 #include "model/instrument.h"
+#include "model/slots.h"
 #include "model/tuning.h"
 #include <cstddef>
 #include <cstdint>
@@ -97,16 +98,19 @@ int RsxrStore_Count();
 // in (the registry of tailed allocations, hooks.cpp), so an object allocated before PA1/PA2 were written is never
 // overrun or read past; the magic marks a valid tail.
 namespace rsxrp {
-constexpr uint32_t kDetTuning8 = 0x13B8;
-constexpr uint32_t kDetOpen8 = 0x13C8;
-constexpr uint32_t kDetCount = 0x13D8;
-constexpr uint32_t kDetMagic = 0x13DC;
-constexpr uint32_t kDetSize = 0x13E0;
+constexpr size_t kSlots = rsxr::kStringCapacity;  // the entries of the tails' tuning and open-MIDI arrays
 constexpr uint32_t kDetStockSize = 0x13B8;
-constexpr uint32_t kMatTuning8 = 0x58;
-constexpr uint32_t kMatMagic = 0x68;
-constexpr uint32_t kMatSize = 0x6C;
+constexpr uint32_t kDetTuning8 = kDetStockSize;                          // int16 tuning[capacity]
+constexpr uint32_t kDetOpen8 = kDetTuning8 + 2 * rsxr::kStringCapacity;  // int16 openMidi[capacity]
+constexpr uint32_t kDetCount = kDetOpen8 + 2 * rsxr::kStringCapacity;
+constexpr uint32_t kDetMagic = kDetCount + 4;
+constexpr uint32_t kDetSize = kDetMagic + 4;
 constexpr uint32_t kMatStockSize = 0x58;
+constexpr uint32_t kMatTuning8 = kMatStockSize;  // int16 tuning[capacity]
+constexpr uint32_t kMatMagic = kMatTuning8 + 2 * rsxr::kStringCapacity;
+constexpr uint32_t kMatSize = kMatMagic + 4;
+static_assert(rsxr::kStringCapacity != 8 || (kDetOpen8 == 0x13C8 && kDetSize == 0x13E0 && kMatSize == 0x6C),
+              "pitch tails the byte patches use at capacity 8");
 constexpr uint32_t kMagic = 0x38505852;  // 'RXP8'
 constexpr uint32_t kDetOpen6 = 0x134C;   // stock int16 openMidi[6]
 // Entries of the registry of tailed allocations (hooks.cpp). CONFIRMED in game (2026-10-18, temporary counter, smoke
@@ -139,8 +143,8 @@ __declspec(dllexport) extern uintptr_t g_rsxr_native_pitch;  // set before patch
 __declspec(dllexport) extern uintptr_t g_rsxr_profile_apply;
 __declspec(dllexport) extern uintptr_t g_rsxr_fn_msize;  // MSVCR100 _msize (the game's operator new heap)
 // Base MIDI per string (the stock case constants of 0x873E90 / 0x873F80, plus B1 / F#1 for 6 / 7).
-__declspec(dllexport) extern const int32_t g_rsxr_pitch_gbase[8];
-__declspec(dllexport) extern const int32_t g_rsxr_pitch_bbase[6];
+__declspec(dllexport) extern const int32_t g_rsxr_pitch_gbase[rsxr::kGuitarTuningSlots];
+__declspec(dllexport) extern const int32_t g_rsxr_pitch_bbase[rsxr::kBassTuningSlots];
 
 // Called from the stubs (cdecl, integer only - callers keep values in x87 registers; none throws).
 __declspec(dllexport) void __cdecl RsxrPitch_DetReset(uint8_t* det);  // PR0
@@ -168,17 +172,20 @@ void RsxrPitch_ClearTailed();
 // Pure parts (unit tests).
 namespace rsxrp {
 // tuning8 from a vector of n entries (n >= 0): the first min(n, 8), the rest 0.
-void FillTuning(const int16_t* v, size_t n, int16_t out[8]);
+void FillTuning(const int16_t* v, size_t n, int16_t out[kSlots]);
 // openMidi8 as the stock unrolled writers compute it, for all 8 slots: guitar base[s] + t[s]
 // (int16 wrap like `add dx, imm`), bass base[s] + t[s] for s < 4 and the raw t[s] after.
-void FillOpen(const int16_t t[8], bool bass, int16_t out[8]);
+void FillOpen(const int16_t t[kSlots], bool bass, int16_t out[kSlots]);
 // The lowest open MIDI after SetTuning: stock (string 0) lowered to base[s] + t[s] (int32, as S3's
 // 35 + t6) of strings 6..n-1 (guitar, n = entries, at most 8). Never raised; bass unchanged.
-int Lowest(int stock, const int16_t t[8], size_t n, bool bass);
+int Lowest(int stock, const int16_t t[kSlots], size_t n, bool bass);
+// The slot of the lowest sounding open string among the first n (clamped to 1..8) entries of an openMidi8 tail;
+// the first of equal ones. Stock code treats string 0 as the lowest; extended instruments put it in a later slot.
+size_t LowestSlot(const int16_t open8[kSlots], size_t n);
 // The expected pitch 0x873F80 computes, over an eight-entry tuning (the stock arithmetic, 32-bit wrap):
 // instrument 2 (bass) strings 0..3 and every other instrument's strings 0..7 tuning8[s] + base[s] + fret, any other
 // string fret - 1.
-uint32_t ExpectedPitch8(const int16_t tuning8[8], uint32_t instrument, uint32_t string, uint32_t fret);
+uint32_t ExpectedPitch8(const int16_t tuning8[kSlots], uint32_t instrument, uint32_t string, uint32_t fret);
 
 // The detector's raw floor (docs/ARCHITECTURE.md, "Low tunings"): every MIDI from it up is evaluated per frame
 // (0x4DF2B0), and only peaks at or above it count (0x4DF613, 0x4E01B7). `reset` is what Play_Detector_Reset wrote (24,

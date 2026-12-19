@@ -40,6 +40,8 @@ void* TestHeapAlloc(HANDLE heap, DWORD flags, SIZE_T n) {
 #define HeapAlloc TestHeapAlloc
 #include "features/diagrams/hooks_mid.cpp"
 #include "features/nslot/hooks.cpp"
+#include "features/nslot/hooks_retire.cpp"
+#include "features/nslot/hooks_lookup.cpp"
 #include "features/nslot/records.cpp"
 #include "platform/safecopy.cpp"  // Rsxr_SafeCopy* (the shared safe-copy helpers)
 #undef HeapAlloc
@@ -54,6 +56,11 @@ void RsxrAlloc_Inc(RsxrAllocKind) {
 
 void RsxrAlloc_Dec(RsxrAllocKind) {
     --arrays;
+}
+
+// Arrays still owned by the registry: unpublished ones wait in the retire list for a later song free (issue #642).
+static int Owned() {
+    return arrays - RsxrNs_RetiredArrays();
 }
 
 void (*const kRsxrNsSongFreed)(void* song) = [](void*) {};
@@ -184,7 +191,7 @@ int main(int argc, char** argv) {
     restore();
     RsxrNs_OnSngLoaded(song);
     RsxrNs_OnPostProcessed(song);
-    if (!g_rsxr_ns[0].tplBegin || !g_rsxr_ns[0].cnBegin || arrays != 2) {
+    if (!g_rsxr_ns[0].tplBegin || !g_rsxr_ns[0].cnBegin || Owned() != 2) {
         return 8;
     }
     if (!DiagramConsumer(reinterpret_cast<uintptr_t>(tpl), 0, g_rsxr_ns[0].t8) ||
@@ -236,7 +243,7 @@ int main(int argc, char** argv) {
     }
     const RsxrNsEntry& e = g_rsxr_ns[0];
 
-    if (e.tplBegin || e.cnBegin || e.t8 || e.c8 || e.tplCount || e.cnCount || arrays) {
+    if (e.tplBegin || e.cnBegin || e.t8 || e.c8 || e.tplCount || e.cnCount || Owned()) {
         std::printf("FAIL: %s retained published or allocated arrays\n", mode);
         return 1;
     }
@@ -281,13 +288,13 @@ int main(int argc, char** argv) {
     }
     RsxrNs_OnPostProcessed(song);
 
-    if (!e.tplBegin || !e.cnBegin || arrays != 2) {
+    if (!e.tplBegin || !e.cnBegin || Owned() != 2) {
         std::puts("FAIL: retry failed");
         return 4;
     }
 
     RsxrNs_OnSongFree(song);
-    if (arrays) {
+    if (Owned()) {
         return 5;
     }
 

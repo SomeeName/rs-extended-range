@@ -1,4 +1,5 @@
-"""Native N-slot chord matcher: RsxrNs_MatchPort against the stock 0x4E7B30, MD1, EV1-EV5, CS1, BT1, LU3."""
+"""Native N-slot chord matcher: RsxrNs_MatchPort against the stock 0x4E7B30, MD1, EV1-EV5, CS1, BT1, and the
+capacity-sized frames of the detection request (RQF, RQT1, RQT2, RQP) and the Lua binding (LUF, LUT)."""
 
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from unicorn.x86_const import (
 )
 
 from emu_harness import (
+    ALL_REGS,
     DATA,
     Emu,
     NS_BEGIN,
@@ -29,10 +31,12 @@ from emu_harness import (
     STACK,
     ns_set,
     run_ext_site,
+    site_va,
     site_target,
     stack,
 )
 from game_requirements import requires_emu
+from rsxrlib import capacity
 
 pytestmark = requires_emu
 
@@ -336,10 +340,115 @@ def test_bt1_writes_the_eval_tails_and_returns(emus, with_cn):
         assert got[0x2A4:0x2AC] == bytes(8) and got[0x2B0:0x2B4] == b"\xff" * 4
 
 
-def test_lu3_sets_targets_6_and_7(emus):
-    mem = {EXT_EBP - 8: stack(0x12345678, 0x9ABCDEF0), EXT_EBP + 8: stack(0x4321)}
-    stock, ours = run_ext_site(emus, "LU3", {UC_X86_REG_ECX: 0x77, UC_X86_REG_EAX: 0xA0A0}, mem)
-    assert ours[0] == stock[0]
+# ---- capacity-sized frames: RQF / LUF grow the frame, RQT1 / RQT2 / RQP / LUT fill and pass the arrays --------
+CAP = capacity.CAPACITY
+T8_FRETS, T8_MIDI = 0x48, 0x48 + 2 * CAP  # nslot.h kT8Frets, kT8Midi
+REQ_TARGETS, REQ_PAIRS, LUA_TARGETS = 0x38 + 12 * CAP, 0x38 + 8 * CAP, 0x24 + 4 * CAP  # request.h
+
+
+@pytest.mark.parametrize(("sid", "extra"), [("RQF", 12 * CAP), ("LUF", 4 * CAP)])
+def test_frame_hooks_grow_the_stock_frame(emus, sid, extra):
+    stock, ours = run_ext_site(emus, sid, {}, {}, flags=True)
+    regs = list(ours[0])
+    esp_at = ALL_REGS.index(UC_X86_REG_ESP)
+    assert regs[esp_at] == stock[0][esp_at] - extra
+    regs[esp_at] = stock[0][esp_at]
+    assert tuple(regs) == stock[0] and ours[1] == stock[1]
+
+
+def request_setup(emu: Emu, path: int, bass: int, midi: list[int], frets: list[int]) -> tuple[int, int]:
+    req, t8 = MT + 0xA000, MT + 0xA100
+    blob = bytearray(0x30)
+    struct.pack_into("<I", blob, 0x1C, t8)
+    struct.pack_into("<I", blob, 0x24, path)
+    blob[0x28] = bass
+    emu.uc.mem_write(req, bytes(blob))
+    tpl = bytearray(b"\xcd" * 0x100)
+    tpl[T8_FRETS : T8_FRETS + CAP] = bytes(frets)
+    struct.pack_into(f"<{CAP}i", tpl, T8_MIDI, *midi)
+    emu.uc.mem_write(t8, bytes(tpl))
+    return req, t8
+
+
+@pytest.mark.parametrize("sid", ["RQT1", "RQT2"])
+@pytest.mark.parametrize(("path", "bass", "octave"), [(0, 1, 0), (2, 0, 0), (2, 1, 12)])
+def test_request_targets_come_from_the_t8(emus, sid, path, bass, octave):
     _, patched = emus
-    assert struct.unpack("<ii", patched.read(EXT_EBP - 8, 8)) == (-1, -1)
-    assert struct.unpack("<I", patched.read(EXT_EBP - 0x10, 4))[0] == 0x77
+    midi = [40 + 5 * i if i % 3 != 1 else -1 for i in range(CAP)]
+    req, _ = request_setup(patched, path, bass, midi, [0xFF] * CAP)
+    esp, ebp = STACK + 0x80000, STACK + 0x81000
+    patched.uc.mem_write(esp, struct.pack("<II", 0x11111111, ebp - 0x1C))
+    patched.run_to_callee(
+        patched.hook_entry(sid), site_target(sid), {UC_X86_REG_ESP: esp, UC_X86_REG_EBP: ebp, UC_X86_REG_ESI: req}
+    )
+    assert patched.uc.reg_read(UC_X86_REG_ESP) == esp
+    assert struct.unpack("<II", patched.read(esp, 8)) == (0x11111111, ebp - REQ_TARGETS)
+    want = [m if m == -1 else m + octave for m in midi]
+    assert list(struct.unpack(f"<{CAP}i", patched.read(ebp - REQ_TARGETS, 4 * CAP))) == want
+
+
+def test_request_pairs_come_from_the_t8_frets(emus):
+    _, patched = emus
+    frets = [(0, 0xFF, 25, 26, 5, 0x80, 12, 3, 7, 0xFF)[i % 10] for i in range(CAP)]
+    req, _ = request_setup(patched, 0, 0, [-1] * CAP, frets)
+    esp, ebp = STACK + 0x80000, STACK + 0x81000
+    patched.uc.mem_write(esp, struct.pack("<III", 0x11111111, 0x2222, ebp - 0x34))
+    patched.run_to_callee(
+        patched.hook_entry("RQP"), site_target("RQP"), {UC_X86_REG_ESP: esp, UC_X86_REG_EBP: ebp, UC_X86_REG_ESI: req}
+    )
+    assert struct.unpack("<III", patched.read(esp, 12)) == (0x11111111, 0x2222, ebp - REQ_PAIRS)
+    want = []
+    for i, f in enumerate(frets):
+        want += [i, f] if f < 0x1A else [-1, -1]
+    assert list(struct.unpack(f"<{2 * CAP}i", patched.read(ebp - REQ_PAIRS, 8 * CAP))) == want
+
+
+def test_lua_targets_extend_the_six_arguments(emus):
+    _, patched = emus
+    esp, ebp = STACK + 0x80000, STACK + 0x81000
+    six = [40, 45, -1, 55, 0, 64]
+    patched.uc.mem_write(ebp - 0x20, struct.pack("<6i", *six))
+    patched.uc.mem_write(esp, struct.pack("<II", 0x11111111, ebp - 0x20))
+    patched.run_to_callee(patched.hook_entry("LUT"), site_target("LUT"), {UC_X86_REG_ESP: esp, UC_X86_REG_EBP: ebp})
+    assert struct.unpack("<II", patched.read(esp, 8)) == (0x11111111, ebp - LUA_TARGETS)
+    got = struct.unpack(f"<{CAP}i", patched.read(ebp - LUA_TARGETS, 4 * CAP))
+    assert list(got) == six + [-1] * (CAP - 6)
+    assert struct.unpack("<6i", patched.read(ebp - 0x20, 24)) == tuple(six)  # the stock six untouched
+
+
+def test_lua_binding_passes_the_capacity_targets_end_to_end(emus):
+    """The patched 0x402100 from its entry to the chord wrapper: LUF grows the frame, LUT passes targets[capacity]."""
+    _, patched = emus
+    esp = STACK + 0x80000
+    # ret, matcher, then targets 0, 2, 4, 5 on the stack; ECX = target 1, EDX = target 3 (stock stores at 0x402110)
+    patched.uc.mem_write(esp, struct.pack("<6I", 0x11111111, 0x77, 40, 45, 50, 55))
+    start = site_va("LUF") - 3
+    patched.run_to_callee(start, site_target("LUT"), {UC_X86_REG_ESP: esp, UC_X86_REG_ECX: 0x99, UC_X86_REG_EDX: 64})
+    ebp = esp - 4
+    sp = patched.uc.reg_read(UC_X86_REG_ESP)
+    assert sp == ebp - LUA_TARGETS - 8 - 4 - 4  # the extra frame, two floats, the argument, the return address
+    ptr = struct.unpack("<I", patched.read(sp + 4, 4))[0]
+    assert ptr == ebp - LUA_TARGETS
+    assert list(struct.unpack(f"<{CAP}i", patched.read(ptr, 4 * CAP))) == [40, 0x99, 64, 45, 50, 55] + [-1] * (CAP - 6)
+
+
+def test_detect_request_passes_the_capacity_targets_end_to_end(emus):
+    """The patched 0x7B8820 from its entry to the chord wrapper 0x4E9470 (no hammer-on or harmonic chord: no C8)."""
+    _, patched = emus
+    midi = [40 + 5 * i if i != 2 else -1 for i in range(CAP)]
+    req, _ = request_setup(patched, 2, 1, midi, [0xFF] * CAP)
+    flags = MT + 0xA400
+    patched.uc.mem_write(flags, bytes(4))
+    patched.uc.mem_write(req, struct.pack("<4I", 0, 0, 0, 0) + struct.pack("<iII", -1, 0x5555, flags))
+    patched.uc.mem_write(req + 0x20, bytes(4))  # no ChordNotes
+    patched.uc.mem_write(MT + 0xA100, bytes(4))  # T8 dword 0: no technique bits
+    esp = STACK + 0x80000
+    patched.uc.mem_write(esp, struct.pack("<I", 0x11111111))
+    start = site_va("RQF") - 3
+    patched.run_to_callee(start, site_target("RQT2"), {UC_X86_REG_ESP: esp, UC_X86_REG_ESI: req})
+    ebp = esp - 4
+    sp = patched.uc.reg_read(UC_X86_REG_ESP)
+    ptr = struct.unpack("<I", patched.read(sp + 4, 4))[0]
+    assert ptr == ebp - REQ_TARGETS
+    assert list(struct.unpack(f"<{CAP}i", patched.read(ptr, 4 * CAP))) == [m if m == -1 else m + 12 for m in midi]
+    assert sp == ebp - 0x38 - 12 * CAP - 8 - 8 - 4 - 4  # extra frame, EBX/EDI, two floats, argument, return

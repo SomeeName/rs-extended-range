@@ -12,7 +12,7 @@
     <!-- The settings table list and the overlay's own table (platform/settings.h); the rest of src/ and overlay/ is the DLL's. -->
     <ClCompile Include="$(MSBuildThisFileDirectory)..\src\settings_tables.cpp;$(MSBuildThisFileDirectory)..\src\settings_removed.cpp;$(MSBuildThisFileDirectory)..\src\overlay\overlay_settings.cpp" />
     <!-- App-layer code with native tests: the DirectInput wrapper, the startup site writers, the overlay's pipe commands and its input capture flags. -->
-    <ClCompile Include="$(MSBuildThisFileDirectory)..\src\dinput_wrap.cpp;$(MSBuildThisFileDirectory)..\src\dinput_mask.cpp;$(MSBuildThisFileDirectory)..\src\dinput_pipe.cpp;$(MSBuildThisFileDirectory)..\src\startup_sites.cpp;$(MSBuildThisFileDirectory)..\src\overlay\overlaycmd.cpp;$(MSBuildThisFileDirectory)..\src\overlay\capture.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)..\src\dinput_wrap.cpp;$(MSBuildThisFileDirectory)..\src\dinput_mask.cpp;$(MSBuildThisFileDirectory)..\src\dinput_pipe.cpp;$(MSBuildThisFileDirectory)..\src\startup_sites.cpp;$(MSBuildThisFileDirectory)..\src\overlay\overlaycmd.cpp;$(MSBuildThisFileDirectory)..\src\overlay\hotkey.cpp;$(MSBuildThisFileDirectory)..\src\overlay\capture.cpp" />
     <!-- Feature sources repeat file names: one object folder per source folder. -->
     <ClCompile Include="$(MSBuildThisFileDirectory)..\src\features\**\*.cpp" ObjectFileName="$(IntDir)features\%(RecursiveDir)" />
   </ItemGroup>

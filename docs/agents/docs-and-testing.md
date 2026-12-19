@@ -18,8 +18,12 @@ All docs use plain language, because many readers are not native English speaker
 
 Player docs (`README.md`, `docs/release/` except `CHART-TOOLS.md`) also follow these rules:
 
-- Start with a header block (title, one-line purpose, navigation line). Then give simple explanations
-  first and details later. Use tables for settings, requirements and known issues, and numbered steps for procedures.
+- Start with a header block (title, one-line purpose, navigation line). Then answer first and details later.
+- Write as if explaining it to a friend who plays guitar and knows nothing about modding. Everyday words, one idea
+  per sentence, specific facts. Cut sentences that say nothing specific, internal reasons and history.
+- Paragraphs by default. Numbered steps for procedures, tables only for real reference data (settings,
+  compatibility). Rare edge cases go in a collapsed `<details>` block, not the main text.
+- Keep these pages short. A change that makes a player doc longer needs a reason.
 - Use GitHub callouts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`) and `<details>` for long or
   advanced parts.
 - Use one name per thing: seven-string, low B, CDLC enabler, plain PSARC, headstock builder.
@@ -40,7 +44,7 @@ on a broken relative link or heading anchor.
 - Every page must read well on GitHub **and** on the site. Use only Markdown both render: GitHub callouts (the site
   turns them into boxes), `<details>`, tables, fenced code and Mermaid diagrams. Give diagrams a short text
   explanation for readers who cannot view them. Do not use `!!!`/`???` admonitions, content tabs or emoji shortcodes.
-- For cards, put `<div class="grid cards" markdown>` around a list (GitHub shows the plain list). `class="github-only"`
+- For cards, put `<div class="grid cards" markdown>` around a list (GitHub shows the plain list). Leave out the `---` divider inside a card, because GitHub shows it as a line. Keep cards out of `README.md`, which GitHub shows first. `class="github-only"`
   hides a block on the site, for example a contents list that the site's own outline replaces.
 - Add a new page to the `nav` under its audience tab: Players, Chart authors or Developers. The styling is in
   `docs/assets/extra.css`.

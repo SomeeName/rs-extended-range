@@ -16,6 +16,7 @@ __declspec(dllexport) void __cdecl Rsxr_Mid_SC1(RsxrMid::Context& c);
 __declspec(dllexport) void __cdecl Rsxr_Mid_FRG1(RsxrMid::Context& c);
 __declspec(dllexport) void __cdecl Rsxr_Mid_FRG2(RsxrMid::Context& c);
 __declspec(dllexport) void __cdecl Rsxr_Mid_FRG3(RsxrMid::Context& c);
+__declspec(dllexport) void __cdecl Rsxr_Mid_FRG4(RsxrMid::Context& c);
 }
 
 // The fret bars' game glue shared by hooks.cpp and hooks_log.cpp (internal: other code includes

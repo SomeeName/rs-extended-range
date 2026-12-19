@@ -158,24 +158,32 @@ uint8_t* rsxrasset::FindProperty(const uint8_t* obj, int type, PropTypeFn typeOf
     return nullptr;
 }
 
-int rsxrasset::CopyLayer(const uint8_t* from, uint8_t* to, PropTypeFn typeOf, uint16_t* value, uint16_t* was) {
-    const uint8_t* src = FindProperty(from, kLayerType, typeOf);
-    uint8_t* dst = FindProperty(to, kLayerType, typeOf);
-    uint16_t v = 0, old = 0;
+bool rsxrasset::ReadLayer(const uint8_t* obj, PropTypeFn typeOf, uint16_t* value) {
+    const uint8_t* prop = FindProperty(obj, kLayerType, typeOf);
+    uint16_t v = 0;
 
-    if (src && !Rsxr_SafeCopyZero(&v, src + kLayerValue, sizeof v)) {
-        src = nullptr;
+    if (!prop || !Rsxr_SafeCopyZero(&v, prop + kLayerValue, sizeof v)) {
+        return false;
     }
-    if (src && value) {
+
+    if (value) {
         *value = v;
     }
-    if (!src || !dst || !Rsxr_SafeCopyZero(&old, dst + kLayerValue, sizeof old)) {
+
+    return true;
+}
+
+int rsxrasset::SetLayer(uint8_t* obj, uint16_t value, PropTypeFn typeOf, uint16_t* was) {
+    uint8_t* prop = FindProperty(obj, kLayerType, typeOf);
+    uint16_t old = 0;
+
+    if (!prop || !Rsxr_SafeCopyZero(&old, prop + kLayerValue, sizeof old)) {
         return -1;
     }
-    if (old == v) {
+    if (old == value) {
         return 0;
     }
-    if (!Rsxr_SafeStore(dst + kLayerValue, &v, sizeof v)) {
+    if (!Rsxr_SafeStore(prop + kLayerValue, &value, sizeof value)) {
         return -1;
     }
 

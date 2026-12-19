@@ -56,8 +56,26 @@ inline uint32_t Scroll(uint32_t offset, uint32_t alternates, bool down, bool up)
     return offset;
 }
 
-// The label suffix of alternate slot `slot` (1..kAltSlots): " (-N)" on the first slot with N alternates above the
-// window, " (+N)" on the last slot with N below, else "". Writes at most `n` bytes including the terminator.
+// Edge markers. The first shown alternate's label ends in " (-N)" when N alternates are above the window, the last
+// one's in " (+N)" when N are below. This text is an interface: RSMods 2.0's "More than five arrangements" Learn a
+// Song movie (las_songoptions.gfx, RsmArrReadLabel) reads it from the label, removes it and draws a scroll bar and a
+// "first-last / total" range. Its parser skips trailing spaces, wants a final ')', the last " (" after a non-empty
+// name, then '-' or '+' and a number other than 0. Keep the format as it is; tests/arrangements pins it.
+constexpr char kMarkerAbove = '-';
+constexpr char kMarkerBelow = '+';
+constexpr char kMarkerFormat[] = " (%c%u)";
+
+// The space a rebuild appends to every changed label (ALTL in hooks.cpp), so the movie redraws it. RSMods' parser
+// skips it.
+constexpr char kRedrawPad[] = " ";
+
+// Writes the edge marker for `count` hidden alternates on side `sign` (kMarkerAbove or kMarkerBelow): " (-2)",
+// " (+3)". Writes at most `n` bytes including the terminator.
+void EdgeMarker(char sign, uint32_t count, char* out, size_t n);
+
+// The label suffix of alternate slot `slot` (1..kAltSlots): the kMarkerAbove marker on the first slot with alternates
+// above the window, the kMarkerBelow marker on the last slot with alternates below, else "". Writes at most `n` bytes
+// including the terminator.
 void LabelTag(uint32_t slot, uint32_t offset, uint32_t alternates, char* out, size_t n);
 
 // The co-op arrangement list (coop.cpp): every record in one column, of which about nine fit the panel. Songs with

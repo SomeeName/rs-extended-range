@@ -1,64 +1,103 @@
-// d3d/swap_texio.cpp WriteAndCheck: the copy is written only into a 32-bit level of exactly the image's size.
+// d3d/swap_texio.cpp: Inspect refuses what cannot be painted, PaintInPlace writes only the band lines and reads back.
 #include "d3d/swap_texio.h"
 #include "d3d_fixture.h"
+#include "ramp_fixture.h"
 #include "test.h"
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace {
-RsxrImage Image(unsigned w, unsigned h) {
-    RsxrImage im;
+const uint32_t kRgb[2] = {0xC8C8C8, 0x00FFFF};
 
-    im.w = w;
-    im.h = h;
-    im.px.assign(size_t(w) * h, 0xFF336699u);
+unsigned ChangedLines(const std::vector<RsxrImage>& a, const std::vector<RsxrImage>& b) {
+    unsigned n = 0;
 
-    return im;
-}
-
-bool Write(IDirect3DDevice9* dev, D3DFORMAT fmt, const RsxrImage& im, char* why, size_t whyLen) {
-    IDirect3DTexture9* t = nullptr;
-
-    if (FAILED(dev->CreateTexture(16, 8, 1, 0, fmt, D3DPOOL_MANAGED, &t, nullptr)) || !t) {
-        std::snprintf(why, whyLen, "CreateTexture failed");
-        return false;
+    for (size_t k = 0; k < a.size(); ++k) {
+        for (unsigned y = 0; y < a[k].h; ++y) {
+            n += std::memcmp(&a[k].px[size_t(y) * a[k].w], &b[k].px[size_t(y) * a[k].w], size_t(a[k].w) * 4) != 0;
+        }
     }
 
-    const bool ok = rsxrswap::WriteAndCheck(t, {im}, why, whyLen);
-
-    t->Release();
-
-    return ok;
+    return n;
 }
 }  // namespace
 
-TEST(d3d_write_and_check_accepts_a_matching_level) {
+TEST(d3d_paint_in_place_writes_only_the_band_lines) {
     rsxrd3d::Device d;
     if (!rsxrd3d::Have(d)) {
         return;
     }
 
-    char why[160] = "";
+    const auto lv = rsxrfix::Stock(9);
+    IDirect3DTexture9* t = rsxrd3d::MakeTex(d.dev, lv);
+    rsxrswap::Inspection in;
+    char why[200] = {};
 
-    CHECK(Write(d.dev, D3DFMT_A8R8G8B8, Image(16, 8), why, sizeof why));
+    CHECK(rsxrswap::Inspect(t, in, why, sizeof why));
+    CHECK(in.read && in.levels == 9 && in.lv.size() == 9);
+    rsxrswap::PaintReport rep;
+
+    CHECK(rsxrswap::PaintInPlace(t, in, kRgb, rep, why, sizeof why));
+    const uint32_t rgb8[2] = {rsxrcolour::Colour8(0), rsxrcolour::Colour8(1)};
+    const auto want = RsxrRamp_Build(lv, kRgb, rgb8);
+
+    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(t), want.levels));
+    CHECK_EQ(rep.customLevels, want.customLevels);
+    CHECK_EQ(rep.lines, ChangedLines(lv, want.levels));
+    CHECK(rep.lines > 0);
+    t->Release();
 }
 
-TEST(d3d_write_and_check_refuses_a_size_or_format_mismatch) {
+TEST(d3d_inspect_refuses_a_size_or_format_it_cannot_paint) {
     rsxrd3d::Device d;
     if (!rsxrd3d::Have(d)) {
         return;
     }
 
-    char why[160] = "";
+    IDirect3DTexture9* tiny = nullptr;
+    IDirect3DTexture9* dxt = nullptr;
 
-    CHECK(!Write(d.dev, D3DFMT_A8R8G8B8, Image(32, 8), why, sizeof why));  // wider rows than the level
-    CHECK(std::strstr(why, "level 0 is 16x8") != nullptr);
-    CHECK(!Write(d.dev, D3DFMT_A8R8G8B8, Image(16, 16), why, sizeof why));  // more rows than the level
-    CHECK(!Write(d.dev, D3DFMT_R5G6B5, Image(16, 8), why, sizeof why));     // 16-bit level, 32-bit rows
+    CHECK(SUCCEEDED(d.dev->CreateTexture(16, 8, 1, 0, D3DFMT_X8R8G8B8, D3DPOOL_MANAGED, &tiny, nullptr)));
+    CHECK(SUCCEEDED(d.dev->CreateTexture(256, 128, 1, 0, D3DFMT_DXT5, D3DPOOL_MANAGED, &dxt, nullptr)));
+    if (!tiny || !dxt) {
+        return;
+    }
 
-    RsxrImage shortData = Image(16, 8);
+    rsxrswap::Inspection in;
+    char why[200] = {};
 
-    shortData.px.resize(8);
-    CHECK(!Write(d.dev, D3DFMT_A8R8G8B8, shortData, why, sizeof why));  // fewer pixels than w x h
+    CHECK(!rsxrswap::Inspect(tiny, in, why, sizeof why));
+    CHECK_EQ(std::string(why), std::string("level 0 is not 256x128"));
+    CHECK(!in.read);
+    rsxrswap::Inspection in2;
+
+    CHECK(!rsxrswap::Inspect(dxt, in2, why, sizeof why));
+    CHECK_EQ(std::string(why), std::string("DXT ramps are not painted"));
+    char desc[320];
+
+    rsxrswap::Describe(in2, desc, sizeof desc);
+    CHECK_EQ(std::string(desc), std::string("fmt=894720068 pool=1 levels=1 256x128 usage=00000000"));
+    tiny->Release();
+    dxt->Release();
+}
+
+TEST(d3d_describe_names_rows_7_and_15_with_their_spread) {
+    rsxrd3d::Device d;
+    if (!rsxrd3d::Have(d)) {
+        return;
+    }
+
+    IDirect3DTexture9* t = rsxrd3d::MakeTex(d.dev, rsxrfix::UniformStock(1));
+    rsxrswap::Inspection in;
+    char why[200] = {}, desc[320] = {};
+
+    CHECK(rsxrswap::Inspect(t, in, why, sizeof why));
+    rsxrswap::Describe(in, desc, sizeof desc);
+    CHECK_EQ(std::string(desc),
+             std::string("fmt=22 pool=1 levels=1 256x128 usage=00000000; row 7 (lines 56-63): R 0-255 "
+                         "G 0-255 B 0-255 spread 0/0/0; row 15 (lines 120-127): R 0-255 G 0-255 "
+                         "B 0-255 spread 0/0/0"));
+    t->Release();
 }

@@ -5,16 +5,20 @@
 #include "features/strings/strings.h"
 #include "features/tuner/tuner.h"
 #include "hook_rules.h"
+#include "model/slots.h"
 #include "platform/midhook.h"
 #include "test.h"
 #include "testutil.h"
 #include <cstring>
 
 TEST(clite_desired_count_follows_the_manifest_keys) {
-    CHECK_EQ(rsxrclite::Desired(false, false), 6u);
-    CHECK_EQ(rsxrclite::Desired(false, true), 6u);  // RsxrString7 alone is not an arrangement width
-    CHECK_EQ(rsxrclite::Desired(true, false), 7u);
-    CHECK_EQ(rsxrclite::Desired(true, true), 8u);
+    constexpr uint32_t k6 = 1u << 6, k7 = 1u << 7, k8 = 1u << 8;
+
+    CHECK_EQ(rsxrclite::Desired(0), 6u);
+    CHECK_EQ(rsxrclite::Desired(k7), 6u);  // RsxrString7 alone is not an arrangement width
+    CHECK_EQ(rsxrclite::Desired(k6), 7u);
+    CHECK_EQ(rsxrclite::Desired(k6 | k7), 8u);
+    CHECK_EQ(rsxrclite::Desired(k6 | k7 | k8), rsxr::MaxSlots(false) > 8 ? 9u : 8u);  // up to the capacity
 }
 
 TEST(clite_peg_word_keeps_psq1_seven_with_native_pegset) {
@@ -35,10 +39,13 @@ TEST(clite_headstock_loop_stays_in_the_six_slots) {
     CHECK_EQ(rsxrclite::HeadstockLoopCount(0x107), 6u);  // only the byte counts
     CHECK_EQ(rsxrclite::HeadstockLoopCount(5, 2), 4u);   // extended bass: the stock model's four segments
     CHECK_EQ(rsxrclite::HeadstockLoopCount(6, 2), 4u);
-    CHECK_EQ(rsxrclite::BassDesired(false, false), 4u);
-    CHECK_EQ(rsxrclite::BassDesired(true, false), 5u);
-    CHECK_EQ(rsxrclite::BassDesired(true, true), 6u);
-    CHECK_EQ(rsxrclite::BassDesired(false, true), 4u);  // high C alone is not a bass width
+    constexpr uint32_t k4 = 1u << 4, k5 = 1u << 5, k6 = 1u << 6;
+
+    CHECK_EQ(rsxrclite::BassDesired(0), 4u);
+    CHECK_EQ(rsxrclite::BassDesired(k4), 5u);
+    CHECK_EQ(rsxrclite::BassDesired(k4 | k5), 6u);
+    CHECK_EQ(rsxrclite::BassDesired(k5), 4u);                              // high C alone is not a bass width
+    CHECK_EQ(rsxrclite::BassDesired(k4 | k5 | k6), rsxr::MaxSlots(true));  // up to the bass slots
     CHECK_EQ(rsxrclite::BassCountFor(5, 0), 5u);
     CHECK_EQ(rsxrclite::BassCountFor(5, 1), 5u);  // co-op: player 2's bass is built for its own arrangement
     CHECK_EQ(rsxrclite::BassCountFor(6, 2), 4u);  // unknown player
@@ -342,4 +349,76 @@ TEST(clite_mode_entry_normalises_a_seven_built_second_slot) {
     CHECK(!NormaliseSlot1(0x697A24, 7));  // song select never touches slot 1
     CHECK(!NormaliseSlot1(0x7400B3, 7));  // nor do the left-out callers
     CHECK(!NormaliseSlot1(0, 7));
+}
+
+TEST(clite_failed_neck_rebuilds_at_the_next_song_select_a_bounded_number_of_times) {
+    using rsxrclite::BuiltCountForRebuild;
+    using rsxrclite::kMaxNeckRetries;
+    using rsxrclite::RebuildTarget;
+
+    // A healthy neck: the built count decides, as before.
+    CHECK_EQ(BuiltCountForRebuild(7, false, 0), 7u);
+    CHECK_EQ(RebuildTarget(0x697A24, 0, 7, BuiltCountForRebuild(7, false, 0)), 0u);
+
+    // A failed neck: the same count rebuilds at song select, for both players.
+    CHECK_EQ(BuiltCountForRebuild(7, true, 0), 0u);
+    CHECK_EQ(RebuildTarget(0x697A24, 0, 7, BuiltCountForRebuild(7, true, 0)), 7u);
+    CHECK_EQ(RebuildTarget(0x697A24, 1, 8, BuiltCountForRebuild(8, true, 0)), 8u);
+
+    // Bounded: after kMaxNeckRetries rebuilds in a row the failed neck is left alone.
+    CHECK_EQ(BuiltCountForRebuild(7, true, kMaxNeckRetries - 1), 0u);
+    CHECK_EQ(BuiltCountForRebuild(7, true, kMaxNeckRetries), 7u);
+    CHECK_EQ(RebuildTarget(0x697A24, 0, 7, BuiltCountForRebuild(7, true, kMaxNeckRetries)), 0u);
+
+    // The tuner and song guards still win over a failed neck.
+    CHECK_EQ(RebuildTarget(0x697A24, 0, 7, BuiltCountForRebuild(7, true, 0), true), 0u);
+
+    for (uint32_t r : rsxrclite::kRetTunerMenu) {
+        CHECK_EQ(RebuildTarget(r, 0, 7, BuiltCountForRebuild(7, true, 0), false, true), 0u);
+    }
+
+    CHECK_EQ(RebuildTarget(0x697A24, 2, 7, BuiltCountForRebuild(7, true, 0)), 0u);
+}
+
+TEST(clite_failed_neck_retry_forces_the_rebuild_and_counts_only_real_rebuilds) {
+    using rsxrclite::BuiltCountForRebuild;
+    using rsxrclite::ForceNeckRebuild;
+    using rsxrclite::kMaxNeckRetries;
+    using rsxrclite::NeckRetriesAfter;
+    using rsxrclite::ProfilesDiffer;
+    using rsxrclite::RebuildTarget;
+
+    // A retry at the same count forces the rebuild: the game would keep a ready guitar with equal profiles.
+    const unsigned target = RebuildTarget(0x697A24, 0, 7, BuiltCountForRebuild(7, true, 0));
+
+    CHECK_EQ(target, 7u);
+    CHECK(ForceNeckRebuild(true, target, 7));
+    CHECK(ProfilesDiffer(7, 7, true));
+    CHECK(!ProfilesDiffer(7, 7, false));  // no force: equal counts keep the guitar, as before
+    CHECK(ProfilesDiffer(7, 8, false));   // a count change rebuilds with or without the force
+    CHECK(ProfilesDiffer(6, 7, true));
+
+    // No force for a healthy neck, for no rebuild, or for a normal count change.
+    CHECK(!ForceNeckRebuild(false, 7, 7));
+    CHECK(!ForceNeckRebuild(true, 0, 7));
+    CHECK(!ForceNeckRebuild(true, 8, 7));
+
+    // Only a forced rebuild the game ran counts against the cap.
+    CHECK_EQ(NeckRetriesAfter(0, true, true, true), 1u);
+    CHECK_EQ(NeckRetriesAfter(1, true, true, false), 1u);    // EnsureForPlayer kept the guitar: not a retry
+    CHECK_EQ(NeckRetriesAfter(1, true, false, true), 1u);    // a normal count change: not a retry
+    CHECK_EQ(NeckRetriesAfter(2, false, false, false), 0u);  // a healthy neck starts over
+
+    // Three real retries reach the cap; the fourth store no longer rebuilds at the same count.
+    unsigned retries = 0;
+
+    for (unsigned i = 0; i < kMaxNeckRetries; ++i) {
+        const unsigned t = RebuildTarget(0x697A24, 0, 7, BuiltCountForRebuild(7, true, retries));
+
+        CHECK_EQ(t, 7u);
+        retries = NeckRetriesAfter(retries, true, ForceNeckRebuild(true, t, 7), true);
+    }
+
+    CHECK_EQ(retries, kMaxNeckRetries);
+    CHECK_EQ(RebuildTarget(0x697A24, 0, 7, BuiltCountForRebuild(7, true, retries)), 0u);
 }

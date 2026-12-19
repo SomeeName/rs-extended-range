@@ -4,9 +4,8 @@
 
 [Contributing](../CONTRIBUTING.md) · **Development** · [Architecture](ARCHITECTURE.md) · [Extension block](architecture/extension-block.md) · [Chart tools](release/CHART-TOOLS.md) · [Releasing](RELEASING.md) · [Agents](../AGENTS.md)
 
-This guide covers building, testing and the tools. [ARCHITECTURE.md](ARCHITECTURE.md) explains how the mod works.
-The player documentation is in [docs/release](release/README.md), and the contribution rules are in
-[CONTRIBUTING.md](../CONTRIBUTING.md).
+This page covers building, testing and the tools. How the mod works is in [ARCHITECTURE.md](ARCHITECTURE.md).
+Player docs are in [docs/release](release/README.md). How to send a change is in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 <details class="inline-contents" markdown="1">
 <summary><b>Contents</b></summary>
@@ -32,7 +31,10 @@ The path table is in [Code structure and repository layout](agents/code-structur
 
 ## Build and test
 
-You need Windows, Visual Studio Build Tools (toolset v145, Win32), PowerShell and [uv](https://docs.astral.sh/uv/).
+You need Windows, Visual Studio Build Tools (toolset v145, Win32), PowerShell, Python and
+[uv](https://docs.astral.sh/uv/).
+
+Run these four gates before every pull request:
 
 ```powershell
 .\build.ps1                                      # format check, DLL, unit tests, static analysis
@@ -41,117 +43,141 @@ uv run python tools\sitecheck.py                 # every site resolves in the ga
 uv run python tools\check_exports.py bin\Release\dinput8.dll   # exports, image base, imports
 ```
 
-CI ([Continuous integration](#continuous-integration)) runs only the gates that need no game files. Run the rest
-locally before every pull request, with the commands above.
+CI runs only the gates that need no game files ([Continuous integration](#continuous-integration)). Run the
+others yourself.
 
-`build.ps1` checks formatting and layout, regenerates the site table, builds and tests the DLL, and runs static
-analysis. It never copies into a game folder. Open the details below for the flags and each gate.
+`build.ps1` never touches a game folder. Its output is `bin\Release\dinput8.dll` and `bin\Release\rsxr_tests.exe`.
 
 <details markdown="1">
 <summary><b>Build steps and options</b></summary>
 
-What `build.ps1` does:
+`build.ps1` runs these steps:
 
-- It fails first if a source file is not formatted (`scripts\format.ps1 -Check`). `-SkipFormatCheck` skips this check.
-  To fix it, run `.\scripts\format.ps1`. It uses clang-format for `src/` and `tests/` and ruff for `tools/` and
-  `scripts/`. It never formats `third_party/` and `*.generated.h`. It needs `clang-format`, on PATH or in Visual Studio.
-  The same step runs the layout check (`tools\check_layout.py`, see [Code structure](agents/code-structure.md)),
-  and `-SkipFormatCheck` skips it too.
-- Regenerates `src/generated/sites.generated.h` from `sites.json`.
-- Passes `/p:PlatformToolset=v145` and `/p:PostBuildEventUseInBuild=false`.
-- Compiles both projects at `/W4` with warnings as errors (`/WX`, `TreatWarningAsError` in both `.vcxproj`
-  files), so any new compiler warning fails the build. `third_party/` (Dear ImGui) compiles with warnings off.
-  Fix a warning instead of disabling it. If a fix would change behavior (an intentional `alignas`
-  padding, for example), disable only that warning code with `#pragma warning(push/disable/pop)` around the
-  code, and add a comment that says why.
-- Copies the headstock packages and the `chord-diagrams` folder next to the DLL.
-- Runs MSVC static analysis last. Both projects compile again with `/analyze` (`analyze.props`, switched on by
-  `/p:RsxrAnalyze=true`, in its own `obj\analyze` folder; `src/` and `tests/`, not `third_party/`). Then
-  `tools\check_analyze.py` compares the findings (keyed `file::function::Cnnnn`) with
-  `tools\analyze_baseline.json`. Like the layout baseline, this baseline may only shrink.
-  - Rules: the Build Tools' default native set (null derefs, buffer overruns, uninitialized reads, API contracts,
-    leaks), minus C6320 / C6322 (the deliberate catch-all `__except` guards) and C28159 (`GetTickCount64` advice).
-  - Time: about 2 minutes from clean, seconds incrementally. `-SkipAnalysis` skips it for a quick local loop, but
-    not for a pull request.
-  - Fix a new finding. Only a false positive goes into the baseline. Run `--write-baseline --allow-grow`, then fill
-    in its `note` with the reason it is a false positive. Plain `--write-baseline` only drops fixed entries.
-- With `-Asan` (optional, off by default), it builds the unit tests again with AddressSanitizer (`asan.props`,
-  `/p:RsxrAsan=true`, own `obj\asan` and `bin\Asan` folders). The DLL is never built with ASan. The step copies the
-  x86 ASan runtime from the MSVC toolset next to the exe and runs it. An ASan report (heap/stack overflow, use after
-  free) or a failing test fails the build. This takes about a minute. A test whose inline asm uses EBX (ASan's frame
-  pointer, C5073) is declared with `TEST_NO_ASAN` instead of `TEST`. Run this step before a pull request that touches
-  memory handling.
-  With `-NoTests` the normal test run is skipped, but the ASan tests still run.
-- A unit test that depends on how Windows schedules threads (deadlines of a few milliseconds, the startup freeze
-  tests) is declared with `TIMING_TEST`. It gets up to three attempts, and each failed attempt is printed as
-  `RETRY`. Use it only for scheduling, never to hide a logic failure.
-- `-Toolset <vNNN>` builds with another platform toolset. `-Toolset auto` takes `v145` if it is installed, and
-  otherwise the newest one (CI). Without the VS 2026 Build Tools path, MSBuild comes from `vswhere`.
-- With `-Fuzz` (optional), every libFuzzer target of the parsers runs for 30 s afterwards (`scripts\fuzz.ps1`, own
-  project and `bin\Fuzz`; see [Fuzzing](#fuzzing)).
-- With `-Public`, it makes the build that ships (`scripts\package.ps1` uses it). This build leaves out the private extras
-  (`src/features/extras/extras.h`: `/p:RsxrPrivate=false`, `private.props`, `RSXR_PRIVATE=0`, their sites via `gen_sites.py --without`).
-  A tree without them (the public repository) builds that way by default.
-- It never touches a game folder.
-- Output: `bin\Release\dinput8.dll` and `bin\Release\rsxr_tests.exe`.
+1. Format and layout check. It fails if a source file is not formatted (`scripts\format.ps1 -Check`). Fix that
+   with `.\scripts\format.ps1` ([Formatting](#formatting)). The same step runs the layout check
+   (`tools\check_layout.py`, see [Code structure](agents/code-structure.md)).
+2. Regenerates `src/generated/sites.generated.h` from `sites.json`.
+3. Builds both projects with `/p:PlatformToolset=v145` and `/p:PostBuildEventUseInBuild=false`, and runs the
+   unit tests.
+4. Copies the headstock packages and the `chord-diagrams` folder next to the DLL.
+5. Runs MSVC static analysis.
+6. Optional: ASan tests (`-Asan`) and fuzzing (`-Fuzz`).
+
+| Option | What it does |
+|---|---|
+| `-SkipFormatCheck` | Skips the format and layout check. |
+| `-SkipAnalysis` | Skips static analysis, for a quick local loop. Don't use it for a pull request. |
+| `-Asan` | Builds and runs the unit tests again with AddressSanitizer. Off by default. |
+| `-NoTests` | Skips the normal test run. The ASan tests still run. |
+| `-Toolset <vNNN>` | Builds with another platform toolset. `-Toolset auto` takes `v145` if it is installed, and otherwise the newest one (CI). |
+| `-Fuzz` | Afterwards runs every libFuzzer target of the parsers for 30 s (`scripts\fuzz.ps1`, own project and `bin\Fuzz`; see [Fuzzing](#fuzzing)). |
+| `-Public` | Makes the build that ships. `scripts\package.ps1` uses it. |
+
+Without the VS 2026 Build Tools path, MSBuild comes from `vswhere`.
+
+**Formatting tools.** `format.ps1` uses clang-format for `src/` and `tests/` and ruff for `tools/` and
+`scripts/`. It never formats `third_party/` and `*.generated.h`. It needs `clang-format`, on PATH or in Visual
+Studio.
+
+**Compiler warnings.** Both projects compile at `/W4` with warnings as errors (`/WX`, `TreatWarningAsError` in
+both `.vcxproj` files). Any new compiler warning fails the build. `third_party/` (Dear ImGui) compiles with
+warnings off.
+
+- Fix a warning instead of disabling it.
+- If a fix would change behavior, for example an intentional `alignas` padding, disable only that warning code.
+  Put `#pragma warning(push/disable/pop)` around the code and add a comment that says why.
+
+**Static analysis.** Both projects compile again with `/analyze`. This uses `analyze.props`, switched on by
+`/p:RsxrAnalyze=true`, in its own `obj\analyze` folder. It covers `src/` and `tests/`, not `third_party/`. Then
+`tools\check_analyze.py` compares the findings (keyed `file::function::Cnnnn`) with `tools\analyze_baseline.json`.
+Like the layout baseline, this baseline may only shrink.
+
+- Rules: the Build Tools' default native set (null derefs, buffer overruns, uninitialized reads, API contracts,
+  leaks), minus C6320 / C6322 (the deliberate catch-all `__except` guards) and C28159 (`GetTickCount64` advice).
+- Time: about 2 minutes from clean, seconds incrementally.
+- Fix a new finding. Only a false positive goes into the baseline. Run `--write-baseline --allow-grow`, then fill
+  in its `note` with the reason it is a false positive. Plain `--write-baseline` only drops fixed entries.
+
+**AddressSanitizer.** `-Asan` builds the unit tests again with `asan.props` (`/p:RsxrAsan=true`, own `obj\asan`
+and `bin\Asan` folders). The DLL is never built with ASan.
+
+- The step copies the x86 ASan runtime from the MSVC toolset next to the exe and runs it.
+- An ASan report (heap/stack overflow, use after free) or a failing test fails the build.
+- It takes about a minute. Run it before a pull request that touches memory handling.
+- A test whose inline asm uses EBX (ASan's frame pointer, C5073) is declared with `TEST_NO_ASAN` instead of `TEST`.
+
+**Timing tests.** A unit test that depends on how Windows schedules threads is declared with `TIMING_TEST`.
+Examples are deadlines of a few milliseconds and the startup freeze tests. It gets up to three attempts, and each
+failed attempt is printed as `RETRY`. Use it only for scheduling, never to hide a logic failure.
+
+**Public build.** `-Public` leaves out the private extras (`src/features/extras/extras.h`: `/p:RsxrPrivate=false`,
+`private.props`, `RSXR_PRIVATE=0`, their sites via `gen_sites.py --without`). A tree without them (the public
+repository) builds that way by default.
 
 </details>
 
-The unit tests include real-device D3D9 tests (`test_d3d_*.cpp`, `test_gpu.cpp`: a hidden window, HAL
-with REF as fallback). They print `skip: no D3D9 device` only if no device can be created.
+The unit tests include real-device D3D9 tests (`test_d3d_*.cpp`, `test_gpu.cpp`). They use a hidden window, with
+HAL and REF as fallback. They print `skip: no D3D9 device` only if no device can be created.
 
 > [!IMPORTANT]
-> **Some gates need a game image.** `sitecheck.py` and the emulator tests run the
-> stubs against the real x86 code of the game. So they need an unpacked copy of **your own** September
-> 2022 executable at `original\Rocksmith2014.unpacked.exe` (and `Rocksmith2014.analysis.exe` for
-> `sitecheck.py`). The tools look in the nearest folder above the checkout that has an `original\` folder, or in
-> the folder that `RSXR_GAME_FILES` names (`tools/rsxrlib/game_files.py`).
+> **Some gates need a game image.** `sitecheck.py` and the emulator tests run the stubs against the real x86 code
+> of the game. They need an unpacked copy of **your own** September 2022 executable at
+> `original\Rocksmith2014.unpacked.exe`. `sitecheck.py` also needs `Rocksmith2014.analysis.exe`. The tools look in
+> the nearest folder above the checkout that has an `original\` folder, or in the folder that `RSXR_GAME_FILES`
+> names (`tools/rsxrlib/game_files.py`).
 >
-> - The executable is VMProtect-packed on disk. The unpacked copy is made from a memory dump of the
->   running game. That pipeline is not part of this repository.
-> - The image is Ubisoft's property: never commit or share it.
-> - Tests that need it skip when it is missing (`needs original/Rocksmith2014.unpacked.exe`). The
->   native tests and the pure-Python tests (site table, PSARC reader, release scripts) run without it.
->   Set `RSXR_REQUIRE_GAME_FILES=1` to make these tests fail when a file is missing, so that a run cannot skip
->   them without you noticing.
+> - The executable is VMProtect-packed on disk. The unpacked copy is made from a memory dump of the running game.
+>   That pipeline is not part of this repository.
+> - The image is Ubisoft's property. Never commit or share it.
+> - Tests that need it skip when it is missing (`needs original/Rocksmith2014.unpacked.exe`). The native tests
+>   and the pure-Python tests (site table, PSARC reader, release scripts) run without it.
+> - Set `RSXR_REQUIRE_GAME_FILES=1` to make these tests fail when a file is missing. Then a run can't skip them
+>   without you noticing.
 
 **Pytest notes:**
 
 - The tools read `sites.json` and `bin\` of their own checkout, so a git worktree tests itself.
 - On Windows, Unicorn's handled first-chance exceptions can flood pytest's faulthandler output. Set
-  `PYTEST_ADDOPTS=-p no:faulthandler` (all tests still run).
-- Native tests that wait on threads (`test_freeze.cpp` and others) use bounded waits and fixture cleanup that
-  does not strand thread start-up. Keep new thread tests free of fixed sleeps.
-- `.\scripts\pytest_nogame.ps1` runs pytest as CI does, with no game files, to check that every test that needs
-  them skips cleanly.
+  `PYTEST_ADDOPTS=-p no:faulthandler`. All tests still run.
+- Native tests that wait on threads (`test_freeze.cpp` and others) use bounded waits. Their fixture cleanup does
+  not strand thread start-up. Keep new thread tests free of fixed sleeps.
+- `.\scripts\pytest_nogame.ps1` runs pytest as CI does, with no game files. Use it to check that every test that
+  needs them skips cleanly.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs every gate that needs no game files, on pull requests and pushes to `main`
-(windows-latest):
+`.github/workflows/ci.yml` runs on pull requests and pushes to `main` (windows-latest). It runs every gate that
+needs no game files:
 
 - `build.ps1 -Toolset auto -Asan -SkipAnalysis` (format and layout check, the Release Win32 build, the
   native unit tests, the unit tests under ASan)
 - `tools\check_exports.py`
 - `pytest tools\tests` with `RSXR_GAME_FILES` pointing at an empty folder
 
-`tools/rsxrlib/game_files.py` looks in that folder for the user's own files. These are the unpacked and analysis exe in
-`original/`, the memory snapshot in `rskeys/snapshot`, and the research ledgers. By default, the folder is the one that contains
-the checkout. A test that needs one of these files skips without it (`emu_common.needs_exe`, the emulator's
-`needs_emu`). If a module reads the exe or snapshot while pytest imports it, the loaders skip the whole module.
-To run the same check locally, use `.\scripts\pytest_nogame.ps1` (it sets the variable for that call only). The
-pytest header prints the game-files root and whether the exe and the snapshot were found.
+**How the game files are found.** `tools/rsxrlib/game_files.py` looks in that folder for your own files:
 
-The static analysis gate runs in a separate job that is allowed to fail. Its baseline was recorded with MSVC 14.51,
-and the hosted images ship another MSVC. Make it required once they match. `sitecheck.py` and the emulator tests run only
-locally. clang-format is pinned to the version the sources are formatted with.
+- the unpacked and analysis exe in `original/`
+- the memory snapshot in `rskeys/snapshot`
+- the research ledgers
+
+By default, the folder is the one that contains the checkout. A test that needs one of these files skips without
+it (`emu_common.needs_exe`, the emulator's `needs_emu`). If a module reads the exe or snapshot while pytest imports
+it, the loaders skip the whole module. The pytest header prints the game-files root and whether the exe and the
+snapshot were found. To run the same check locally, use `.\scripts\pytest_nogame.ps1`. It sets the variable for
+that call only.
+
+**Other jobs.** The static analysis gate runs in a separate job that is allowed to fail. Its baseline was recorded
+with MSVC 14.51, and the hosted images ship another MSVC. Make it required once they match. `sitecheck.py` and the
+emulator tests run only locally. clang-format is pinned to the version the sources are formatted with.
 
 ## Fuzzing
 
-The parsers of untrusted input have libFuzzer targets (`fuzz\`, one exe, `bin\Fuzz\rsxr_fuzz.exe`), built with
-the MSVC Build Tools' own libFuzzer and AddressSanitizer for x86 (`/fsanitize=address /fsanitize=fuzzer`). The fuzz
-project is separate from the default build and its tests. The manifest JSON readers in `model/manifest.h`
-aren't fuzzed. They walk the game's own JSON objects through their vtables, so there is no byte input without the game.
+The parsers of untrusted input have libFuzzer targets in `fuzz\`. They build into one exe,
+`bin\Fuzz\rsxr_fuzz.exe`, with the MSVC Build Tools' own libFuzzer and AddressSanitizer for x86
+(`/fsanitize=address /fsanitize=fuzzer`). The fuzz project is separate from the default build and its tests.
+
+The manifest JSON readers in `model/manifest.h` aren't fuzzed. They walk the game's own JSON objects through
+their vtables, so there is no byte input without the game.
 
 | Target | Input |
 |---|---|
@@ -173,59 +199,80 @@ aren't fuzzed. They walk the game's own JSON objects through their vtables, so t
 .\scripts\fuzz.ps1 -Seconds 3600 -Target extblock,recipe # longer runs; -NoBuild reuses the exe
 ```
 
-The corpus grows in `obj\fuzz\corpus\<target>` across runs. The seeds (built in, plus the shipped headstock packages and
-recipes) are in `obj\fuzz\seeds\<target>`. Findings land in `obj\fuzz\artifacts\<target>\`. To replay one, run
+Where the files go:
+
+| Folder | Contents |
+|---|---|
+| `obj\fuzz\corpus\<target>` | The corpus. It grows across runs. |
+| `obj\fuzz\seeds\<target>` | The seeds: built in, plus the shipped headstock packages and recipes. |
+| `obj\fuzz\artifacts\<target>\` | Findings. |
+
+To replay a finding, run
 `$env:RSXR_FUZZ_TARGET = '<target>'; bin\Fuzz\rsxr_fuzz.exe -artifact_prefix=obj\fuzz\artifacts\<target>\ <file>`.
-Without the prefix, libFuzzer writes into the current folder (`.gitignore` covers `crash-*` and similar files). A fixed
-seed (`-seed=1`) keeps the short run reproducible. Each fixed finding gets a native regression test with the input in `tests/`.
+Without the prefix, libFuzzer writes into the current folder (`.gitignore` covers `crash-*` and similar files).
+
+A fixed seed (`-seed=1`) keeps the short run reproducible. Each fixed finding gets a native regression test with
+the input in `tests/`.
 
 ## Formatting
 
 `.clang-format`, `[tool.ruff]` in `pyproject.toml` and `.editorconfig` define the style (LF line endings,
 120 columns). Run `.\scripts\format.ps1` before you commit, because `build.ps1` fails on unformatted sources.
-Lint autofix never touches imports, because the emulator tests import pytest fixtures that look unused.
-If clang-format would break some code, wrap it in `// clang-format off` / `// clang-format on` and give a reason
-(for example the include order of `tests/test_d3d_hook.cpp`). The format run has three passes:
+
+The format run has three passes:
 
 1. clang-format, which also adds braces.
-2. `tools\blank_lines.py`, which sets the blank lines between statements (rules in [code-structure.md](agents/code-structure.md#code-structure)).
-   It parses with tree-sitter-cpp, a dev dependency that `uv run` installs.
+2. `tools\blank_lines.py`, which sets the blank lines between statements (rules in
+   [code-structure.md](agents/code-structure.md#code-structure)). It parses with tree-sitter-cpp, a dev dependency
+   that `uv run` installs.
 3. clang-format again.
 
-`build.ps1` then runs `tools\check_layout.py`. It checks file and function size limits, inline assembly and the include
-direction of the source layers ([code-structure.md](agents/code-structure.md#code-structure)). Known violations are listed in
-`tools/layout_baseline.json`. After you fix one, run `uv run python tools\check_layout.py --write-baseline`.
+Two exceptions:
 
-After a formatting run, check that nothing changed in the code. `.\scripts\compare_builds.ps1 -Old <rev> -New <rev>`
-builds both revisions with a linker map and compares every function of `dinput8.dll` and the test exe
-(`tools\cmp_functions.py`). Calls and data references compare by symbol name, so moved code counts as equal.
-`tools\cmp_stub_bytes.py` does the quicker exported-stub check (see [Stub layer](#stub-layer)).
+- Lint autofix never touches imports. The emulator tests import pytest fixtures that look unused.
+- If clang-format would break some code, wrap it in `// clang-format off` / `// clang-format on` and give a reason.
+  An example is the include order of `tests/test_d3d_hook.cpp`.
 
-When files are moved or split, add `-NoOpt`. Both revisions are then built with `/Od /Ob0` (no optimization, no
-inlining; cached in `..\rsxr-cmp-out\<sha>-noopt`). This is needed because in the Release build a split changes inlining and
-frame layout. Symbol names that move with the source path (anonymous namespace, string literals) are
-normalized, so a pure move compares equal and a changed function body is still reported. `-Alias <namespace>`
-counts a named namespace as the anonymous one, for code moved out of `namespace { }`. The result proves the
-code is unchanged, not that the optimized build is.
+**Layout check.** `build.ps1` then runs `tools\check_layout.py`. It checks file and function size limits, inline
+assembly and the include direction of the source layers ([code-structure.md](agents/code-structure.md#code-structure)).
+Known violations are listed in `tools/layout_baseline.json`. After you fix one, run
+`uv run python tools\check_layout.py --write-baseline`.
+
+### Check that a refactor changed no code
+
+After a formatting run, check that nothing changed in the code.
+
+- `.\scripts\compare_builds.ps1 -Old <rev> -New <rev>` builds both revisions with a linker map. It compares every
+  function of `dinput8.dll` and the test exe (`tools\cmp_functions.py`). Calls and data references compare by
+  symbol name, so moved code counts as equal.
+- `tools\cmp_stub_bytes.py` does the quicker exported-stub check (see [Stub layer](#stub-layer)).
+
+When files are moved or split, add `-NoOpt`. In the Release build a split changes inlining and frame layout.
+`-NoOpt` builds both revisions with `/Od /Ob0` (no optimization, no inlining), cached in
+`..\rsxr-cmp-out\<sha>-noopt`.
+
+- Symbol names that move with the source path (anonymous namespace, string literals) are normalized. A pure move
+  compares equal, and a changed function body is still reported.
+- `-Alias <namespace>` counts a named namespace as the anonymous one, for code moved out of `namespace { }`.
+- The result proves the code is unchanged, not that the optimized build is.
 
 ## Generated files
 
-`tools/gen_*.py` produce checked-in headers and site entries from the game image (relocated function
-copies, native layout patches, tuner session copies, publish ports).
+`tools/gen_*.py` produce checked-in headers and site entries from the game image. These are relocated function
+copies, native layout patches, tuner session copies and publish ports.
 
 - They are deterministic, and tests check them (`test_fncopy.py`, `test_tuner8_sites.py`, ...).
-- The Learn & Play tables (`sites_lp.json`, `addrmap_lp.json`, `fncopy_lp.json`, `code_lp.json`) come from the
-  Learn & Play image. After changing a site, an address in the source or a generated copy, regenerate them
-  ([Learn & Play](architecture/learn-and-play.md#generating-the-tables)); `test_lp_tables.py` fails until you do.
-- Never edit generated headers (`src/generated/`, `*.generated.h`) by hand. Change the `tools/gen_*.py` input and regenerate.
+- Never edit generated headers (`src/generated/`, `*.generated.h`) by hand. Change the `tools/gen_*.py` input and
+  regenerate.
 - Re-run a generator only after a deliberate change, then run the full gates.
-- `tools/audit_eight.py` writes `docs/eight-audit.tsv` (ignored by Git). This is a full text search
-  for literal 7s and string-6 special cases in the sources.
-- `tools/audit_eight_sites.py [GITREF ...]` lists byte patches whose written bytes bound a string loop
-  at 7 or 8.
+- The Learn & Play tables (`sites_lp.json`, `addrmap_lp.json`, `fncopy_lp.json`, `code_lp.json`) come from the
+  Learn & Play image. Regenerate them after you change a site, an address in the source or a generated copy
+  ([Learn & Play](architecture/learn-and-play.md#generating-the-tables)). `test_lp_tables.py` fails until you do.
+- `tools/audit_eight.py` writes `docs/eight-audit.tsv` (ignored by Git). This is a full text search for literal 7s
+  and string-6 special cases in the sources.
+- `tools/audit_eight_sites.py [GITREF ...]` lists byte patches whose written bytes bound a string loop at 7 or 8.
 
-**Tool overview.** The table lists the tools that the sections above do not describe. Run each one with
-`uv run python tools\<name>.py`.
+**Other tools.** Run each one with `uv run python tools\<name>.py`.
 
 | Tool | What it does |
 |---|---|
@@ -253,16 +300,18 @@ copies, native layout patches, tuner session copies, publish ports).
 
 ## Evidence policy
 
-- Do not commit disassembly or decompiler listings of the game, memory dumps, game logs with personal
-  paths, screenshots of game scenes, or anything extracted from game archives.
-- Findings belong in the docs as addresses, names and short conclusions, tagged CONFIRMED (with
-  evidence) or HYPOTHESIS.
+- Don't commit disassembly or decompiler listings of the game, memory dumps, game logs with personal paths,
+  screenshots of game scenes, or anything extracted from game archives.
+- Findings belong in the docs as addresses, names and short conclusions, tagged CONFIRMED (with evidence) or
+  HYPOTHESIS.
 - `.gitignore` excludes `evidence/`, `*-evidence/`, dumps and logs for this reason.
 
-Source comments, `sites.json` notes and tool docstrings that point at `docs/ARCHITECTURE.md` refer to
-the topic, not to a numbered section. The maintainer's research notes are not in the repository. One generator
-(`tools/gen_colournative.py`) and one test (`tools/tests/test_fretgrid.py`) read evidence ledgers from the
-maintainer's local workspace. The test skips if the ledger is missing.
+Source comments, `sites.json` notes and tool docstrings that point at `docs/ARCHITECTURE.md` mean the topic, not a
+numbered section.
+
+The maintainer's research notes are not in the repository. One generator (`tools/gen_colournative.py`) and one
+test (`tools/tests/test_fretgrid.py`) read evidence ledgers from the maintainer's local workspace. The test skips
+if the ledger is missing.
 
 ## Developer and test settings
 
@@ -280,29 +329,30 @@ with `o set <section.key> <value>` over the pipe (`tools/rsoverlay.py`).
 | `[debug] plain_delay_ms=N` | `0` | Starts the plain-PSARC patches N ms late (at most 30000), so an enabler with its own plain-PSARC support patches first; RS Extended Range then logs `provided by the CDLC enabler`. Startup-only. |
 | `[debug] publish_trace=1` | `0` | Logs the GridBuild readiness waits of the native layouts (a guitar built with 7/8 strings). Startup-only. |
 
-Live versus startup-only: you can switch the color and spacing keys and
-`[chords] wide_misses` live in the overlay. Keys that decide which hooks exist, or that size pools at guitar load
-(`string7_line`, ...), are startup-only. Their label ends in ` *`, and a changed one shows "restart required".
+**Live or startup-only.** You can switch the color and spacing keys and `[chords] wide_misses` live in the
+overlay. Keys that decide which hooks exist, or that size pools at guitar load (`string7_line`, ...), are
+startup-only. Their label ends in ` *`, and a changed one shows "restart required".
 
 ## Overlay (F9)
 
-The overlay is a Dear ImGui window with one tab bar below the save bar and the restart note.
+The overlay is a Dear ImGui window. It has one tab bar below the save bar and the restart note.
 
-- The player tabs come from the `RsxrUiTab::Player` sections of the features' `RsxrUiTable`s (Extra strings, Guitar,
-  Tuner, Menu). Each setting has a plain label without key names, and its one-line hint as a `(?)` tooltip. If a
-  control is locked, the reason stays visible as text.
-- The last tab, Advanced, holds the tabs Status, Colour, Neck, Tuner, Debug, Window and Log. They show the technical
-  labels, tooltips with the ini key and the `[live]` / `[next session]` tags.
+| Part | What it shows |
+|---|---|
+| Player tabs | Extra strings, Guitar, Tuner, Menu. They come from the `RsxrUiTab::Player` sections of the features' `RsxrUiTable`s. Each setting has a plain label without key names, and its one-line hint as a `(?)` tooltip. If a control is locked, the reason stays visible as text. |
+| Advanced tab | The last tab. It holds the tabs Status, Colour, Neck, Tuner, Debug, Window and Log. They show the technical labels, tooltips with the ini key and the `[live]` / `[next session]` tags. |
+| Restart note | Restart-only keys carry ` *` in their label (one note explains it). A banner counts the changes that wait for a restart. |
+| Save bar | "Save to rsxr.ini" writes only the changed keys. |
+
+- The default window height is computed from the longest player tab.
+- The keys with an overlay control are the "F9" column in [SETTINGS.md](release/SETTINGS.md).
 - `o tab <name>` selects a technical tab (and opens Advanced), `advanced`, or a player tab (`seventh-string`,
   `guitar`, `menu`). Use `player-tuner` for the player Tuner tab, because plain `tuner` is the technical one.
-- The default window height is computed from the longest player tab.
-- Restart-only keys carry ` *` in their label (one note explains it), and a banner counts the changes that wait for
-  a restart.
-- The keys with an overlay control are the "F9" column in [SETTINGS.md](release/SETTINGS.md).
-- "Save to rsxr.ini" writes only the changed keys.
 
-The overlay renders while the window is unfocused. It takes commands over the `\\.\pipe\rsxr` named pipe, which also
-carries the test keys in private builds:
+### Pipe commands
+
+The overlay renders while the window is unfocused. It takes commands over the `\\.\pipe\rsxr` named pipe. In
+private builds the pipe also carries the test keys.
 
 ```powershell
 uv run python tools\rsoverlay.py show | hide | toggle | save | status
@@ -310,19 +360,22 @@ uv run python tools\rsoverlay.py tab neck          # status colour neck tuner de
 uv run python tools\rsoverlay.py set neck.spacing_guitar7 1.34
 ```
 
-- Each command logs `overlay: cmd ... -> <live | next session | restart required | invalid value |
-  unknown key>`.
+Each command logs `overlay: cmd ... -> <live | next session | restart required | invalid value |
+unknown key>`.
+
+### Overlay code
+
 - The code is in `src/overlay/`, `src/d3d/present.*`, `src/platform/settings.*` and `src/overlay/overlaycmd.*`.
-  `src/platform/settings.*` is the settings store. Each feature's table is in its `settings.cpp` and is listed in
+- `src/platform/settings.*` is the settings store. Each feature's table is in its `settings.cpp` and is listed in
   `src/settings_tables.cpp`.
-- The DLL has its own ImGui context (RSMods has another in `xinput1_3.dll`). It has no `imgui.ini`, no
-  XInput and no imm32/shell32 imports (`src/overlay/imconfig_rsxr.h`).
-- d3d9 sometimes rewrites the game device's vtable (seen at song load). The worker re-checks
-  slots 16/17 and 64/65 every second and logs `slots were reset ... hooked again`.
+- The DLL has its own ImGui context (RSMods has another in `xinput1_3.dll`). It has no `imgui.ini`, no XInput and
+  no imm32/shell32 imports (`src/overlay/imconfig_rsxr.h`).
+- d3d9 sometimes rewrites the game device's vtable (seen at song load). The worker re-checks slots 16/17 and 64/65
+  every second and logs `slots were reset ... hooked again`.
 
 ## Site families
 
-`sites.json` is the source of truth, and each entry's `note` explains it. This table lists the ID families, to help
+`sites.json` is the source of truth, and each entry's `note` explains it. This table lists the ID families to help
 you find your way:
 
 | Prefix | Area |
@@ -335,6 +388,7 @@ you find your way:
 | T*, TS*, TS8*, TU8*, L1/L2, PK/PE | Tuner (legacy phases and the native session copies). |
 | TJ, TU/TUT, TN | Tuning names. |
 | TSUM, TFLT | Song list sort, group headers and tuning filter for extended charts. |
+| TFLL, TFLM | Extended entries in the Nonstop Play tuning filter (issue #620). |
 | TP*, CP*, NR*, NS*, CT*, MD*, RQ*, AM*, EV*, BT1/CS1, AG*, UP*, PD*, XB1 | Native N-slot chords and extension block. |
 | PN1, JM1, XI1 | Native package format: package magic, manifest text, chart body ([NATIVE-FORMAT.md](NATIVE-FORMAT.md)). |
 | FGR*, PUB*, NG*, PA*, PM*, PC*, PE0 | Native FretGrid, publication, next-note grid, pitch. |
@@ -343,26 +397,31 @@ you find your way:
 | PP_* | Plain PSARC. |
 | `X_*` | References, never written: game globals and callees (`ref`, `callref`). |
 
-Counting rule: if a site does not resolve, its feature group is disabled before anything is written. If a core site,
-or a member of a unit without a fallback, does not resolve, patching stops altogether ([patch mechanism](architecture/02-patch-mechanism.md)).
-Which sites are written depends on the active feature switches. `tools/sitecheck.py` reports the totals.
+**What happens when a site doesn't resolve.** Its feature group is disabled before anything is written. If a core
+site, or a member of a unit without a fallback, does not resolve, patching stops altogether
+([patch mechanism](architecture/02-patch-mechanism.md)). Which sites are written depends on the active feature
+switches. `tools/sitecheck.py` reports the totals.
 
 ## Stub layer
 
-`src/features/<name>/hooks_stubs*.cpp` hold the naked stubs, one file per area. Each file starts with a map of its stubs.
-A stub is exported as `Rsxr_Stub_<site id>` with its `g_rsxr_resume_<id>` / `g_rsxr_target_<id>` variables. These
-names never change, because the registry, `tools/check_exports.py` and the emulator tests find them by name.
-The rules every stub keeps are in [chapter 14, "Remaining stubs"](architecture/14-mid-hook-contract-and-cold-site-conversion.md#remaining-stubs).
-New sites are mid-hooks (`platform/midhook.h`), not new stubs.
+`src/features/<name>/hooks_stubs*.cpp` hold the naked stubs, one file per area. Each file starts with a map of its
+stubs.
+
+- A stub is exported as `Rsxr_Stub_<site id>` with its `g_rsxr_resume_<id>` / `g_rsxr_target_<id>` variables.
+- These names never change. The registry, `tools/check_exports.py` and the emulator tests find them by name.
+- The rules every stub keeps are in
+  [chapter 14, "Remaining stubs"](architecture/14-mid-hook-contract-and-cold-site-conversion.md#remaining-stubs).
+- New sites are mid-hooks (`platform/midhook.h`), not new stubs.
 
 A refactor of the stub files must not change the code. Build the previous commit and the new one, then run:
 
     uv run python tools\cmp_stub_bytes.py OLD\dinput8.dll NEW\dinput8.dll
 
 It reports `BYTE-IDENTICAL` if all sections are equal (with the debug directory masked). Otherwise it compares every
-exported function instruction by instruction, with addresses masked, and reports `SAME INSTRUCTIONS` if the stubs only moved.
+exported function instruction by instruction, with addresses masked. It reports `SAME INSTRUCTIONS` if the stubs
+only moved.
 
 ## Release
 
-See [RELEASING.md](RELEASING.md) (`scripts/release.ps1`, `scripts/package.ps1`). The
-package script uses an allowlist, so it refuses game and Ubisoft file types.
+See [RELEASING.md](RELEASING.md) (`scripts/release.ps1`, `scripts/package.ps1`). The package script uses an
+allowlist, so it refuses game and Ubisoft file types.

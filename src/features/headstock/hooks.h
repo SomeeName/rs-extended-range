@@ -21,12 +21,14 @@ __declspec(dllexport) void __cdecl Rsxr_HeadLog(const char* fmt, const void* a, 
 // What the PS* stubs and mid-hooks call (hooks_pegset.cpp).
 __declspec(dllexport) void __cdecl Rsxr_PegSetCtor(uint8_t* pegset);                 // PSC1
 __declspec(dllexport) void __cdecl Rsxr_PegSetLoaded(uint8_t* pegset);               // PSL2
+__declspec(dllexport) void __cdecl Rsxr_PegSetPlace(uint8_t* pegset);                // PSS1
 __declspec(dllexport) void __cdecl Rsxr_PegNamed(uint8_t* session, uint32_t index);  // PSN2 (index >= 6)
 
 // Mid-hook callbacks (hooks_mid.cpp; PGH1 in assetload_pegs.cpp).
 __declspec(dllexport) void __cdecl Rsxr_Mid_PSC1(RsxrMid::Context&);
 __declspec(dllexport) void __cdecl Rsxr_Mid_PSL1(RsxrMid::Context&);
 __declspec(dllexport) void __cdecl Rsxr_Mid_PSL2(RsxrMid::Context&);  // call site, After placement
+__declspec(dllexport) void __cdecl Rsxr_Mid_PSS1(RsxrMid::Context&);
 __declspec(dllexport) void __cdecl Rsxr_Mid_PSR1(RsxrMid::Context&);
 __declspec(dllexport) void __cdecl Rsxr_Mid_PSN1(RsxrMid::Context&);
 __declspec(dllexport) void __cdecl Rsxr_Mid_PGH1(RsxrMid::Context&);

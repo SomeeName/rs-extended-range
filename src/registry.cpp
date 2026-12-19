@@ -84,6 +84,7 @@ const RsxrSongHook kSongHooks[] = {
     {RsxrSongStep::Reset, &NoArgs<&RsxrFrets_ResetLog>},
     {RsxrSongStep::Reset, &NoArgs<&RsxrPitch_ResetBends>},
     {RsxrSongStep::Reset, &NoArgs<&RsxrHead_ResetLog>},
+    {RsxrSongStep::Reset, &NoArgs<&RsxrSubharm_LogSong>},  // reads outside the game's subharmonic rows
     {RsxrSongStep::Detector, &RsxrSong_WidenDetector},  // C-lite: the song's detector width (publish_state.h)
     {RsxrSongStep::Done, &NoArgs<&RsxrRamp_LogStats>},
     {RsxrSongStep::Done, &AllocSongStart},

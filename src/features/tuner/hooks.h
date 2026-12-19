@@ -1,6 +1,7 @@
 #pragma once
 #include "features/tuner/tuner.h"
 #include "model/instrument.h"
+#include "model/slots.h"
 #include "platform/field.h"
 #include "platform/midhook.h"
 #include <cstdint>
@@ -36,7 +37,8 @@
 //  - The physical string index stays the game's (string 6 = the 7th string, its GuitarStrings slot, peg 7, FretGrid
 //    cell 6, colour row 6): no slot is mirrored or re-targeted.
 // The GuitarStrings readers TU8H / TU8C / TU8A (HighlightString, ClearHighlight, StringAction) run their native copies
-// for every native GuitarStrings (features/strings/strings.h).
+// for every native GuitarStrings (features/strings/strings.h). TU8TD clears the extra strings' highlight at the tuner
+// teardown 0x5AF080, which UI_PlayerTuner_Teardown calls without ClearHighlight.
 //
 // Low range ([tuner] lowrange): the guitar wrong-instrument
 // test (W, UI_PlayerTuner_CheckWrongInstrument 0x5B2DDE) warns when the mean of ten detected notes is <= 34.0
@@ -75,7 +77,12 @@ void RsxrTuner_LowerDetectorTo(const uint8_t* session, int lowestOpen);
 
 // Mid-hook callbacks of the shared hooks and the tuning names (formerly hooks/mid_cold.cpp).
 __declspec(dllexport) void __cdecl Rsxr_Mid_TK(RsxrMid::Context&);
-__declspec(dllexport) void __cdecl Rsxr_Mid_W(RsxrMid::Context&);  // W, full mode (x87 compare)
+__declspec(dllexport) void __cdecl Rsxr_Mid_W(RsxrMid::Context&);   // W, full mode (x87 compare)
+__declspec(dllexport) void __cdecl Rsxr_Mid_GT(RsxrMid::Context&);  // GT, the guitar base read (resumes)
+__declspec(dllexport) extern uintptr_t g_rsxr_resume_GT;
+__declspec(dllexport) void __cdecl Rsxr_Mid_TE1(RsxrMid::Context&);  // TE1, tuner needed: extra strings
+__declspec(dllexport) void __cdecl Rsxr_Mid_TE2(RsxrMid::Context&);  // TE2, retune needed: extra strings
+__declspec(dllexport) extern uintptr_t g_rsxr_resume_TE1, g_rsxr_target_TE1, g_rsxr_resume_TE2, g_rsxr_target_TE2;
 __declspec(dllexport) void __cdecl Rsxr_Mid_TS(RsxrMid::Context&);
 __declspec(dllexport) void __cdecl Rsxr_Mid_TUT(RsxrMid::Context&);
 
@@ -83,6 +90,9 @@ __declspec(dllexport) void __cdecl Rsxr_Mid_TUT(RsxrMid::Context&);
 
 __declspec(dllexport) int __cdecl RsxrTuner8_Use(uint32_t kind, uint8_t* reg);
 __declspec(dllexport) uintptr_t __cdecl RsxrTuner8_Target(uint32_t kind, uint8_t* reg);
+// TU8TD (issue #583): the tuner teardown 0x5AF080 clears the highlight (+6Dh) of the stock count's strings only; this
+// clears it on the extra native strings of the session's guitar (guitar 6 / 7, bass 4 / 5), as the TU8C copy reaches.
+__declspec(dllexport) void __cdecl RsxrTuner8_ClearExtraHighlights(uint8_t* session);
 // The entry dispatch of a copied method: spec index, the PUSHAD frame of the stub (regs[0] = EDI ... regs[7] = EAX,
 // regs[8] = the stub's slot, regs[9] = the caller's return address, regs[10] = arg 1).
 __declspec(dllexport) uintptr_t __cdecl RsxrTuner8_SessTarget(uint32_t index, const uint32_t* regs);
@@ -114,6 +124,7 @@ __declspec(dllexport) void __cdecl Rsxr_Mid_TS8F1(RsxrMid::Context& c);   // 5AF
 __declspec(dllexport) void __cdecl Rsxr_Mid_TS8F2(RsxrMid::Context& c);   // 5AFD15 capo step: curString = first
 __declspec(dllexport) void __cdecl Rsxr_Mid_TS8F3(RsxrMid::Context& c);   // 5B02A7 mode 3 entry: EDI = first
 __declspec(dllexport) void __cdecl Rsxr_Mid_TS8RS(RsxrMid::Context& c);   // 5AE76D session reset: tail reset
+__declspec(dllexport) void __cdecl Rsxr_Mid_TU8TD(RsxrMid::Context& c);   // 5AF0D5 teardown: extra highlights
 __declspec(dllexport) void __cdecl Rsxr_Mid_TS8DT(RsxrMid::Context& c);   // 5AE360 session dtor: tail release
 __declspec(dllexport) void __cdecl Rsxr_Mid_TS8WR(RsxrMid::Context& c);   // 5B2D88 wrong-instrument target
 __declspec(dllexport) void __cdecl Rsxr_Mid_TS8SN1(RsxrMid::Context& c);  // 5B2E10 tuned sound entry
@@ -128,10 +139,12 @@ __declspec(dllexport) void __cdecl Rsxr_Mid_TS8PZ(RsxrMid::Context& c);
 // Set by Rsxr_Startup before any site is patched: 0 = TJ/TU/TUT/TN replay stock without a C call.
 __declspec(dllexport) extern uintptr_t g_rsxr_tn_on;
 // Game functions (callref sites, never written).
-__declspec(dllexport) extern uintptr_t g_rsxr_fn_strcon;   // X_STRCON  0x4079D0
-__declspec(dllexport) extern uintptr_t g_rsxr_fn_strasg;   // X_STRASG  0x407840
-__declspec(dllexport) extern uintptr_t g_rsxr_fn_loc;      // X_LOC     0x7BF420 (context *0x135FBFC = X_DT)
-__declspec(dllexport) extern uintptr_t g_rsxr_fn_strdtor;  // X_STRDTOR 0x85C810
+__declspec(dllexport) extern uintptr_t g_rsxr_fn_strcon;    // X_STRCON  0x4079D0
+__declspec(dllexport) extern uintptr_t g_rsxr_fn_strasg;    // X_STRASG  0x407840
+__declspec(dllexport) extern uintptr_t g_rsxr_fn_loc;       // X_LOC     0x7BF420 (context *0x135FBFC = X_DT)
+__declspec(dllexport) extern uintptr_t g_rsxr_fn_strdtor;   // X_STRDTOR 0x85C810
+__declspec(dllexport) extern uintptr_t g_rsxr_fn_vstrins;   // X_VSTRINS 0x417540 (string vector insert)
+__declspec(dllexport) extern uintptr_t g_rsxr_fn_vintgrow;  // X_VINTGROW 0x5C5A50 (int vector grow and append)
 
 // What the TJ / TU / TN callbacks call (cdecl).
 // TJ: 0 = not a 7-string Tuning (stock only), else a handle for Rsxr_TnJsonPost.
@@ -149,6 +162,10 @@ __declspec(dllexport) void __cdecl Rsxr_TnArrayPost(void* out, uint32_t post);
 // and key moved for it after 0x56D0B0 wrote the stock ones.
 __declspec(dllexport) uint32_t __cdecl Rsxr_TnSortKind(void* json);
 __declspec(dllexport) void __cdecl Rsxr_TnSortPost(uint32_t packed, int* sum, void* key);
+// TFLL / TFLM (issue #620): append the extended entries to the tuning filter list of the song list menu, and the
+// per-song check for their ids (1 = the song matches; Tuning JSON, song attributes, filter id).
+__declspec(dllexport) void __cdecl Rsxr_TnFilterAppend(void* menu);
+__declspec(dllexport) uint32_t __cdecl Rsxr_TnFilterMatch(void* json, void* attrs, uint32_t id);
 
 // The Wrap mid-hooks of the three resolvers (hooks_wrap.cpp): before and after callbacks.
 __declspec(dllexport) void __cdecl Rsxr_Mid_TJBefore(RsxrMid::Context& c);
@@ -161,6 +178,9 @@ __declspec(dllexport) void __cdecl Rsxr_Mid_TSUMBefore(RsxrMid::Context& c);
 __declspec(dllexport) void __cdecl Rsxr_Mid_TSUM(RsxrMid::Context& c);
 __declspec(dllexport) void __cdecl Rsxr_Mid_TFLT(RsxrMid::Context& c);
 __declspec(dllexport) extern uintptr_t g_rsxr_target_TFLT;
+__declspec(dllexport) void __cdecl Rsxr_Mid_TFLL(RsxrMid::Context& c);
+__declspec(dllexport) void __cdecl Rsxr_Mid_TFLM(RsxrMid::Context& c);
+__declspec(dllexport) extern uintptr_t g_rsxr_resume_TFLM;
 }
 
 // The session copies' stdcall calls (hooks_callin.cpp).
@@ -236,14 +256,26 @@ using rsxrmem::UncheckedField;
 
 // UI_PlayerTuner (stock 278h bytes, docs/ARCHITECTURE.md "Session state machine") and the native tail.
 namespace rsxrtu {
-constexpr uint32_t kStockSize = 0x278, kSessionSize = 0x380;
+// The tail is laid out for kStringCapacity strings (tools/rsxrlib/capacity.py tuner_tail, the same formulas).
+constexpr uint32_t kCap = rsxr::kStringCapacity;
+constexpr uint32_t kStockSize = 0x278;
 constexpr uint32_t kMagicOff = 0x278, kMagic = 0x38545552;  // 'RUT8'
-constexpr uint32_t kOpen = 0x280, kOffsets = 0x2A0, kPeaks = 0x2C8;
-constexpr uint32_t kLetters = 0x2E8, kPicks = 0x328, kLastPick = 0x348;
-constexpr uint32_t kCount = 0x368;   // u8 the tuner's string count N (stock 6 / 4)
-constexpr uint32_t kNative = 0x369;  // u8 1 = native session (TS made it one; until the dtor)
-constexpr uint32_t kOrder = 0x36C;   // u8[8] the tuning order, lowest string first
-static_assert(kPeaks - kOpen == 0x48, "0x5B0AA0 addresses the targets relative to the peaks");
+constexpr uint32_t kOpen = 0x280;
+constexpr uint32_t kOffsets = kOpen + 4 * kCap;
+// The peaks stay 48h above the targets while targets and offsets fit below them (up to 9 strings); a larger capacity
+// moves them right after the offsets. The TS8PEK copy of 0x5B0AA0 reads a target kPeaks - kOpen below its peak.
+constexpr uint32_t kPeaks = (kOffsets + 4 * kCap > kOpen + 0x48) ? kOffsets + 4 * kCap : kOpen + 0x48;
+constexpr uint32_t kLetters = kPeaks + 4 * kCap;
+constexpr uint32_t kPicks = kLetters + 8 * kCap;
+constexpr uint32_t kLastPick = kPicks + 4 * kCap;
+constexpr uint32_t kCount = kLastPick + 4 * kCap;  // u8 the tuner's string count N (stock 6 / 4)
+constexpr uint32_t kNative = kCount + 1;           // u8 1 = native session (TS made it one; until the dtor)
+constexpr uint32_t kOrder = kCount + 4;            // u8[kCap] the tuning order, lowest string first
+constexpr uint32_t kSessionSize = (kCount + 4 + kCap + 0xF) & ~0xFu;  // kOrder + kCap, rounded up
+static_assert(kOffsets + 4 * kCap <= kPeaks, "the targets and offsets lie below the peaks");
+static_assert(kCap != 8 || (kOffsets == 0x2A0 && kPeaks == 0x2C8 && kLetters == 0x2E8 && kPicks == 0x328 &&
+                            kLastPick == 0x348 && kCount == 0x368 && kSessionSize == 0x380),
+              "capacity 8 keeps the layout the byte patches were generated for");
 // Stock session arrays.
 constexpr uint32_t kStockOpen = 0x38, kStockOff = 0x50, kStockPeaks = 0x80;
 constexpr uint32_t kStockLetters = 0x114, kStockPicks = 0x144, kStockLast = 0x160, kCur = 0x74;

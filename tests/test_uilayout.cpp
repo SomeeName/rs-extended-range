@@ -29,7 +29,7 @@ std::string Layout(RsxrUiTab tab) {
 
 TEST(uilayout_status_features_rows) {
     const char* const rows =
-        "O ramp copy (V6)\nO 7th string line\nO fret extend\nO extra tuning pegs\nO 7-string tuner\n"
+        "O gem ramps painted\nO 7th string line\nO fret extend\nO extra tuning pegs\nO 7-string tuner\n"
 #if RSXR_PRIVATE  // the diagnostics are private extras
         "O diagnostics\n"
 #endif
@@ -39,7 +39,7 @@ TEST(uilayout_status_features_rows) {
 }
 
 TEST(uilayout_colour_tab) {
-    CHECK(Layout(RsxrUiTab::Colour) == "S string 6 colour\nR ramp copy\nR colour mode\nN\n");
+    CHECK(Layout(RsxrUiTab::Colour) == "S string 6 colour\nR gem ramps\nR colour mode\nN\n");
 }
 
 // The developer keys ([debug] head_*, tuner_autotune, [window] background) are file / pipe only, not in the overlay.
@@ -68,7 +68,7 @@ TEST(uilayout_player_view) {
     CHECK(Layout(RsxrUiTab::Player) ==
           "S Extra strings\nE color.rsmods_extended_range\nE color.string6_color\nE color.string6_color_cb\n"
           "E color.string7_color\nE color.string7_color_cb\nE color.bass_high_c_b\n"
-          "S Guitar\nE neck.string7_line\nE assets.headstocks\nE assets.follow_rsmods_headstock\n"
+          "S Guitar\nE neck.string7_line\n"
           "E assets.headstock7_wood\nE chords.wide_misses\nS Tuner and tuning names\nE tuner.lowrange\nE tuner.names\n"
           "E tuner.name_prefix\nE tuner.name_suffix\nS This menu\nE overlay.scale\nE overlay.hotkey\n");
 }
@@ -135,7 +135,7 @@ TEST(uilayout_player_tabs) {
     const int n = RsxrUi_PlayerTabs(tabs, kRsxrUiMaxPlayerTabs);
     const char* const kLabels[] = {"Extra strings", "Guitar", "Tuner", "Menu"};
     const char* const kTitles[] = {"Extra strings", "Guitar", "Tuner and tuning names", "This menu"};
-    const int kSettings[] = {6, 5, 4, 2};
+    const int kSettings[] = {6, 3, 4, 2};
 
     CHECK_EQ(n, 4);
 

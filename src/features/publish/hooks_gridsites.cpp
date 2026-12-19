@@ -20,6 +20,7 @@
 #include "features/publish/publish.h"
 #include "features/strings/strings.h"
 #include "model/instrument.h"
+#include "model/slots.h"
 #include "platform/midhook.h"
 #include <cstdint>
 
@@ -126,14 +127,17 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PUBGA(Context& c) {
         return;
     }
 
-    // Strings 0-3 always and 4/5 of a guitar are stock; RsxrGs_AttachExt answers the added strings (guitar 6/7,
-    // bass 4/5); 8 and above: 0.
-    if (s < 4 || (s < 8 && s < rsxrgs::StockAttachCount(Ptr<const uint8_t>(c.ecx)))) {
+    // Strings 0-3 always and 4/5 of a guitar are stock; RsxrGs_AttachExt answers the added strings (guitar 6 and up,
+    // bass 4 and up); the capacity and above: 0.
+    if (s < rsxr::kStockBassStrings ||
+        (s < rsxr::kStringCapacity && s < rsxrgs::StockAttachCount(Ptr<const uint8_t>(c.ecx)))) {
         return;
     }
 
     const uint32_t point =
-        s < 8 ? static_cast<uint32_t>(RsxrGs_AttachExt(Ptr(c.ecx), Dword(c.esp + 4), Ptr<float>(Dword(c.esp + 8)))) : 0;
+        s < rsxr::kStringCapacity
+            ? static_cast<uint32_t>(RsxrGs_AttachExt(Ptr(c.ecx), Dword(c.esp + 4), Ptr<float>(Dword(c.esp + 8))))
+            : 0;
 
     RsxrMid::Return(c, point);
 }

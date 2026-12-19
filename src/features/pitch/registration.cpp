@@ -11,14 +11,13 @@ void Rsxr_Mid_PE0(RsxrMid::Context&);  // hooks_mid.cpp, light
 void Rsxr_Mid_PM0(RsxrMid::Context&);  // hooks_mid.cpp
 void Rsxr_Mid_PR0(RsxrMid::Context&);
 void Rsxr_Mid_PM1(RsxrMid::Context&);
-void Rsxr_Mid_PT1(RsxrMid::Context&);
+void Rsxr_Mid_DetTuned(RsxrMid::Context&);  // hooks_mid.cpp, PT1 / S3
 extern uintptr_t g_rsxr_resume_PM0, g_rsxr_resume_PE0;
 extern uintptr_t g_rsxr_target_PC1, g_rsxr_target_PC2, g_rsxr_target_PC3, g_rsxr_target_PC4, g_rsxr_target_PBH;
 void Rsxr_Mid_PCM(RsxrMid::Context&);  // hooks_calls.cpp, PC1 / PC2 / PC4
 void Rsxr_Mid_PC3(RsxrMid::Context&);
 void Rsxr_Mid_PBH(RsxrMid::Context&);  // hooks_calls.cpp, After
 void Rsxr_Stub_S1();
-void Rsxr_Mid_S3(RsxrMid::Context&);  // hooks_mid.cpp
 void Rsxr_Mid_I1(RsxrMid::Context&);
 void Rsxr_Mid_S4(RsxrMid::Context&);  // hooks_calls.cpp
 extern uintptr_t g_rsxr_target_S1, g_rsxr_resume_I1, g_rsxr_target_S4;
@@ -31,7 +30,7 @@ const RsxrHook kHooks[] = {
     Rsxr_Site("PA2").Gate(kRsxrGatePitch),
     Rsxr_Mid("PM0", &Rsxr_Mid_PM0, &g_rsxr_resume_PM0).Gate(kRsxrGatePitch),
     Rsxr_Mid("PR0", &Rsxr_Mid_PR0).Gate(kRsxrGatePitch),
-    Rsxr_Mid("PT1", &Rsxr_Mid_PT1).Gate(kRsxrGatePitch),
+    Rsxr_Mid("PT1", &Rsxr_Mid_DetTuned).Gate(kRsxrGatePitch),
     Rsxr_Mid("PM1", &Rsxr_Mid_PM1).Gate(kRsxrGatePitch),
     Rsxr_Mid("PE0", &Rsxr_Mid_PE0, &g_rsxr_resume_PE0).Gate(kRsxrGatePitch).Light(),
     Rsxr_Mid("PC1", &Rsxr_Mid_PCM, nullptr, &g_rsxr_target_PC1).Gate(kRsxrGatePitch).Light(),
@@ -43,7 +42,7 @@ const RsxrHook kHooks[] = {
 
 const RsxrHook kCoreHooks[] = {
     Rsxr_Stub("S1", reinterpret_cast<void*>(&Rsxr_Stub_S1), nullptr, &g_rsxr_target_S1),
-    Rsxr_Mid("S3", &Rsxr_Mid_S3),
+    Rsxr_Mid("S3", &Rsxr_Mid_DetTuned),
     Rsxr_Mid("I1", &Rsxr_Mid_I1, &g_rsxr_resume_I1),
     Rsxr_Mid("S4", &Rsxr_Mid_S4, nullptr, &g_rsxr_target_S4),
 };

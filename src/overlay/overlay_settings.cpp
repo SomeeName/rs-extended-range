@@ -18,7 +18,8 @@ const RsxrSetDef kDefs[] = {
      nullptr},
     {"overlay.hotkey", L"overlay", L"hotkey", T::Text, W::Restart, "F9", 0, 0, "Hotkey",
      "Key that shows/hides the menu (F1-F24, A-Z, 0-9, INSERT, DELETE, HOME, END, PGUP, PGDN, PAUSE, SCROLL, "
-     "NUMLOCK, OEM_3, or a virtual-key code 0xNN). Applies after a restart.",
+     "NUMLOCK, OEM_1-OEM_8, OEM_PLUS, OEM_MINUS, OEM_COMMA, OEM_PERIOD, or a virtual-key code 0xNN). If RSMods "
+     "uses the key, F6, F7, F8 or F11 is used instead. Applies after a restart.",
      nullptr},
     {"overlay.open", L"overlay", L"open", T::Bool, W::Restart, "0", 0, 1, "Open at start",
      "1: the menu is visible from the first frame. Applies after a restart.", nullptr},
@@ -37,7 +38,7 @@ const RsxrUiItem kUi[] = {
     RsxrUiPlayerSection("This menu", "Menu"),
     RsxrUiPlayerZero("overlay.scale", "Menu size", "Automatic follows the game window's height.", "Automatic"),
     RsxrUiPlayer("overlay.hotkey", "Menu key",
-                 "The key that opens and closes this menu, for example F9. Applies after a restart."),
+                 "The key that opens and closes this menu. The title shows the key in use. Applies after a restart."),
     {U::Window, K::Section, "overlay"},
     {U::Window, K::Setting, "overlay.enabled"},
     {U::Window, K::Setting, "overlay.open"},

@@ -13,7 +13,6 @@ own effects. The feature and N-slot sites: test_midhook_stock_features.py.
 from __future__ import annotations
 
 import dataclasses
-import math
 import re
 import struct
 
@@ -25,7 +24,7 @@ from unicorn.x86_const import UC_X86_REG_ESI as ESI_REG
 import test_midhook_calls as calls
 import test_midhook_cold as cold
 import test_midhook_x87 as x87
-from emu_common import dll_image, exe_sections
+from emu_common import exe_sections
 from emu_harness import DLL, HAVE_DIAG, SNAPSHOT, site_target
 from game_requirements import requires_emu
 from midhook_oracle import ESP, Case, Helper, Spec, Sym
@@ -64,18 +63,6 @@ def game_dword(address: int) -> int:
         if base <= address < base + len(data):
             return struct.unpack_from("<I", data, address - base)[0]
     raise AssertionError(hex(address))
-
-
-def f32(value: float) -> float:
-    try:
-        return struct.unpack("<f", struct.pack("<f", value))[0]
-    except OverflowError:
-        return math.inf
-
-
-def significand(value: float) -> int:
-    """The 64-bit x87 significand of a nonzero finite value (Unicorn reads back only that part of ST0)."""
-    return int(abs(math.frexp(value)[0]) * 2**64)
 
 
 SPECS = {**cold.SPECS, **x87.SPECS, **calls.SPECS}
@@ -139,32 +126,6 @@ def gs_end(c: Case):
         last = 0 if c.id.endswith("lastnull") else cold.STR + cold.OBJ * 7
         return W("eip", "mem", "regs", "writes", eip=0x16, regs={"eax": 8, "edi": last})
     return W("mem", "regs", "writes", regs={"eax": 8})
-
-
-def lane(sid: str):
-    """R3a-R3c / R4: string 6's lane is extrapolated into the scratch vec3: EAX = the scratch, ST0 = its x."""
-
-    def expect(c: Case):
-        if not c.id.startswith(f"row{6 * x87.ROWS:x}-"):
-            return None
-        return W("fpu", "regs", regs={"eax": dll_image()[3][f"g_rsxr_scratch_{sid}"]})
-
-    return expect
-
-
-def lane_st0(sid: str):
-    """The check of `lane` plus the ST0 value with two free x87 slots (a full stack overflows on the replayed fld)."""
-    expect = lane(sid)
-    base = ruled(expect, "")["check"]
-
-    def check(differences, case, machine):
-        base(differences, case, machine)
-        (x0, *_), (x1, *_) = x87.LANE_VALUES[int(v(case, "values"))]
-        x = f32(2 * x0 - x1)  # the scratch is float32
-        if case.id.endswith("depth2") and math.isfinite(x) and x:
-            assert differences["fpu"][1][0] == significand(x), (case.id, hex(differences["fpu"][1][0]), x)
-
-    return check
 
 
 def mask_test(sid: str):
@@ -324,15 +285,7 @@ REFS.update(
             **ruled(i1, STRING6 + ": MIDI - Rsxr_Base6 of the active seven-string song, returned to the bass target"),
             real=False,
         ),
-        # ---- x87 and atomic sites ----
-        **{
-            sid: Ref(
-                six=lambda c, s=sid: lane(s)(c) is None,
-                why=STRING6 + ": its lane is extrapolated from strings 0 and 1 (2 * cell0 - cell1)",
-                check=lane_st0(sid),
-            )
-            for sid in ("R3a", "R3b", "R3c", "R4")
-        },
+        # ---- atomic sites ----
         "S3": Ref(
             **ruled(
                 lambda c: W("mem", "writes", at={"mem0": (0x11F8, dword(35))}) if c.id == "vec7" else None,

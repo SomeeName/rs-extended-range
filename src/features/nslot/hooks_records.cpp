@@ -17,7 +17,7 @@ extern "C" {
 __declspec(dllexport) uintptr_t g_rsxr_resume_TP1 = 0, g_rsxr_resume_TP2 = 0, g_rsxr_resume_TP3 = 0;
 __declspec(dllexport) uintptr_t g_rsxr_resume_TP4 = 0, g_rsxr_resume_TP5 = 0, g_rsxr_resume_TP6 = 0;
 __declspec(dllexport) uintptr_t g_rsxr_resume_TP7 = 0, g_rsxr_resume_TP8 = 0, g_rsxr_resume_TP11 = 0;
-__declspec(dllexport) uintptr_t g_rsxr_resume_TP12 = 0, g_rsxr_resume_DS1 = 0;
+__declspec(dllexport) uintptr_t g_rsxr_resume_TP12 = 0, g_rsxr_resume_DS1 = 0, g_rsxr_resume_LN1 = 0;
 __declspec(dllexport) uintptr_t g_rsxr_resume_CP1 = 0, g_rsxr_resume_CP2 = 0;
 }
 
@@ -134,4 +134,23 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_CP2(Context& c) {
     c.ebx = RsxrNs_CnRecord(c.ebx, c.esi);
     c.esi *= rsxrns::kCnSize;
     c.jump = static_cast<uint32_t>(g_rsxr_resume_CP2);
+}
+
+// LN1 - 0x55FA91 SNG_FindLinkNextTarget 0x55FA20 (loader thread, SNG_Song_PostProcessNotes):
+// `lea edx,[esi+esi*8]; add eax,edi` (ESI template id, EDI template begin, EAX = string), then
+// `cmp [eax+edx*8+4],cl` reads the stock record's frets[string], past frets[5] for strings 6 / 7 (fingers). The
+// callback does both instructions and resumes; a linked note on string 6 / 7 compares its fret with the T8 record's
+// frets[string] instead (issue #514). Strings 0..5 keep the stock vector: the capo rule rewrites its frets earlier in
+// the same pass. The flags of the `add` are free (the `cmp` sets them).
+extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_LN1(Context& c) {
+    const uint32_t string = c.eax;
+
+    c.edx = c.esi * 9;
+    c.eax = string + c.edi;
+
+    if (string >= 6 && string < 8) {
+        c.eax = RsxrNs_TplRecord(c.edi, c.esi) + rsxrns::kT8Frets - 4 + string - c.edx * 8;
+    }
+
+    c.jump = static_cast<uint32_t>(g_rsxr_resume_LN1);
 }

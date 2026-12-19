@@ -39,7 +39,7 @@ TEST(diagram_seven_only_high_fret_moves_the_whole_window) {
     CHECK_EQ(p["LowEFret"], 0);
     CHECK_EQ(p["LowBFret"], 1);
     CHECK_EQ(p["LowB_Finger"], 0);
-    CHECK_EQ(p["LowB_Color"], 0x808080);
+    CHECK_EQ(p["LowB_Color"], 0xA0A0A0);
     CHECK(p.count("LowFsFret") == 0);
 }
 
@@ -55,7 +55,7 @@ TEST(diagram_eight_muted_row_and_absent_fingers) {
     CHECK_EQ(p["StartFret"], 1);
     CHECK_EQ(p["LowBFret"], 3);
     CHECK_EQ(p["LowFsFret"], -1);
-    CHECK_EQ(p["LowFs_Color"], 0x00ffff);
+    CHECK_EQ(p["LowFs_Color"], 0xFF66CC);
     CHECK(p.count("LowB_Finger") == 0);
     CHECK(p.count("LowFs_Finger") == 0);
 }
@@ -149,4 +149,97 @@ TEST(diagram_eight_string_producer_preserves_both_extblock_columns_when_enabled)
     CHECK_EQ(p["LowBFret"], 1);
     CHECK_EQ(p["LowFsFret"], 3);
     CHECK_EQ(p["LowFs_Finger"], 2);
+}
+
+// Common Chords (issue #622): the database's six-string shapes get muted extra rows on a seven/eight-string guitar.
+TEST(diagram_common_chord_pads_the_built_guitar_with_muted_rows) {
+    const int frets[6] = {-1, 3, 2, 0, 1, 0}, fingers[6] = {-1, 3, 2, -1, 1, -1};
+
+    for (int n : {7, 8}) {
+        rsxrdiagram::Shape s;
+
+        s.manifest = true;
+
+        for (int i = 0; i < 6; ++i) {
+            s.frets[i] = frets[i];
+            s.fingers[i] = fingers[i];
+        }
+
+        CHECK(rsxrdiagram::PadMuted(&s, unsigned(n)));
+        CHECK_EQ(s.count, n);
+        Props p;
+
+        rsxrdiagram::Emit(s, Collect, &p);
+        CHECK_EQ(p["StartFret"], 1);
+        CHECK_EQ(p["LowEFret"], -1);
+        CHECK_EQ(p["AFret"], 3);
+        CHECK_EQ(p["DFret"], 2);
+        CHECK_EQ(p["GFret"], 0);
+        CHECK_EQ(p["BFret"], 1);
+        CHECK_EQ(p["HighEFret"], 0);
+        CHECK_EQ(p["LowBFret"], -1);
+        CHECK(p.count("LowB_Finger") == 0);
+        CHECK_EQ(p["LowB_Color"], 0xA0A0A0);
+        CHECK_EQ(p.count("LowFsFret"), n == 8 ? 1u : 0u);
+        CHECK(p.count("LowFs_Finger") == 0);
+
+        if (n == 8) {
+            CHECK_EQ(p["LowFsFret"], -1);
+            CHECK_EQ(p["LowFs_Color"], 0xFF66CC);
+        }
+    }
+
+    // A high shape keeps its window: the muted rows do not count as fretted.
+    rsxrdiagram::Shape high;
+    const int barre[6] = {7, 9, 9, 8, 7, 7};
+
+    high.manifest = true;
+
+    for (int i = 0; i < 6; ++i) {
+        high.frets[i] = barre[i];
+    }
+
+    CHECK(rsxrdiagram::PadMuted(&high, 8));
+    Props p;
+
+    rsxrdiagram::Emit(high, Collect, &p);
+    CHECK_EQ(p["StartFret"], 7);
+    CHECK_EQ(p["AFret"], 3);
+    CHECK_EQ(p["LowBFret"], -1);
+    CHECK_EQ(p["LowFsFret"], -1);
+}
+
+TEST(diagram_common_chord_padding_refuses_stock_counts_and_wide_shapes) {
+    for (unsigned n : {0u, 4u, 5u, 6u, 9u, 10u}) {
+        rsxrdiagram::Shape s;
+
+        s.frets[0] = 3;
+        CHECK(!rsxrdiagram::PadMuted(&s, n));
+        CHECK_EQ(s.count, 6);
+        CHECK_EQ(s.frets[0], 3);
+    }
+
+    rsxrdiagram::Shape seven;
+
+    seven.count = 7;
+    seven.frets[6] = 2;
+    CHECK(!rsxrdiagram::PadMuted(&seven, 8));
+    CHECK_EQ(seven.count, 7);
+    CHECK_EQ(seven.frets[6], 2);
+    CHECK(!rsxrdiagram::PadMuted(nullptr, 7));
+}
+
+TEST(diagram_extra_rows_take_the_shape_colours) {
+    rsxrdiagram::Shape s;
+
+    s.count = 8;
+    s.frets[6] = 2;
+    s.frets[7] = 3;
+    s.colours[0] = 0xC8C8C8;
+    s.colours[1] = 0x123456;
+    Props p;
+
+    rsxrdiagram::Emit(s, Collect, &p);
+    CHECK_EQ(p["LowB_Color"], 0xC8C8C8);
+    CHECK_EQ(p["LowFs_Color"], 0x123456);
 }

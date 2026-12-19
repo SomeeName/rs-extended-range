@@ -86,7 +86,7 @@ void FillPalette() {
         }
         const float* lit = g_rsxr_fx_rgb + mode * 3;
 
-        for (int s = 6; s < 8; ++s) {
+        for (int s = int(rsxr::kStockGuitarStrings); s < int(rsxr::kStringCapacity); ++s) {
             std::memcpy(Rgb(mode, s, 0), lit, 3 * sizeof(float));
             RsxrString7_DimColour(lit, v, Rgb(mode, s, 1));
             RsxrString7_GlowColour(lit, Rgb(mode, s, 2));

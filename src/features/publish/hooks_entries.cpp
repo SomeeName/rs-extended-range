@@ -11,6 +11,7 @@
 // tools/tests/test_midhook_features.py). The old stubs kept the entry flags (pushfd / popfd); so does the thunk.
 #include "features/publish/hooks.h"
 #include "model/instrument.h"
+#include "model/slots.h"
 #include "platform/midhook.h"
 #include <cstdint>
 
@@ -51,7 +52,8 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PUBWU(Context& c) {
     const uint8_t* info = g_rsxr_publish_ports ? rsxr::GuitarInfo(RsxrMid::Ptr<uint8_t*>(c.edi)[0]) : nullptr;
     const unsigned n = info ? info[rsxr::kInfoStrings] : 0;
 
-    *RsxrMid::Ptr<uint32_t>(c.ebp + 8) = n >= 4 && n <= 8 ? n : 6;
+    *RsxrMid::Ptr<uint32_t>(c.ebp + 8) =
+        n >= rsxr::kStockBassStrings && n <= rsxr::kStringCapacity ? n : rsxr::kStockGuitarStrings;
     c.jump = static_cast<uint32_t>(g_rsxr_resume_PUBWU);
 }
 

@@ -117,3 +117,15 @@ TEST(extblock_unknown_sections) {
     Put(e, 12, uint32_t(4));  // section count past the end
     CHECK(P(e, &b) == Status::Invalid);
 }
+
+TEST(extblock_extended_strings_keep_chord_notes) {
+    Block b;
+
+    CHECK(P(Ex(), &b) == Status::Ok);             // template 0 plays string 6, ChordNotes 0 has sustain (0x2000) there
+    CHECK(b.NeedsChordNotes(0, 0, 0x80000002));   // a played extended string, plain chord
+    CHECK(b.NeedsChordNotes(0, -1, 0x80000000));  // the same without a ChordNotes record
+    CHECK(!b.NeedsChordNotes(1, 0, 0x80000002));  // template 1 leaves string 6 open
+    CHECK(b.NeedsChordNotes(0, 0, 0x8));          // bit 8: the sustain technique keeps it
+    CHECK(!b.NeedsChordNotes(0, -1, 0x8));        // bit 8 and no techniques
+    CHECK(!b.NeedsChordNotes(5, 0, 0));           // template out of range
+}

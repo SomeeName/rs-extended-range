@@ -13,6 +13,7 @@ static uint64_t TestClock() { return nowMs; }
 extern "C" uintptr_t g_rsxr_native_fretgrid = 1, g_rsxr_fg_row = rsxrfg::kRowNative;
 extern "C" uintptr_t g_rsxr_publish_ports = 1;
 void RsxrLog(const char*, ...) {}
+int RsxrConfig_ReadInt(const wchar_t*, const wchar_t*, int def, const wchar_t*, int, int, bool*) { return def; }
 const uint8_t* RsxrNs_AsT8(const void*) { return nullptr; }
 extern "C" int RsxrGs_ExtraReady(uint8_t*) { return 0; }   // never ready: the wait runs into its deadline
 extern "C" int RsxrGs_ExtraWhy(uint8_t*) { return 1; }

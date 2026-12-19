@@ -36,7 +36,7 @@ extern const RsxrHookTable kRsxrNextgridHooks;
 
 namespace rsxrng {
 constexpr uint32_t kRowBytes = 0x68;  // 26 cells of 4
-constexpr uint32_t kCells = 26, kCapacity = 8, kStock = 6;
+constexpr uint32_t kCells = 26, kCapacity = rsxr::kStringCapacity, kStock = 6;
 constexpr uint32_t kTimeStock = 0xA90, kTimeNative = 0xD1C;
 constexpr uint32_t kTimeBytesStock = kStock * kRowBytes, kTimeBytesNative = kCapacity * kRowBytes;  // 270h, 340h
 constexpr uint32_t kGridStock = 0xD1C, kGridNative = kTimeNative + kTimeBytesNative;                // D1Ch, 105Ch

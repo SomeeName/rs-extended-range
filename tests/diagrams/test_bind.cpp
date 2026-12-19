@@ -1,3 +1,5 @@
+#include "features/clite/clite.h"
+#include "features/colours/colours.h"
 #include "features/diagrams/diagrams.h"
 #include "features/nslot/nslot.h"
 #include "test.h"
@@ -5,6 +7,7 @@
 #include <windows.h>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -214,4 +217,196 @@ TEST(diagram_bind_skips_a_dictionary_whose_addref_faulted) {
     RsxrDiagram_Drop(song);
     CHECK_EQ(g_faultingReleases, 0);
     CHECK_EQ(dictionary.refs, 1);
+}
+
+namespace {
+unsigned g_builtForTest = 6;
+
+unsigned BuiltForTest() {
+    return g_builtForTest;
+}
+}  // namespace
+
+// Common Chords (issue #622): the content panel's non-song route passes no attributes; its six-column database shape
+// gets muted rows for a guitar built with 7/8 strings, nothing for six strings (a bass also reads as six), and a song
+// chord without extension data keeps the stock six rows.
+TEST(diagram_common_chords_mute_the_extra_rows_of_the_built_guitar) {
+    vt[0] = reinterpret_cast<uintptr_t>(&Add);
+    vt[1] = reinterpret_cast<uintptr_t>(&Release);
+    vt[0x18 / 4] = reinterpret_cast<uintptr_t>(&Find);
+    vt[0x54 / 4] = reinterpret_cast<uintptr_t>(&Number);
+    vt[0x5c / 4] = reinterpret_cast<uintptr_t>(&Dictionary);
+    id = {vt, 1, 0};
+    const int frets[6] = {-1, 3, 2, 0, 1, 0};
+    Json nodes[6], chord{vt}, dictionary{vt}, attributes{vt};
+    Json* pointers[6];
+
+    for (int i = 0; i < 6; ++i) {
+        nodes[i] = {vt, 1, double(frets[i])};
+        pointers[i] = &nodes[i];
+    }
+
+    attributes.dictionary = &dictionary;
+    Array array{{}, pointers, pointers + 6};
+    rsxrtest::Restore restoreKey(g_rsxr_dkey), restoreNumber(g_rsxr_dnumber), restoreSet(g_rsxr_dset),
+        restoreDrop(g_rsxr_ddrop), restoreDiagrams(g_rsxr_diagrams), restoreClite(g_rsxr_clite);
+
+    g_rsxr_dkey = reinterpret_cast<uintptr_t>(&Key);
+    g_rsxr_dnumber = reinterpret_cast<uintptr_t>(&NumberBridge);
+    g_rsxr_dset = reinterpret_cast<uintptr_t>(&Set);
+    g_rsxr_ddrop = reinterpret_cast<uintptr_t>(&DropKey);
+    g_rsxr_diagrams = 1;
+    rsxrdiagram::SetBuiltStringsForTest(&BuiltForTest);
+
+    for (unsigned n : {6u, 7u, 8u}) {
+        g_builtForTest = n;
+        props.clear();
+        RsxrDiagram_Manifest(&props, &array, &array, nullptr, &chord, 0);
+
+        if (n == 6) {
+            CHECK(props.empty());
+            continue;
+        }
+
+        CHECK_EQ(props["StartFret"], 1);
+        CHECK_EQ(props["AFret"], 3);
+        CHECK_EQ(props["LowBFret"], -1);
+        CHECK(props.count("LowB_Finger") == 0);
+        CHECK_EQ(props.count("LowFsFret"), n == 8 ? 1u : 0u);
+    }
+
+    props.clear();
+    RsxrDiagram_Manifest(&props, &array, &array, &attributes, &chord, 0);
+    CHECK(props.empty());
+
+    // The game read: with C-lite off the guitar counts as six strings.
+    rsxrdiagram::SetBuiltStringsForTest(nullptr);
+    g_rsxr_clite = 0;
+    props.clear();
+    RsxrDiagram_Manifest(&props, &array, &array, nullptr, &chord, 0);
+    CHECK(props.empty());
+}
+
+namespace {
+using RestoreGlobal = rsxrtest::Restore<uintptr_t>;
+
+// The diagram hooks on the fake dictionary functions, and a native colour manager (X_CM) whose state 1 slot s holds
+// green (s + 1) / 255. Restores the hook globals and leaves the bass swap off.
+struct ColourDiagrams {
+    alignas(4) uint8_t mgr[rsxrcolour::kSize] = {};
+    uint8_t* current = mgr;
+    float rgb[rsxrcolour::kWidth][3] = {};
+    Json nodes[6], chord{vt}, dictionary{vt}, attributes{vt};
+    Json* pointers[6] = {};
+    Array array{};
+    RestoreGlobal restoreKey{g_rsxr_dkey}, restoreNumber{g_rsxr_dnumber}, restoreSet{g_rsxr_dset},
+        restoreDrop{g_rsxr_ddrop}, restoreDiagrams{g_rsxr_diagrams}, restoreClite{g_rsxr_clite},
+        restoreNative{g_rsxr_native_colours}, restoreMgr{g_rsxr_colormgr};
+
+    ColourDiagrams() {
+        vt[0] = reinterpret_cast<uintptr_t>(&Add);
+        vt[1] = reinterpret_cast<uintptr_t>(&Release);
+        vt[0x18 / 4] = reinterpret_cast<uintptr_t>(&Find);
+        vt[0x54 / 4] = reinterpret_cast<uintptr_t>(&Number);
+        vt[0x5c / 4] = reinterpret_cast<uintptr_t>(&Dictionary);
+        id = {vt, 1, 0};
+
+        for (int i = 0; i < 6; ++i) {
+            nodes[i] = {vt, 1, 0};
+            pointers[i] = &nodes[i];
+        }
+
+        attributes.dictionary = &dictionary;
+        array = {{}, pointers, pointers + 6};
+        g_rsxr_dkey = reinterpret_cast<uintptr_t>(&Key);
+        g_rsxr_dnumber = reinterpret_cast<uintptr_t>(&NumberBridge);
+        g_rsxr_dset = reinterpret_cast<uintptr_t>(&Set);
+        g_rsxr_ddrop = reinterpret_cast<uintptr_t>(&DropKey);
+        g_rsxr_diagrams = 1;
+        g_rsxr_clite = 0;
+        g_rsxr_native_colours = 1;
+        g_rsxr_colormgr = reinterpret_cast<uintptr_t>(&current);
+        BuildTable();
+    }
+
+    ~ColourDiagrams() { Swap(false); }
+
+    // The game's table build: every slot of state 1 points at its own colour again.
+    void BuildTable() {
+        for (uint32_t s = 0; s < rsxrcolour::kWidth; ++s) {
+            rgb[s][1] = float(s + 1) / 255;
+            *reinterpret_cast<float**>(mgr + rsxrcolour::PtrOffset(0, rsxrcolour::kStateEnabled, s)) = rgb[s];
+        }
+    }
+
+    // Song setup: the song-wide bass swap on (a solo extended bass) or off.
+    void Swap(bool on) {
+        rsxrcolour::SetBassLowB(on);
+        rsxrcolour::Publish(mgr);
+    }
+
+    void Manifest(void* songAttributes) {
+        props.clear();
+        RsxrDiagram_Manifest(&props, &array, &array, songAttributes, &chord, 0);
+    }
+
+    int Colour(uint32_t slot) const { return int(rsxrcolour::DiagramRgb(rgb[slot])); }
+};
+}  // namespace
+
+// #626: the bass swap still in place after a five-string bass song. A Common Chords diagram (no attributes) and a bound
+// song without an extended-bass block get the stock B and high e colours; an unbound song chord keeps the stock push.
+TEST(diagram_colours_after_a_bass_song_restore_the_stock_b_and_high_e) {
+    ColourDiagrams d;
+    Json unbound{vt}, unboundDictionary{vt};
+
+    unbound.dictionary = &unboundDictionary;
+    d.Swap(true);
+    d.Manifest(nullptr);
+    CHECK_EQ(props["B_Color"], d.Colour(4));
+    CHECK_EQ(props["HighE_Color"], d.Colour(5));
+
+    uint8_t song[16] = {};
+
+    RsxrDiagram_Bind(song, &d.attributes);
+    d.Manifest(&d.attributes);
+    CHECK_EQ(props["B_Color"], d.Colour(4));
+    CHECK_EQ(props["HighE_Color"], d.Colour(5));
+    RsxrDiagram_Drop(song);
+
+    d.Manifest(&unbound);
+    CHECK(props.count("B_Color") == 0);
+
+    d.Swap(false);
+    d.Manifest(nullptr);
+    CHECK(props.count("B_Color") == 0 && props.count("HighE_Color") == 0);
+}
+
+// A five-string bass song's own diagrams. Solo (the swap in place) they keep the stock push, which already shows the
+// grey low B. In co-op with a guitar player (no swap) they get the bass's colours (#621).
+TEST(diagram_colours_of_a_bass_song_solo_and_coop) {
+    ColourDiagrams d;
+    uint8_t bassSong[16] = {};
+    auto bassBlock = std::make_shared<rsxrext::Block>();
+
+    bassBlock->instrument = rsxrext::kInstrumentBass;
+    bassBlock->stringCount = 5;
+    RsxrExt_Store(bassSong, bassBlock);
+    RsxrDiagram_Bind(bassSong, &d.attributes);
+    rsxrcolour::SetHighCFromB(true);
+
+    d.Swap(true);
+    d.Manifest(&d.attributes);
+    CHECK(props.count("B_Color") == 0 && props.count("HighE_Color") == 0);
+
+    // Publish points the extra slots at the mod's own palette; the table build gives them the test colours back.
+    d.Swap(false);
+    d.BuildTable();
+    d.Manifest(&d.attributes);
+    CHECK(props.count("B_Color") == 1 && props.count("HighE_Color") == 1);
+    CHECK_EQ(props["B_Color"], d.Colour(6));                          // the low B: string 6's colour
+    CHECK_EQ(props["HighE_Color"], d.Colour(rsxrcolour::kBassLowB));  // the high C: the B string's
+
+    RsxrDiagram_Drop(bassSong);
+    RsxrExt_Store(bassSong, nullptr);
 }

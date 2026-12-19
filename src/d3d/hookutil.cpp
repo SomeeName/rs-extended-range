@@ -51,7 +51,8 @@ uintptr_t SlotAddr(void* const* vt, unsigned slot) {
 }  // namespace
 
 bool VtSlotPair::Ours(void* const* vt) const {
-    return reinterpret_cast<uintptr_t>(vt[lo]) == thunk.lo && reinterpret_cast<uintptr_t>(vt[lo + 1]) == thunk.hi;
+    return reinterpret_cast<uintptr_t>(vt[lo]) == thunk.lo &&
+           (Single() || reinterpret_cast<uintptr_t>(vt[lo + 1]) == thunk.hi);
 }
 
 VtInstall VtSlotPair::Precheck(const void* device, void* const* vt, bool installed, const void* hookedVt) const {
@@ -70,8 +71,10 @@ VtInstall VtSlotPair::Precheck(const void* device, void* const* vt, bool install
 
 bool VtSlotPair::Write(const void* device, void** vt) const {
     unsigned failed = 0;
+    uintptr_t old = 0;
 
-    if (Rsxr_WritePtrPair(SlotAddr(vt, lo), thunk.lo, thunk.hi, &failed)) {
+    if (Single() ? bool(Rsxr_WritePtrAtomic(SlotAddr(vt, lo), thunk.lo, &old))
+                 : Rsxr_WritePtrPair(SlotAddr(vt, lo), thunk.lo, thunk.hi, &failed)) {
         return true;
     }
 
@@ -84,14 +87,16 @@ bool VtSlotPair::Write(const void* device, void** vt) const {
 void VtSlotPair::Restore(void** vt, SlotValues orig) const {
     uintptr_t old = 0;
 
-    Rsxr_WritePtrAtomic(SlotAddr(vt, lo + 1), orig.hi, &old);
+    if (!Single()) {
+        Rsxr_WritePtrAtomic(SlotAddr(vt, lo + 1), orig.hi, &old);
+    }
     Rsxr_WritePtrAtomic(SlotAddr(vt, lo), orig.lo, &old);
 }
 
 void VtSlotPair::Recheck(const void* device, void** vt, SlotValues orig, const RsxrMemReader& mem,
                          bool* foreignLogged) const {
     uintptr_t slots[2] = {};
-    if (!mem.Read(SlotAddr(vt, lo), slots, sizeof slots)) {
+    if (!mem.Read(SlotAddr(vt, lo), slots, Single() ? sizeof slots[0] : sizeof slots)) {
         return;
     }
 
@@ -102,8 +107,13 @@ void VtSlotPair::Recheck(const void* device, void** vt, SlotValues orig, const R
     if ((slots[0] == orig.lo || slots[0] == thunk.lo) && (slots[1] == orig.hi || slots[1] == thunk.hi)) {
         const bool ok = Write(device, vt);
 
-        LogQuiet("%s: device %p: slots %u/%u were reset to d3d9's entry points - %s", tag, device, lo, lo + 1,
-                 ok ? "hooked again" : "re-hook FAILED");
+        if (Single()) {
+            LogQuiet("%s: device %p: slot %u was reset to d3d9's entry point - %s", tag, device, lo,
+                     ok ? "hooked again" : "re-hook FAILED");
+        } else {
+            LogQuiet("%s: device %p: slots %u/%u were reset to d3d9's entry points - %s", tag, device, lo, lo + 1,
+                     ok ? "hooked again" : "re-hook FAILED");
+        }
         return;
     }
 
@@ -121,7 +131,8 @@ VtInstall VtHook::Begin(const VtSlotPair& slots, void* device) {
         return start;
     }
 
-    orig = {reinterpret_cast<uintptr_t>(table[slots.lo]), reinterpret_cast<uintptr_t>(table[slots.lo + 1])};
+    orig = {reinterpret_cast<uintptr_t>(table[slots.lo]),
+            slots.Single() ? 0 : reinterpret_cast<uintptr_t>(table[slots.lo + 1])};
     dev = device;
     vt = table;
 

@@ -1,4 +1,5 @@
 #include "features/console/console.h"
+#include "platform/config.h"
 #include "platform/log.h"
 
 DWORD RsxrConsole_QuickEditOffMode(DWORD mode) {
@@ -52,8 +53,19 @@ DWORD WINAPI Worker(LPVOID) {
 }
 }  // namespace
 
+bool RsxrConsole_QuickEditOffSetting(const wchar_t* iniPath) {
+    bool invalid = false;
+    const bool on = RsxrConfig_ReadInt(L"window", L"console_quickedit_off", 1, iniPath, 1, 1, &invalid) != 0;
+
+    if (invalid) {
+        RsxrLog("config: [window] console_quickedit_off in rsxr.ini is not 0 or 1; keeping QuickEdit off until fixed");
+    }
+
+    return on;
+}
+
 void RsxrConsole_Start(const wchar_t* iniPath) {
-    const bool on = GetPrivateProfileIntW(L"window", L"console_quickedit_off", 1, iniPath) != 0;
+    const bool on = RsxrConsole_QuickEditOffSetting(iniPath);
 
     RsxrLog("config: [window] console_quickedit_off=%d%s", on ? 1 : 0,
             on ? " -> QuickEdit off on the process console once it exists" : " -> console left stock");

@@ -23,7 +23,7 @@ enum RsxrAllocKind : int {
     kAkHeadSlots,      // per-guitar headstock-model state slots (assetload g_heads)
     kAkAssetMerges,    // edited headstock models merged (resource kept for the life of the game)
     kAkAssetTextures,  // 7-string headstock textures registered (kept)
-    kAkAssetBinds,     // BindAlt runs: param holders + stock holder refs held (not released: see audit)
+    kAkAssetBinds,     // bound edited headstocks: BindAlt's param holders + stock holder refs, until ReleaseParams
     kAkCount
 };
 

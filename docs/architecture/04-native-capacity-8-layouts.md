@@ -2,9 +2,13 @@
 
 Part of the [RS Extended Range architecture](../ARCHITECTURE.md).
 
-The native layouts give game systems room for up to eight strings. The layout features form one
-unit (`Rsxr_IsSevenUnit`) with no ini switch ([chapter 2](02-patch-mechanism.md#coexistence-and-safety)).
-Chord loops use these layouts, but they are not a member of the unit.
+The game's per-string arrays have room for six strings. The mod widens them to eight slots, so the game's own
+code can handle the extra strings. The original six-slot data stays in place wherever other code (stock readers,
+RSMods) still reads it.
+
+The layout features form one unit (`Rsxr_IsSevenUnit`) with no ini switch
+([chapter 2](02-patch-mechanism.md#coexistence-and-safety)). Chord loops use these layouts, but they are not a
+member of the unit.
 
 ## At a glance
 
@@ -17,8 +21,6 @@ Chord loops use these layouts, but they are not a member of the unit.
 | Tuner and chords | The tuner and N-slot chord records use the extended layouts. |
 
 ## Layout and site reference
-
-The original six-slot data stays in place wherever other code (stock readers, RSMods) still reads it.
 
 <details markdown="1">
 <summary><b>Native layouts: offsets and hooks</b></summary>
@@ -37,10 +39,14 @@ The original six-slot data stays in place wherever other code (stock readers, RS
 
 </details>
 
+### InstrumentInfo count guard
+
 CONFIRMED: InstrumentInfo construction sets six strings at `0x58AB76`. FromProfile later writes the profile count
-at `0x58ABF3`. GIP1 runs after that call (`0x4B240B`) and before per-string initialization (`0x4B2416`). It caps the
-count at six when extra-string construction failed or the native InstrumentInfo registry was full. Native counts
-are refreshed only within registered allocations. Partially constructed extras still use the native free path.
+at `0x58ABF3`. GIP1 runs after that call (`0x4B240B`) and before per-string initialization (`0x4B2416`).
+
+- GIP1 caps the count at six when extra-string construction failed or the native InstrumentInfo registry was full.
+- Native counts are refreshed only within registered allocations.
+- Partially constructed extras still use the native free path.
 
 ## Stock readers not ported
 
@@ -51,3 +57,59 @@ indexes past its array):
 - BD1-BD4 bend notation for string 7
 - mode readers `0x59A920` / `0x7A6390`
 - chord residual loops `0x7E397A`, `0x7E3C57`, `0x7E42A1`, `0x7A6280`
+
+## The string capacity
+
+`kStringCapacity` in `src/model/slots.h` is the number of string slots in every enlarged layout above: fret grid,
+next-note grid, peg set, GuitarStrings and InstrumentInfo, chord records, match targets, pitch detector, tuner
+session and colour manager.
+
+- The C++ layouts derive from it.
+- The generators read it through `tools/rsxrlib/capacity.py` (`gen_fretgrid`, `gen_nextgrid`, `gen_fncopy`,
+  `gen_tuner8s`, `gen_colournative`, `gen_publish_pitch`).
+- Static asserts pin each layout to the offsets the byte patches use at capacity 8.
+
+### Byte patches that follow the capacity
+
+A hand-written byte patch in `sites.json` that holds a value following the capacity names it in `"layout"`:
+`{"<offset in write>": "<name>"}`. The name is one of these:
+
+- `capacity`, for a loop end, guard or count the stock game has as 6
+- an offset in the T8 and C8 records (`T8.frets`, `C8.mask`, ...; `tools/rsxrlib/layout.py`, the formulas of
+  `nslot.h`)
+
+`tools/gen_capacity_bounds.py --write` computes these values from `kStringCapacity`. Run `tools/gen_lp_sites.py`
+after it. `tools/tests/test_capacity_sites.py` checks four things:
+
+- the values are current
+- they match the offsets `nslot.h` pins
+- they fit ten strings
+- no eight-wide loop bound (`tools/audit_eight_sites.py`) is left without a name
+
+`kPatchedCapacity` is the capacity the remaining byte patches below are written for. A static assert keeps the
+two equal.
+
+### Sites that block a capacity above eight
+
+These sites stop fitting above eight strings. They have to be rewritten (most of them as hooks) before the capacity
+can grow.
+
+| Sites | Why they are fixed at eight |
+|---|---|
+| CM518BAF, CM518CB0 and the index rewrites next to them (CM518B1E, CM518BAA, CM518C2A, CM518CA4, CM51971F, CM48EC14) | The colour manager rows are eight dwords wide because a same-length `imul reg,reg,4` runs before the stock scale 2. The scalar fifth address is a `lea` with scale 4 that encodes the eight-wide row. Another width needs multiplications these instructions cannot express. `gen_colournative` asserts capacity 8. |
+| PUBNL, PUBAN, PUBAC (`gen_publish_pitch`, private build) | The relocated pitch readers have stack frames laid out for eight strings and explicit rows that score strings 7 and 8. The generator asserts capacity 8. |
+
+### Detection request and Lua binding
+
+The detection request `Play_NoteJudge_DetectRequest` `0x7B8820` and the Lua `IsChordBeingPlayed` binding `0x402100`
+follow the capacity through mid-hooks (`features/nslot/hooks_request.cpp`, `request.h`).
+
+- RQF and LUF lower ESP before the stock `sub esp,N`, so each frame holds its arrays below the stock locals. The
+  request gets `targets[capacity]` and `pairs[capacity]` (12 bytes per string). The Lua binding gets
+  `targets[capacity]` (4 bytes per string).
+- RQT1, RQT2 and LUT fill the targets and pass them to the chord wrappers `0x4E9670` / `0x4E9470` instead of the
+  stock six.
+- RQP fills the (string, fret) pairs for `Play_Matcher_AreStringFretsPlaying` `0x4E5870`.
+- The stock copy and pair loops still run on their six-entry arrays, which nothing reads afterwards (CONFIRMED in
+  the Sept 2022 disassembly: EBP-1Ch is read only by the two wrapper calls, EBP-34h only by the matcher call).
+- The arrays live in the game's frame, so they are per call and per thread like the stock ones.

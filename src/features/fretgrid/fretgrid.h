@@ -1,4 +1,5 @@
 #pragma once
+#include "model/slots.h"
 #include "platform/midhook.h"
 #include <cstdint>
 
@@ -40,12 +41,18 @@ __declspec(dllexport) void __cdecl RsxrFg_BuildExtra(uint8_t* grid, uint8_t* gui
 }
 
 namespace rsxrfg {
-constexpr uint32_t kRowStock = 0x1CC, kRowNative = 0x264;
-constexpr uint32_t kWireRowStock = 0x1C0, kWireRowNative = 0x220;
-constexpr uint32_t kWireBaseStock = 0x2EC0, kWireBaseNative = 0x72A0;
-constexpr uint32_t kSizeStock = 0x72A0, kSizeNative = 0xA9E0;
-constexpr uint32_t kCellsOff = 4, kCell = 0x4C, kFrets = 26, kCapacity = 8, kStock = 6;
+constexpr uint32_t kCellsOff = 4, kCell = 0x4C, kFrets = 26, kCapacity = rsxr::kStringCapacity, kStock = 6;
+constexpr uint32_t kRowStock = kCellsOff + kStock * kCell, kRowNative = kCellsOff + kCapacity * kCell;
+static_assert(kRowStock == 0x1CC, "stock fret grid row");
+constexpr uint32_t kWireRowStock = 0xA0 + kStock * 0x30, kWireRowNative = 0xA0 + kCapacity * 0x30;
+constexpr uint32_t kWireBaseStock = 0x2EC0, kWireBaseNative = 0x72A0;  // native wire rows go behind the stock owner
+constexpr uint32_t kSizeStock = 0x72A0, kSizeNative = kWireBaseNative + kFrets * kWireRowNative;
+static_assert(kWireRowStock == 0x1C0, "stock fret-wire row");
+static_assert(kCellsOff + kFrets * kRowNative <= kWireBaseStock + kFrets * kWireRowStock, "native cell rows fit");
+static_assert(kCapacity != 8 || (kRowNative == 0x264 && kWireRowNative == 0x220 && kSizeNative == 0xA9E0),
+              "fret grid layout the byte patches use at capacity 8");
 constexpr uint32_t kCellLocal = 4, kCellWorld = 0x28;
+constexpr uint32_t kCellLocalFloats = (kCellWorld - kCellLocal) / 4;  // the local transform floats before the world one
 
 // Sets the switch and the stride variable (startup, and tests).
 void Configure(bool native);

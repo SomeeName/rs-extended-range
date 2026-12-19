@@ -51,7 +51,9 @@ extern "C" void __cdecl Rsxr_OnSongTuning(void* session, void* det, const RsxrIn
             int(bass ? (bassStrings ? bassStrings : rsxr::kStockBassStrings) : rsxr::GuitarStrings(size_t(n)));
 
         RsxrStatus_SetSong(n, strings, bass, active, tuning->begin);  // overlay status panel
-        RsxrPrivate_OnSongTuning(session, tuning->begin, n, bass);  // the private extras (src/features/extras/extras.h)
+        // The private extras (src/features/extras/extras.h) get the instrument's string count: an extended bass stores
+        // six tuning entries also for five strings.
+        RsxrPrivate_OnSongTuning(session, tuning->begin, strings < n ? strings : n, bass);
         RunSongStep(RsxrSongStep::Tuning, session, det, tuning);
 
         void* input = Rsxr_SafeRead<void*>(det, rsxr::kDetOwner);

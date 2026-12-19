@@ -3,6 +3,7 @@
 #include "features/clite/clite.h"
 #include "features/clite/clite_internal.h"
 #include "model/slots.h"
+#include "platform/safecopy.h"
 #include "platform/seh.h"
 #include <windows.h>
 
@@ -11,12 +12,12 @@ uintptr_t g_rsxr_clite_desired[2] = {6, 6};
 uintptr_t g_rsxr_clite_bass[2] = {4, 4};
 uintptr_t g_rsxr_clite_mgr = 0;
 
-unsigned rsxrclite::Desired(bool has6, bool has7) {
-    return !has6 ? 6u : has7 ? 8u : 7u;
+unsigned rsxrclite::Desired(uint32_t present) {
+    return rsxr::CountFromKeys(false, present);
 }
 
-unsigned rsxrclite::BassDesired(bool has4, bool has5) {
-    return !has4 ? 4u : has5 ? 6u : 5u;
+unsigned rsxrclite::BassDesired(uint32_t present) {
+    return rsxr::CountFromKeys(true, present);
 }
 
 unsigned rsxrclite::BassCountFor(unsigned desired, unsigned player) {
@@ -75,6 +76,44 @@ unsigned rsxrclite::RebuildTarget(uint32_t ret, uint32_t player, unsigned want, 
     }
 
     return 0;
+}
+
+unsigned rsxrclite::BuiltCountForRebuild(unsigned was, bool neckFailed, unsigned retries) {
+    return neckFailed && retries < kMaxNeckRetries ? 0u : was;
+}
+
+bool rsxrclite::ForceNeckRebuild(bool neckFailed, unsigned target, unsigned was) {
+    return neckFailed && target != 0 && target == was;
+}
+
+bool rsxrclite::ProfilesDiffer(unsigned a, unsigned b, bool force) {
+    return a != b || force;
+}
+
+unsigned rsxrclite::NeckRetriesAfter(unsigned retries, bool neckFailed, bool forced, bool rebuilt) {
+    if (!neckFailed) {
+        return 0;
+    }
+
+    return forced && rebuilt ? retries + 1 : retries;
+}
+
+bool rsxrclite::TunerHolds(uintptr_t guitar) {
+    const uintptr_t mgr = Rsxr_SafeRead<uintptr_t>(reinterpret_cast<const void*>(uintptr_t(kTunerMgrGlobal)), 0);
+
+    if (!mgr || !guitar) {
+        return false;
+    }
+
+    for (unsigned i = 0; i < kTunerSlotCount; ++i) {
+        const uintptr_t t = Rsxr_SafeRead<uintptr_t>(reinterpret_cast<const void*>(mgr), kTunerMgrSlots + i * 4);
+
+        if (t && Rsxr_SafeRead<uintptr_t>(reinterpret_cast<const void*>(t), kTunerGuitar) == guitar) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 unsigned rsxrclite::TunersHolding(uintptr_t mgr, uintptr_t* guitar) {

@@ -388,13 +388,24 @@ TEST(nslot_double_stop_span_through_the_registry) {
     CHECK(isEmpty(span(begin, 0)));  // tplCount 0
 }
 
-TEST(nslot_match_table_row_is_null_outside_the_subharmonic_table) {
+TEST(nslot_match_table_row_is_the_note_alone_outside_the_game_rows) {
     const uintptr_t table = 0x0119A398;
 
     CHECK(rsxrmatch::TableRow(table, 22) == reinterpret_cast<const int32_t*>(table));
     CHECK(rsxrmatch::TableRow(table, 93) == reinterpret_cast<const int32_t*>(table + 24 * 71));
-    CHECK(!rsxrmatch::TableRow(table, 21));  // string 7 tuned very low (open 30 + tuning)
-    CHECK(!rsxrmatch::TableRow(table, 0));
-    CHECK(!rsxrmatch::TableRow(table, 94));
+
+    for (const int note : {0, 21, 94, 127}) {  // the rows of the mod's own table (subharm.h)
+        const int32_t* row = rsxrmatch::TableRow(table, note);
+
+        CHECK(row != nullptr);
+        CHECK(row[0] == note);
+
+        for (int col = 1; col < rsxrmatch::kTableColumns; ++col) {
+            CHECK(row[col] == 0);
+        }
+    }
+
+    CHECK(!rsxrmatch::TableRow(table, -1));
+    CHECK(!rsxrmatch::TableRow(table, rsxrmatch::kMidiNotes));
     CHECK(!rsxrmatch::TableRow(0, 40));  // table not bound
 }

@@ -41,6 +41,7 @@ import capstone
 
 import gen_fncopy as fc
 from rsxrlib import codecopy as cc
+from rsxrlib.capacity import STOCK, tuner_tail
 from rsxrlib.pe import load_text
 from rsxrlib.patterns import hexbytes, occurs_once
 from rsxrlib.sitetable import append_missing
@@ -50,16 +51,19 @@ OUT = REPO / "src" / "features" / "tuner" / "tuner8s.generated.h"
 OUT_IDS = REPO / "src" / "features" / "tuner" / "tuner8s_ids.generated.h"  # the entry ids only (stubs, registry)
 SITES = REPO / "sites.json"
 
-# Session tail (features/tuner/hooks.h rsxrtu): stock array base -> (tail base, stock bytes)
+# Session tail (features/tuner/hooks.h rsxrtu, rsxrlib.capacity.tuner_tail): stock array base -> (tail base, stock
+# bytes). Each stock array holds six entries; the tail holds the capacity.
+TAIL = tuner_tail()
 ARRAYS = {
-    "open": (0x038, 0x280, 0x18),  # int32 target MIDI[6] -> [8]
-    "off": (0x050, 0x2A0, 0x18),  # int32 string offset[6] -> [8]
-    "peak": (0x080, 0x2C8, 0x18),  # float peak[6] -> [8] (open + 48h kept)
-    "letters": (0x114, 0x2E8, 0x30),  # {letter, sharp}[6] -> [8]
-    "picks": (0x144, 0x328, 0x18),  # pick entity[6] -> [8]
-    "last": (0x160, 0x348, 0x18),  # int32 pick state[6] -> [8]
+    "open": (0x038, TAIL["open"], 4 * STOCK),  # int32 target MIDI
+    "off": (0x050, TAIL["off"], 4 * STOCK),  # int32 string offset
+    "peak": (0x080, TAIL["peak"], 4 * STOCK),  # float peak (open + peak_gap)
+    "letters": (0x114, TAIL["letters"], 8 * STOCK),  # {letter, sharp}
+    "picks": (0x144, TAIL["picks"], 4 * STOCK),  # pick entity
+    "last": (0x160, TAIL["last"], 4 * STOCK),  # int32 pick state
 }
-COUNT = 0x368  # u8 tuner string count of the session
+COUNT = TAIL["count"]  # u8 tuner string count of the session
+ORDER = TAIL["order"]  # u8[capacity] the tuning order, lowest string first
 SESSION_STOCK = 0x278
 SESS_CODES = {"eax": 0, "ecx": 1, "edx": 2, "ebx": 3, "esi": 6, "edi": 7, "arg1": 8, "nt": 9, "none": 15}
 COPY_BASE = 0x40  # SYN + COPY_BASE + spec index: a call into another copy
@@ -179,7 +183,7 @@ fn(
     0x5B00C0,
     0x5B0265,
     "arg1",
-    cnt={0x5B00DF: "byte ptr [ebx + 0x368]"},
+    cnt={0x5B00DF: f"byte ptr [ebx + 0x{COUNT:x}]"},
     rows={
         0x5B0135: [
             "test edi, edi",
@@ -187,7 +191,7 @@ fn(
             "jne tu8_m2e_keep",
             "test edi, edi",
             "jne tu8_m2e_keep",
-            "movzx edi, byte ptr [ebx + 0x36c]",
+            f"movzx edi, byte ptr [ebx + 0x{ORDER:x}]",
             # Mode 5 entry selects again from this argument at 0x5B020E.
             "mov dword ptr [ebp + 0xc], edi",
             "tu8_m2e_keep:",
@@ -283,7 +287,10 @@ fn(
     cnt={0x5B0A5B: tc("edi"), 0x5B0A6D: "byte ptr [ecx + 0x40]", 0x5B0A84: tc("edi")},
     sub={0x5B0A75: GS},
 )
-# 0x5B0AA0 (EDI session): per-string peak level -> string vibration; peaks + 48h = targets kept.
+# 0x5B0AA0 (EDI session): per-string peak level -> string vibration. ECX walks the peaks and 0x5B0B2E reads the
+# target 48h below (CONFIRMED, the only target read of the function). The tail keeps that distance up to 9 strings;
+# a larger capacity moves the peaks (rsxrlib.capacity.tuner_tail), so the read follows the tail's peak_gap.
+PEAK_READ = {} if TAIL["peak_gap"] == 0x48 else {0x5B0B2E: ("[ecx - 0x48]", f"[ecx - 0x{TAIL['peak_gap']:x}]")}
 fn(
     "TS8PEK",
     0x5B0AA0,
@@ -298,7 +305,8 @@ fn(
         0x5B0BA0: "byte ptr [edx + 0x40]",
         0x5B0BED: "byte ptr [edx + 0x40]",
     },
-    sub={0x5B0B1E: ("[edi + 0x80]", "[edi + 0x2c8]"), 0x5B0B75: GS, 0x5B0BA8: GS, 0x5B0BF5: GS},
+    sub={0x5B0B1E: ("[edi + 0x80]", f"[edi + 0x{TAIL['peak']:x}]"), 0x5B0B75: GS, 0x5B0BA8: GS, 0x5B0BF5: GS}
+    | PEAK_READ,
 )
 # UI_PlayerTuner_SetPegNoteLetters (ESI session): a letter (+ sharp) per string from its target.
 fn(
@@ -324,7 +332,7 @@ fn(
     rows={
         0x5B1A9E: ["jmp L5b1d74"],
         0x5B1B55: ["pushad", "push edi", "call SYM_RsxrAsset_LetterInline", "add esp, 4", "test eax, eax", "popad"],
-        0x5B1D82: ["mov edx, dword ptr [ebp + 8]", "cmp al, byte ptr [edx + 0x368]"],
+        0x5B1D82: ["mov edx, dword ptr [ebp + 8]", f"cmp al, byte ptr [edx + 0x{COUNT:x}]"],
     },
 )
 # UI_PlayerTuner_ReleasePegLetters (EDI session; teardown).
@@ -343,7 +351,7 @@ fn(
     0x5B1F72,
     "arg1",
     cnt={0x5B1E60: tc("ebx"), 0x5B1F58: tc("ebx")},
-    sub={0x5B1EE4: ("+ 0x144]", "+ 0x328]")},
+    sub={0x5B1EE4: ("+ 0x144]", f"+ 0x{TAIL['picks']:x}]")},
 )
 # Pick release (EDI session; teardown).
 fn(
@@ -353,7 +361,7 @@ fn(
     "edi",
     arr=(0x5B1F93,),
     cnt={0x5B1F8B: tc("edi"), 0x5B1FD2: tc("edi")},
-    sub={0x5B1F9A: ("+ 0x144]", "+ 0x328]")},
+    sub={0x5B1F9A: ("+ 0x144]", f"+ 0x{TAIL['picks']:x}]")},
 )
 # UI_PlayerTuner_PlacePicks (ESI session; per frame).
 fn("TS8PKP", 0x5B1FE0, 0x5B20DC, "esi", arr=(0x5B20A6,), cnt={0x5B1FFC: tc("esi"), 0x5B20CC: tc("esi")})

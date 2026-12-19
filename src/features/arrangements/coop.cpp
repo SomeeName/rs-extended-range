@@ -11,11 +11,14 @@
 // COAS takes the record from the focused entry's name ("arrangement<record index>") instead.
 //   COAT 0x64637C after the FILD of the entry's SortOrder (ST0; [esp+18h] page, [esp+38h] record index).
 //   COAS 0x6474DF in the select handler, the store of the selected record (ECX) to page (EBX) +37Ch.
-// Known: after a scroll the header's song length shows "1:001" for "1:00" (with or without merging the previous
-// definition root into the new one as ALTR does; cause not found).
+// The builder's song loader (0x625E70) fills the song summary at page +2C0h on every build, and its song length
+// formatter (0x5C5060) appends "M:SS" to the string at summary +94h instead of assigning it (CONFIRMED in the code,
+// 0x5C53FF). The game builds a page once, so the string starts empty; a scroll rebuild would give "1:001:00", shown
+// as "1:001" in the header. Rebuild empties it first.
 #include "features/arrangements/arrangements.h"
 #include "features/arrangements/coop_state.h"
 #include "features/arrangements/menu.h"
+#include "model/gamestring.h"
 #include "platform/build.h"
 #include "platform/log.h"
 #include "platform/midhook.h"
@@ -32,11 +35,13 @@ namespace {
 constexpr RsxrVA kPageVtable{0x011B4DD0};  // the co-op arrangement list page (constructor 0x645D73)
 // CONFIRMED 0x645E00: vtable slot 0, scalar deleting destructor, thiscall(page, flags), ret 4.
 constexpr RsxrVA kDestroy{0x645E00};
-constexpr uint32_t kRecords = 0x370;     // page +370h/+374h: record vector begin/end
-constexpr uint32_t kSelected = 0x37C;    // page +37Ch: selected record index
-constexpr uint32_t kPage = 0x18;         // COAT [esp+18h]: page
-constexpr uint32_t kRecordIndex = 0x38;  // COAT [esp+38h]: record index
-constexpr double kHiddenRow = 100;       // rows from here on are below the panel
+constexpr uint32_t kRecords = 0x370;       // page +370h/+374h: record vector begin/end
+constexpr uint32_t kSelected = 0x37C;      // page +37Ch: selected record index
+constexpr uint32_t kPage = 0x18;           // COAT [esp+18h]: page
+constexpr uint32_t kRecordIndex = 0x38;    // COAT [esp+38h]: record index
+constexpr double kHiddenRow = 100;         // rows from here on are below the panel
+constexpr uint32_t kSummary = 0x2C0;       // page +2C0h: the song summary (filled by 0x625E70)
+constexpr uint32_t kSummaryLength = 0x94;  // summary +94h: the song length text, a game string (0x5C5060)
 
 // One window per list page: in co-op each player has a page of their own, so the last page built must not take over
 // the other one's scrolling.
@@ -73,6 +78,9 @@ bool Windowed(uint32_t count) {
 // Re-runs the builder with the window at st.offset. The page keeps its focus lists (SwapFocusLists).
 void Rebuild(PageState& st) {
     ClearRecords(st.page + kRecords);
+    if (!rsxr::ClearGameString(reinterpret_cast<void*>(uintptr_t(st.page + kSummary + kSummaryLength)))) {
+        RsxrLog("arrangements: co-op list %08X song length not cleared", st.page);
+    }
     g_coop.rebuilding = true;
     RunBuilder(st.page, st.spareFocus);
     g_coop.rebuilding = false;

@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 
+#include "model/tuning.h"
+
 // The game's instrument layout as the features read it (offsets only, no addresses): a play session's guitar
 // (Rnd_Guitar), the guitar's objects and its InstrumentInfo. One copy here instead of one per feature.
 namespace rsxr {
@@ -17,7 +19,9 @@ constexpr uint32_t kInfoLefty = 0x09;      // InstrumentInfo: u8 non-zero = left
 constexpr uint32_t kInfoStrings = 0x0B;    // InstrumentInfo: u8 string count the guitar was built with (PSL1)
 constexpr uint32_t kInfoFrets = 0x0C;      // InstrumentInfo: u8 FretGrid row count (fret rows, <= 26)
 constexpr uint32_t kInfoFretBars = 0x0D;   // InstrumentInfo: u8 fret bar count (25)
-constexpr uint32_t kGridTail = 0x5C40;     // FretGrid: the tail (fretBar[26] x 38h first), same in stock and native
+// InstrumentInfo: u32 perStringMode[6], the bend direction of each stock string (1 strings 0-2, 0 strings 3-5).
+constexpr uint32_t kInfoStringMode = 0x20;
+constexpr uint32_t kGridTail = 0x5C40;  // FretGrid: the tail (fretBar[26] x 38h first), same in stock and native
 // The game's detector / InstrumentInfo instrument code for a bass (extension block has its own, model/extblock.h).
 constexpr int kKindBass = 2;
 
@@ -30,16 +34,7 @@ inline uint8_t* GuitarInfo(const void* guitar) {
     return guitar ? *reinterpret_cast<uint8_t* const*>(static_cast<const uint8_t*>(guitar) + kGuitarInfo) : nullptr;
 }
 
-// An extended instrument's built string count: guitar 7 / 8, bass 5 / 6.
-constexpr bool IsExtendedGuitar(unsigned count) {
-    return count == 7 || count == 8;
-}
-
-constexpr bool IsExtendedBass(unsigned count) {
-    return count == 5 || count == 6;
-}
-
-// Extended bass: the stock string each bass string sits next to (stock strings: themselves; 4 low B next to the
-// E 0, 5 high C next to the G 3).
-constexpr uint8_t kBassNeighbour[6] = {0, 1, 2, 3, 0, 3};
+// Extended bass: the stock string each bass string sits next to (stock strings: themselves; the low strings 4 B and
+// 6 F# next to the E 0, the high strings 5 C and 7 F next to the G 3).
+constexpr uint8_t kBassNeighbour[kBassTuningSlots] = {0, 1, 2, 3, 0, 3, 0, 3};
 }  // namespace rsxr

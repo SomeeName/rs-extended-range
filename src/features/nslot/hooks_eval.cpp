@@ -16,13 +16,12 @@ using RsxrMid::Context;
 using RsxrMid::Dword;
 
 extern "C" {
-__declspec(dllexport) uintptr_t g_rsxr_resume_LU3 = 0, g_rsxr_resume_WC2 = 0, g_rsxr_resume_CS1 = 0;
+__declspec(dllexport) uintptr_t g_rsxr_resume_WC2 = 0, g_rsxr_resume_CS1 = 0;
 __declspec(dllexport) uintptr_t g_rsxr_resume_PL1 = 0, g_rsxr_resume_CC3 = 0, g_rsxr_resume_CH3 = 0;
 }
 
 namespace {
 constexpr uint32_t kNoSlot = 0xFFFFFFFF;             // no eval slot
-constexpr uint32_t kNoTarget = 0xFFFFFFFF;           // no MIDI target (int32 -1)
 constexpr uint32_t kTrackerEvals = 8;                // tracker +8 = evals[0]
 constexpr uint32_t kPl1Edi = rsxrns::kTplFrets + 6;  // PL1: EDI = record + 0Ah, past the stock frets[5]
 
@@ -34,14 +33,6 @@ void Store16(uint32_t address, uint16_t value) {
     *reinterpret_cast<volatile uint16_t*>(address) = value;
 }
 }  // namespace
-
-// LU3 - Lua IsChordBeingPlayed passes int32[8]. 0x40213B in the Lua binding 0x402100 (its six MIDI arguments are
-// stored to EBP-20h..-0Ch; LU1/LU2 moved the /GS cookie from EBP-8 to the free EBP-24h): targets 6 and 7 (EBP-8,
-// EBP-4) = -1, so 0x4E9470 gets an int32[8]; the thunk replays `mov [ebp-10h],ecx; mov ecx,[ebp+8]`.
-extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_LU3(Context& c) {
-    Store32(c.ebp - 8, kNoTarget);
-    Store32(c.ebp - 4, kNoTarget);
-}
 
 // WC2 - whole-chord tracker update reads the eval's int32[8]. 0x87632F in the tracker's whole-chord update 0x8762D0
 // (EDI = the eval; WC1 grew the frame by 20h): instead of the stock six targets at EBP-20h the matcher calls get the

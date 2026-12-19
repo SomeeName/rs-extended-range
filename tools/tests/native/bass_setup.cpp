@@ -5,7 +5,7 @@
 #include <new>
 
 static std::shared_ptr<const rsxrext::Block> block;
-static bool lowB = false, publishedAtLog = true;
+static bool lowB = false, bassTails = false, publishedAtLog = true;
 static unsigned logs = 0;
 
 std::shared_ptr<const rsxrext::Block> RsxrExt_Find(const void*) {
@@ -14,6 +14,10 @@ std::shared_ptr<const rsxrext::Block> RsxrExt_Find(const void*) {
 
 void rsxrcolour::SetBassLowB(bool on) {
     lowB = on;
+}
+
+void RsxrString7_SetBassTails(bool on) {
+    bassTails = on;
 }
 
 void RsxrLog(const char*, ...) {
@@ -31,13 +35,13 @@ int main() {
     block = bass;
     uint8_t song[0x200] = {};
     int det = 0;
-    if (RsxrBass_OnSong(&det, song + 0x110, 2) != 6 || RsxrBass_DetectorStrings(&det) != 6 || !lowB || logs != 1 ||
+    if (RsxrBass_OnSong(&det, song + 0x110, 2) != 6 || RsxrBass_DetectorStrings(&det) != 6 || !lowB || !bassTails || logs != 1 ||
         !publishedAtLog) {
         return 1;
     }
 
     block.reset();
-    if (RsxrBass_OnSong(&det, song + 0x110, 2) != 0 || RsxrBass_DetectorStrings(&det) != 0 || lowB || logs != 2 ||
+    if (RsxrBass_OnSong(&det, song + 0x110, 2) != 0 || RsxrBass_DetectorStrings(&det) != 0 || lowB || bassTails || logs != 2 ||
         !publishedAtLog) {
         return 2;
     }

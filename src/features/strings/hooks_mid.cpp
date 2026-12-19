@@ -69,13 +69,13 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GSSS(RsxrMid::Context& c)
 
 // GSSE 0x7E005E in Play_Session_OnSongEnd_ClearStringDimming 0x7E0040: `cmp [edx+0Bh],bl; jbe 0x7E0074`
 // (ECX = GuitarStrings, EDX = info, BL = 0). A native GuitarStrings clears +70h (to BL) on all 8 strings it
-// has; the stub's loop left EAX = 8, EDI = the last slot's pointer and the flags of `cmp eax,8`.
+// has; the stub's loop left EAX = the capacity, EDI = the last slot's pointer and the flags of `cmp eax,8`.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GSSE(RsxrMid::Context& c) {
     if (!rsxrgs::IsNative(reinterpret_cast<const uint8_t*>(c.ecx))) {
         return;
     }
 
-    for (uint32_t i = 0; i < 8; ++i) {
+    for (uint32_t i = 0; i < rsxr::kStringCapacity; ++i) {
         c.edi = Dword(c.ecx + rsxrgs::kMain + 4 * i);
         if (c.edi) {
             *reinterpret_cast<uint8_t*>(c.edi + 0x70) = uint8_t(c.ebx);

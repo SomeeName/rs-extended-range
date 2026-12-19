@@ -26,6 +26,7 @@ const RsxrHook kPegHooks[] = {
     Rsxr_Mid("PSC1", &Rsxr_Mid_PSC1).Gate(kRsxrGatePegs),
     Rsxr_Mid("PSL1", &Rsxr_Mid_PSL1, &g_rsxr_resume_PSL1).Gate(kRsxrGatePegs),
     Rsxr_Mid("PSL2", &Rsxr_Mid_PSL2, nullptr, &g_rsxr_target_PSL2).Gate(kRsxrGatePegs).After(),
+    Rsxr_Mid("PSS1", &Rsxr_Mid_PSS1).Gate(kRsxrGatePegs),
     Rsxr_Mid("PSR1", &Rsxr_Mid_PSR1, &g_rsxr_resume_PSR1).Gate(kRsxrGatePegs),
     Rsxr_Mid("PSN1", &Rsxr_Mid_PSN1, &g_rsxr_resume_PSN1).Gate(kRsxrGatePegs),
     Rsxr_WrapRow(Rsxr_Site("PSN2").Gate(kRsxrGatePegs), kRsxrWrapPSN2, &Rsxr_Mid_PSN2Before, &Rsxr_Mid_PSN2),

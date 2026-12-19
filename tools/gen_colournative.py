@@ -12,20 +12,33 @@ import re
 import struct
 
 import capstone
+from rsxrlib.capacity import CAPACITY, STOCK
 from rsxrlib.pe import load_text
 from rsxrlib.sitetable import upsert
 from rsxrlib.patterns import hexbytes
 
 REPO = Path(__file__).resolve().parents[1]
 
+# The manager layout (features/colours/colours.h rsxrcolour, the same formulas): the stock [2][28][6] pointer and UV
+# tables at 350h / 890h end at DD0h; the native [2][28][CAPACITY] tables are appended there.
+MODES, STATES = 2, 28
+STOCK_PTR, STOCK_UV, STOCK_END = 0x350, 0x890, 0xDD0
+STOCK_TABLE = MODES * STATES * STOCK * 4
+TABLE = MODES * STATES * CAPACITY * 4
+PTR = STOCK_END
+UV = PTR + TABLE
+SIZE = UV + TABLE
+MODE_STRIDE = STATES * CAPACITY  # entries per mode (stock A8h bytes = 28 * 6 dwords)
+assert STOCK_UV == STOCK_PTR + STOCK_TABLE and STOCK_END == STOCK_UV + STOCK_TABLE
+
 
 def move(d):
-    base, new = (0x350, 0xDD0) if d < 0x890 else (0x890, 0x14D0)
+    base, new = (STOCK_PTR, PTR) if d < STOCK_UV else (STOCK_UV, UV)
     index, remainder = divmod(d - base, 4)
-    assert remainder == 0 and 0 <= index < 336
-    mode, rest = divmod(index, 168)
-    state, slot = divmod(rest, 6)
-    return new + 4 * ((mode * 28 + state) * 8 + slot)
+    assert remainder == 0 and 0 <= index < MODES * STATES * STOCK
+    mode, rest = divmod(index, STATES * STOCK)
+    state, slot = divmod(rest, STOCK)
+    return new + 4 * ((mode * STATES + state) * CAPACITY + slot)
 
 
 @dataclass
@@ -154,24 +167,28 @@ def ports():
             i = ins(va)
             assert i.mnemonic == "imul"
             old = i.operands[-1].imm
-            assert old in (0xA8, 0x2A0)
-            field(va, fn, 0xE0 if old == 0xA8 else 0x380)
+            assert old in (STATES * STOCK, 4 * STATES * STOCK)
+            field(va, fn, MODE_STRIDE if old == STATES * STOCK else 4 * MODE_STRIDE)
 
     for va, fn in GUARDS.items():
         i = ins(va)
         assert i.mnemonic == "cmp" and i.operands[-1].imm == 6
-        field(va, fn, 8, reason="capacity guard (proven string index)")
+        field(va, fn, CAPACITY, reason="capacity guard (proven string index)")
 
     # Preserve the stock six-column ABI for external writers (RSMods). Native tables are appended.
-    field(0x518B26, 0x518AF0, 0xDD0, True, "FillStateColors appended pointer table")
-    field(0x519725, 0x5196F0, 0xDD0, True, "GetColor appended pointer table")
+    field(0x518B26, 0x518AF0, PTR, True, "FillStateColors appended pointer table")
+    field(0x519725, 0x5196F0, PTR, True, "GetColor appended pointer table")
 
     # Constructor: two modes * 28 states * eight pointers/UVs, shared prefix untouched.
-    field(0x5184F6, 0x517F70, 0x14D0, True)
-    field(0x518504, 0x517F70, 8)
-    field(0x51850B, 0x517F70, -0x700, True)
-    field(0x518AC4, 0x518AC0, 0x1BD0, reason="creation allocation")
-    field(0x518571, 0x518550, 0x1BD0, reason="scalar-delete sized free")
+    field(0x5184F6, 0x517F70, UV, True)
+    field(0x518504, 0x517F70, CAPACITY)
+    field(0x51850B, 0x517F70, -TABLE, True)
+    field(0x518AC4, 0x518AC0, SIZE, reason="creation allocation")
+    field(0x518571, 0x518550, SIZE, reason="scalar-delete sized free")
+
+    # The same-length rewrites below encode *8 (imul 4 before an existing scale 2) and 8-wide addresses. Another
+    # capacity needs them rewritten as hooks (docs/research n-strings-map section 6).
+    assert CAPACITY == 8, "gen_colournative: the synthesized *8 index rewrites only fit capacity 8"
 
     # mode*28+state is unchanged. *6 -> *8 via same-length IMUL reg,reg,4
     # followed by the existing scale2/scale8. Key/source walk remains six-long.
@@ -192,10 +209,10 @@ def ports():
         (0x518C70, [0x518CA9, 0x518CB7, 0x518CBF, 0x518CC6, 0x518CD0]),
     ):
         for va in vas:
-            field(va, fn, ins(va).disp + 0xC40, True)
-    field(0x518CF0, 0x518C70, 0x380)
+            field(va, fn, ins(va).disp + UV - STOCK_UV, True)
+    field(0x518CF0, 0x518C70, 4 * MODE_STRIDE)
     field(0x518CF6, 0x518C70, move(0x9E0), True)
-    field(0x5196FE, 0x5196F0, 8)
+    field(0x5196FE, 0x5196F0, CAPACITY)
 
     # BuildTables fixed stores all have ESI=this; source-list addresses (<350) stay.
     for i in md.disasm(text[0x518D30 - base : 0x519672 - base], 0x518D30):

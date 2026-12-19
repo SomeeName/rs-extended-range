@@ -1,7 +1,9 @@
 // Chord-diagram logic: the LowB / LowFs keys of a seven/eight-string shape (T8 record or manifest arrays).
 #include "features/diagrams/diagrams.h"
 #include "features/nslot/nslot.h"
+#include "model/slots.h"
 #include <algorithm>
+#include <iterator>
 
 namespace rsxrdiagram {
 bool FromT8(const uint8_t* t, Shape* out) {
@@ -43,6 +45,22 @@ bool MergeManifestT8(const uint8_t* t, Shape* shape) {
         shape->frets[i] = loaded.frets[i] == 0 ? shape->capo : loaded.frets[i];
         shape->fingers[i] = loaded.fingers[i];
     }
+
+    return true;
+}
+
+bool PadMuted(Shape* shape, unsigned strings) {
+    if (!shape || shape->count != int(rsxr::kStockGuitarStrings) || !rsxr::IsExtendedGuitar(strings) ||
+        strings > std::size(shape->frets)) {
+        return false;
+    }
+
+    for (unsigned i = rsxr::kStockGuitarStrings; i < strings; ++i) {
+        shape->frets[i] = -1;
+        shape->fingers[i] = -1;
+    }
+
+    shape->count = int(strings);
 
     return true;
 }
@@ -91,7 +109,7 @@ void Emit(const Shape& s, Put put, void* ctx) {
             if (s.frets[i] > s.capo && s.fingers[i] >= 0 && s.fingers[i] <= 4) {
                 put(ctx, finger, s.fingers[i]);
             }
-            put(ctx, i == 6 ? "LowB_Color" : "LowFs_Color", i == 6 ? 0x808080 : 0x00ffff);
+            put(ctx, i == 6 ? "LowB_Color" : "LowFs_Color", int(s.colours[i - 6]));
         }
     }
 }

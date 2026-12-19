@@ -49,8 +49,8 @@ TEST(config_removed_keys_table_lists_each_key_once) {
 TEST(config_color_defaults) {
     const RsxrTestConfig c = RsxrTest_LoadConfig(L"Z:\\does\\not\\exist\\rsxr.ini");
 
-    CHECK_EQ(c.string6Rgb, 0xC8C8C8u);
-    CHECK_EQ(c.string6RgbCb, 0xC8C8C8u);
+    CHECK_EQ(c.string6Rgb, kRsxrDefaultColour);
+    CHECK_EQ(c.string6RgbCb, kRsxrDefaultColour);
     CHECK(c.colorValid && !c.colorCbSet);
 }
 
@@ -79,8 +79,9 @@ TEST(config_invalid_colour_falls_back_to_default_and_keeps_the_raw_text) {
     const std::wstring p = rsxrtest::TempIni(L"config", "[color]\r\nstring6_color=red\r\nstring6_color_cb=12345\r\n");
     const RsxrTestConfig c = RsxrTest_LoadConfig(p.c_str());
 
-    CHECK(!c.colorValid && c.string6Rgb == 0xC8C8C8u && c.string6Raw == L"red");
-    CHECK(!c.colorCbValid && c.string6RgbCb == 0xC8C8C8u);  // invalid cb -> the (valid or default) normal colour
+    CHECK(!c.colorValid && c.string6Rgb == kRsxrDefaultColour && c.string6Raw == L"red");
+    CHECK(!c.colorCbValid &&
+          c.string6RgbCb == kRsxrDefaultColour);  // invalid cb -> the (valid or default) normal colour
     CHECK(c.colorCbSet && c.string6CbRaw == L"12345");
     DeleteFileW(p.c_str());
 }
@@ -99,8 +100,8 @@ TEST(config_empty_colour_keeps_the_default_as_valid) {
     const std::wstring p = rsxrtest::TempIni(L"config", "[color]\r\nstring6_color=\r\nstring6_color_cb=\r\n");
     const RsxrTestConfig c = RsxrTest_LoadConfig(p.c_str());
 
-    CHECK(c.colorValid && c.string6Rgb == 0xC8C8C8u && c.string6Raw.empty());
-    CHECK(!c.colorCbSet && c.colorCbValid && c.string6RgbCb == 0xC8C8C8u);
+    CHECK(c.colorValid && c.string6Rgb == kRsxrDefaultColour && c.string6Raw.empty());
+    CHECK(!c.colorCbSet && c.colorCbValid && c.string6RgbCb == kRsxrDefaultColour);
     DeleteFileW(p.c_str());
 }
 
@@ -113,8 +114,8 @@ TEST(config_overlong_colour_is_invalid_not_truncated) {
         const std::wstring p = rsxrtest::TempIni(L"config", ini.c_str());
         const RsxrTestConfig c = RsxrTest_LoadConfig(p.c_str());
 
-        CHECK(!c.colorValid && c.string6Rgb == 0xC8C8C8u && !c.string6Raw.empty());
-        CHECK(c.colorCbSet && !c.colorCbValid && c.string6RgbCb == 0xC8C8C8u);
+        CHECK(!c.colorValid && c.string6Rgb == kRsxrDefaultColour && !c.string6Raw.empty());
+        CHECK(c.colorCbSet && !c.colorCbValid && c.string6RgbCb == kRsxrDefaultColour);
         DeleteFileW(p.c_str());
     }
 }
@@ -126,7 +127,7 @@ TEST(config_overlong_value_of_blanks_after_a_valid_colour_is_rejected) {
     const std::wstring p = rsxrtest::TempIni(L"config", ini.c_str());
     const RsxrTestConfig c = RsxrTest_LoadConfig(p.c_str());
 
-    CHECK(!c.colorValid && c.string6Rgb == 0xC8C8C8u);
+    CHECK(!c.colorValid && c.string6Rgb == kRsxrDefaultColour);
     DeleteFileW(p.c_str());
 }
 

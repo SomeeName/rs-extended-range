@@ -1,144 +1,131 @@
-// RSMods' own note ramps: the string 6 copy, pass-through cases, the cache limit.
+// RSMods' own note ramps: painted in place at their first bind (grey rows and rainbow rows), what is left alone, the
+// private data tag that marks a ramp done, recolour and the log budget.
 #include "d3d/swap.h"
 #include "swap_fixture.h"
 #include "test.h"
+#include <algorithm>
 #include <string>
 #include <vector>
 
 using namespace rsxrswapfix;
 
 namespace {
+constexpr unsigned kW = 256, kLinesPerRow = 8;
+
 // RSMods-like ramp: uniform rows, rows 7/15 grey, A8R8G8B8 (differs from UniformStock in rows 0-5).
 std::vector<RsxrImage> RsmodsRamp() {
     auto lv = rsxrfix::UniformStock(1);
 
-    for (unsigned y = 0; y < 48; ++y) {
-        for (unsigned x = 0; x < lv[0].w; ++x) {
-            lv[0].px[size_t(y) * lv[0].w + x] ^= 0x00400000u;
+    for (unsigned y = 0; y < 6 * kLinesPerRow; ++y) {
+        for (unsigned x = 0; x < kW; ++x) {
+            lv[0].px[size_t(y) * kW + x] ^= 0x00400000u;
         }
     }
 
     return lv;
 }
 
-// Begin + an active stock candidate on stage 1 (V6 on); returns the stock texture (caller releases).
-IDirect3DTexture9* BeginWithStock(IDirect3DDevice9* dev, bool rsmods) {
+void CopyRow(RsxrImage& im, unsigned from, unsigned to) {
+    for (unsigned k = 0; k < kLinesPerRow; ++k) {
+        std::copy_n(&im.px[size_t(from * kLinesPerRow) * kW], kW, &im.px[size_t(to * kLinesPerRow + k) * kW]);
+    }
+}
+
+// Rainbow notes: RSMods copies string 5's (coloured) rows into rows 6/7 and 14/15.
+std::vector<RsxrImage> RainbowRamp() {
+    auto lv = RsmodsRamp();
+
+    for (unsigned x = 0; x < kW; ++x) {
+        for (unsigned k = 0; k < kLinesPerRow; ++k) {
+            lv[0].px[size_t(5 * kLinesPerRow + k) * kW + x] = 0xFF000000u | (x << 16) | ((255 - x) << 8) | 0x40;
+            lv[0].px[size_t(13 * kLinesPerRow + k) * kW + x] = 0xFF000000u | (x << 8) | 0x20;
+        }
+    }
+
+    for (unsigned r : {6u, 7u}) {
+        CopyRow(lv[0], 5, r);
+    }
+
+    for (unsigned r : {14u, 15u}) {
+        CopyRow(lv[0], 13, r);
+    }
+
+    return lv;
+}
+
+void BeginRsmods(IDirect3DDevice9* dev, bool rsmods = true) {
     RsxrSwapCfg cfg = kCfg;
 
     cfg.rsmods = rsmods;
     Begin(cfg);
-    IDirect3DTexture9* stock = rsxrd3d::MakeTex(dev, rsxrfix::UniformStock(1));
-
-    Add(stock);
     RsxrSwap_InstallOn(dev);
-    dev->SetTexture(1, stock);
-
-    return stock;
 }
 }  // namespace
 
-TEST(d3d_rsmods_ramp_gets_a_string6_copy_and_get_texture_hides_it) {
+TEST(d3d_rsmods_ramp_is_painted_in_place_at_its_first_bind) {
     Device d;
     if (!rsxrd3d::Have(d)) {
         return;
     }
 
-    IDirect3DTexture9* stock = BeginWithStock(d.dev, true);
-
-    CHECK(V6On());
+    BeginRsmods(d.dev);
     const auto lv = RsmodsRamp();
     IDirect3DTexture9* rsm = rsxrd3d::MakeTex(d.dev, lv, D3DFMT_A8R8G8B8);
     Capturing cap;
 
     d.dev->SetTexture(1, rsm);  // RSMods binds its ramp after the game's
-    IDirect3DBaseTexture9* raw = RawBound(d.dev, 1);
+    CHECK(Bound(d.dev, 1) == static_cast<IDirect3DBaseTexture9*>(rsm));
+    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(rsm), Expected(lv)));
+    CHECK(Logged("ramp: RSMods ramp", "fmt=21 pool=1 levels=1 256x128"));
+    CHECK(Logged("grey rows 7/15; painted, read-back ok (C8C8C8 / 00FFFF)"));
+    const size_t lines = Lines().size();
 
-    CHECK(raw != nullptr && raw != static_cast<IDirect3DBaseTexture9*>(rsm));
-    IDirect3DTexture9* ours = nullptr;
+    d.dev->SetTexture(1, rsm);  // tagged: nothing read, nothing logged
+    CHECK_EQ(Lines().size(), lines);
+    CHECK_EQ(Refs(rsm), 1ul);  // no reference kept
+    RsxrSwapStats st{};
 
-    if (raw) {
-        raw->QueryInterface(IID_IDirect3DTexture9, reinterpret_cast<void**>(&ours));
-    }
-
-    if (ours) {
-        D3DSURFACE_DESC dd{};
-
-        ours->GetLevelDesc(0, &dd);
-        CHECK(dd.Format == D3DFMT_A8R8G8B8 && dd.Pool == D3DPOOL_MANAGED);
-        CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(ours), Expected(lv)));
-        ours->Release();
-    }
-
-    CHECK(Logged("ramp: RSMods ramp", "with string 6 C8C8C8 / 00FFFF"));
-    IDirect3DBaseTexture9* t = nullptr;
-
-    d.dev->GetTexture(1, &t);
-    CHECK(t == static_cast<IDirect3DBaseTexture9*>(rsm));  // RSMods sees its own texture
-    if (t) {
-        t->Release();
-    }
-    // Bound again: the cached copy, no second build.
-    Lines().clear();
-    d.dev->SetTexture(1, stock);
-    d.dev->SetTexture(1, rsm);
-    CHECK(RawBound(d.dev, 1) == raw);
-    CHECK(!Logged("ramp: RSMods ramp"));
-    // A new colour rebuilds it at the next bind.
-    const uint32_t next[2] = {0x00C68E, 0x00C68E};
-    RsxrSwapCfg nextCfg = kCfg;
-
-    nextCfg.rgb[0] = next[0];
-    nextCfg.rgb[1] = next[1];
-    RsxrSwap_RequestRecolour(next);
-    d.dev->SetTexture(1, rsm);
-    ours = nullptr;
-    if (IDirect3DBaseTexture9* r2 = RawBound(d.dev, 1)) {
-        r2->QueryInterface(IID_IDirect3DTexture9, reinterpret_cast<void**>(&ours));
-    }
-    CHECK(ours != nullptr && static_cast<IDirect3DBaseTexture9*>(ours) != static_cast<IDirect3DBaseTexture9*>(rsm));
-
-    if (ours) {
-        CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(ours), Expected(lv, nextCfg)));
-        ours->Release();
-    }
-
+    RsxrSwap_Stats(&st);
+    CHECK_EQ(st.rsmodsPainted, 1u);
     End(d.dev);
-    CHECK_EQ(rsm->Release(), 0ul);  // every reference we took is gone again
-    CHECK_EQ(stock->Release(), 0ul);
+    CHECK_EQ(rsm->Release(), 0ul);
 }
 
-TEST(d3d_rsmods_ramp_without_rsmods_or_v6_passes_through) {
+TEST(d3d_rsmods_rainbow_ramp_gets_the_extra_strings_own_colours) {
     Device d;
     if (!rsxrd3d::Have(d)) {
         return;
     }
 
-    IDirect3DTexture9* stock = BeginWithStock(d.dev, false);
-    IDirect3DTexture9* rsm = rsxrd3d::MakeTex(d.dev, RsmodsRamp(), D3DFMT_A8R8G8B8);
+    BeginRsmods(d.dev);
+    const auto lv = RainbowRamp();
+    IDirect3DTexture9* rsm = rsxrd3d::MakeTex(d.dev, lv, D3DFMT_A8R8G8B8);
     Capturing cap;
 
     d.dev->SetTexture(1, rsm);
-    CHECK(RawBound(d.dev, 1) == static_cast<IDirect3DBaseTexture9*>(rsm));
-    CHECK(!Logged("RSMods ramp"));
+    CHECK(Logged("rows 7/15 follow string 5 (rainbow); painted"));
+    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(rsm), Expected(lv)));
     End(d.dev);
-    CHECK_EQ(stock->Release(), 0ul);
-
-    // RSMods present, but V6 is off (no stock ramp active): untouched as well.
-    RsxrSwapCfg cfg = kCfg;
-
-    cfg.rsmods = true;
-    Begin(cfg);
-    IDirect3DTexture9* other = rsxrd3d::MakeTex(d.dev, Stock(1));
-
-    Add(other);  // a candidate exists, but it was never bound
-    RsxrSwap_InstallOn(d.dev);
-    d.dev->SetTexture(1, rsm);
-    CHECK(V6Off());
-    CHECK(RawBound(d.dev, 1) == static_cast<IDirect3DBaseTexture9*>(rsm));
-    CHECK(!Logged("RSMods ramp"));
-    End(d.dev);
-    CHECK_EQ(other->Release(), 0ul);
     CHECK_EQ(rsm->Release(), 0ul);
+}
+
+TEST(d3d_rsmods_ramp_without_rsmods_or_on_another_stage_is_untouched) {
+    Device d;
+    if (!rsxrd3d::Have(d)) {
+        return;
+    }
+
+    const auto lv = RsmodsRamp();
+
+    for (bool rsmods : {false, true}) {
+        BeginRsmods(d.dev, rsmods);
+        IDirect3DTexture9* rsm = rsxrd3d::MakeTex(d.dev, lv, D3DFMT_A8R8G8B8);
+
+        d.dev->SetTexture(rsmods ? 0 : 1, rsm);
+        CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(rsm), lv));
+        End(d.dev);
+        CHECK_EQ(rsm->Release(), 0ul);
+    }
 }
 
 TEST(d3d_rsmods_non_ramp_textures_are_left_alone_and_read_once) {
@@ -147,63 +134,75 @@ TEST(d3d_rsmods_non_ramp_textures_are_left_alone_and_read_once) {
         return;
     }
 
-    IDirect3DTexture9* stock = BeginWithStock(d.dev, true);
-    IDirect3DTexture9* lines = rsxrd3d::MakeTex(d.dev, Stock(1), D3DFMT_A8R8G8B8);  // every line differs
-    IDirect3DTexture9* mips2 = rsxrd3d::MakeTex(d.dev, Stock(2), D3DFMT_A8R8G8B8);  // 256x128 with 2 levels
-    std::vector<RsxrImage> big = Stock(1);
+    BeginRsmods(d.dev);
+    auto lv = RsmodsRamp();
 
-    big[0].w = 512;
-    big[0].px.resize(size_t(512) * 128);
-    IDirect3DTexture9* wide = rsxrd3d::MakeTex(d.dev, big, D3DFMT_A8R8G8B8);
+    lv[0].px[size_t(60) * kW + 3] = 0xFF102030u;  // row 7's point line (60): not grey, not row 5's
+    IDirect3DTexture9* odd = rsxrd3d::MakeTex(d.dev, lv, D3DFMT_A8R8G8B8);
+    IDirect3DTexture9* x8 = rsxrd3d::MakeTex(d.dev, RsmodsRamp());  // X8R8G8B8: not RSMods' format
     Capturing cap;
 
-    IDirect3DTexture9* x8 = rsxrd3d::MakeTex(d.dev, RsmodsRamp());  // X8R8G8B8: a game ramp, not RSMods'
-
+    d.dev->SetTexture(1, odd);
     d.dev->SetTexture(1, x8);
-    CHECK(RawBound(d.dev, 1) == static_cast<IDirect3DBaseTexture9*>(x8));
-    d.dev->SetTexture(1, lines);
-    d.dev->SetTexture(1, lines);
-    d.dev->SetTexture(1, wide);
-    d.dev->SetTexture(2, mips2);  // another stage: never looked at
-    CHECK(RawBound(d.dev, 1) == static_cast<IDirect3DBaseTexture9*>(wide));
-    CHECK(RawBound(d.dev, 2) == static_cast<IDirect3DBaseTexture9*>(mips2));
-    size_t refused = 0;
+    CHECK(Logged("not a note ramp; not painted: rows 7/15 are neither grey nor string 5's"));
+    const size_t lines = Lines().size();
 
-    for (const auto& l : Lines()) {
-        refused += l.find("left alone: not a ramp with grey rows 7/15") != std::string::npos;
-    }
+    d.dev->SetTexture(1, odd);
+    CHECK_EQ(Lines().size(), lines);
+    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(odd), lv));
+    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(x8), RsmodsRamp()));
+    RsxrSwapStats st{};
 
-    CHECK_EQ(refused, size_t(1));
+    RsxrSwap_Stats(&st);
+    CHECK_EQ(st.rsmodsLeft, 1u);
     End(d.dev);
-    CHECK_EQ(lines->Release(), 0ul);
-    CHECK_EQ(x8->Release(), 0ul);
-    CHECK_EQ(mips2->Release(), 0ul);
-    CHECK_EQ(wide->Release(), 0ul);
-    CHECK_EQ(stock->Release(), 0ul);
+    odd->Release();
+    x8->Release();
 }
 
-TEST(d3d_rsmods_too_many_ramps_turn_the_path_off) {
+TEST(d3d_rsmods_ramp_is_painted_again_after_a_colour_change) {
     Device d;
     if (!rsxrd3d::Have(d)) {
         return;
     }
 
-    IDirect3DTexture9* stock = BeginWithStock(d.dev, true);
-    std::vector<IDirect3DTexture9*> made;
+    BeginRsmods(d.dev);
+    const auto lv = RsmodsRamp();
+    IDirect3DTexture9* rsm = rsxrd3d::MakeTex(d.dev, lv, D3DFMT_A8R8G8B8);
+    RsxrSwapCfg next = kCfg;
+
+    d.dev->SetTexture(1, rsm);
+    next.rgb[0] = 0x00FF00;
+    RsxrSwap_RequestRecolour(next.rgb);
+    d.dev->SetTexture(1, rsm);
+    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(rsm), Expected(lv, next)));
+    End(d.dev);
+    CHECK_EQ(rsm->Release(), 0ul);
+}
+
+TEST(d3d_rsmods_ramp_lines_stop_after_the_log_budget) {
+    Device d;
+    if (!rsxrd3d::Have(d)) {
+        return;
+    }
+
+    constexpr unsigned kRamps = 60;  // more than the budget (rainbow notes make 180)
+
+    BeginRsmods(d.dev);
+    std::vector<IDirect3DTexture9*> ramps;
     Capturing cap;
 
-    for (int i = 0; i < 34; ++i) {
-        made.push_back(rsxrd3d::MakeTex(d.dev, RsmodsRamp(), D3DFMT_A8R8G8B8));
-        d.dev->SetTexture(1, made.back());
+    for (unsigned i = 0; i < kRamps; ++i) {
+        ramps.push_back(rsxrd3d::MakeTex(d.dev, RsmodsRamp(), D3DFMT_A8R8G8B8));
+        d.dev->SetTexture(1, ramps.back());
     }
 
-    CHECK(Logged("ramp: more than 32 RSMods note ramps"));
-    CHECK(RawBound(d.dev, 1) == static_cast<IDirect3DBaseTexture9*>(made.back()));
+    CHECK(Logged("further RSMods ramp lines not logged"));
+    CHECK(Lines().size() < kRamps);
+    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(ramps.back()), Expected(RsmodsRamp())));  // still painted
     End(d.dev);
 
-    for (auto* t : made) {
-        CHECK_EQ(t->Release(), 0ul);
+    for (auto* t : ramps) {
+        t->Release();
     }
-
-    CHECK_EQ(stock->Release(), 0ul);
 }

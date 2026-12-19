@@ -175,46 +175,6 @@
       "relocs": []
     },
     {
-      "id": "R3a",
-      "pattern": "6B C9 4C 03 C7 8D 44 01 3C D9 00 D9 9B 88 00 00 00",
-      "offset": 5,
-      "expect": "8D 44 01 3C D9 00",
-      "write": "",
-      "relocs": []
-    },
-    {
-      "id": "R3b",
-      "pattern": "6B C9 4C 03 C7 8D 44 01 3C D9 00 D9 9B 94 00 00 00",
-      "offset": 5,
-      "expect": "8D 44 01 3C D9 00",
-      "write": "",
-      "relocs": []
-    },
-    {
-      "id": "R3c",
-      "pattern": "6B C9 4C 03 C7 8D 44 01 3C D9 00 D9 5B 7C",
-      "offset": 5,
-      "expect": "8D 44 01 3C D9 00",
-      "write": "",
-      "relocs": []
-    },
-    {
-      "id": "R4",
-      "pattern": "69 C0 CC 01 00 00 6B C9 4C 03 C6 8D 44 01 3C 5E D9 00",
-      "offset": 11,
-      "expect": "8D 44 01 3C 5E D9 00",
-      "write": "",
-      "relocs": []
-    },
-    {
-      "id": "R6",
-      "pattern": "6B C9 4C 03 C7 D9 44 01 40",
-      "offset": 3,
-      "expect": "03 C7 D9 44 01 40",
-      "write": "",
-      "relocs": []
-    },
-    {
       "id": "R1",
       "pattern": "55 8B EC 8D 50 FF 56 8B 75 0C 80 FA 19 76 07",
       "offset": 0,
@@ -479,6 +439,14 @@
       "relocs": []
     },
     {
+      "id": "CBNFX",
+      "pattern": "8B 55 0C 8B 42 08 0F B6 51 10 83 F8 02 73 37",
+      "offset": 10,
+      "expect": "83 F8 02 73 37",
+      "write": "",
+      "relocs": []
+    },
+    {
       "id": "GLW",
       "pattern": "8B 08 89 4D D8 8B 48 04 8B 40 08 89 4D DC 89 45 E0 D9 45 D8",
       "offset": 0,
@@ -633,6 +601,14 @@
       "relocs": []
     },
     {
+      "id": "PSS1",
+      "pattern": "55 8B EC 83 EC 18 8B 55 08 53 33 C9 33 C0 56 57 89 4D FC",
+      "offset": 6,
+      "expect": "8B 55 08 53 33 C9",
+      "write": "",
+      "relocs": []
+    },
+    {
       "id": "PSR1",
       "pattern": "8B 4E 2C 8B 51 24 0F B6 42 0B 43 3B",
       "offset": 0,
@@ -729,6 +705,32 @@
       ]
     },
     {
+      "id": "GT",
+      "pattern": "8B 04 B5 ?? ?? ?? ?? B2 01 EB 0D 8B 45 10 8B 04 85 ?? ?? ?? ?? 8B 75 10 2B D8",
+      "offset": 14,
+      "expect": "8B 04 85 3C 9C 19 01",
+      "write": "",
+      "relocs": [
+        3
+      ]
+    },
+    {
+      "id": "TE1",
+      "pattern": "E8 ?? ?? ?? ?? 39 45 D8 75 7F 8B 45 E0 40 89 45 E0 83 F8 06 0F 8C",
+      "offset": 5,
+      "expect": "39 45 D8 75 7F",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "TE2",
+      "pattern": "E8 ?? ?? ?? ?? 3B F8 75 5D 8B 45 E0 40 89 45 E0 83 F8 06 0F 8C",
+      "offset": 5,
+      "expect": "3B F8 75 5D 8B 45 E0",
+      "write": "",
+      "relocs": []
+    },
+    {
       "id": "X_WTHR",
       "pattern": "D8 1D ?? ?? ?? ?? DF E0 F6 C4 41 7A 15 6A 08 8B CE E8 ?? ?? ?? ?? 5F 5B 8B E5 5D C2 04 00",
       "offset": 2,
@@ -821,6 +823,22 @@
       "relocs": []
     },
     {
+      "id": "BD5",
+      "pattern": "80 FB 06 72 BE 39 BD 44 FE FF FF C7 85 1C FE FF FF 01 00 00 00 1B C0",
+      "offset": 5,
+      "expect": "39 BD 44 FE FF FF",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "TL1",
+      "pattern": "8B 5D 9C 0F B6 4B 29 66 83 C1 14 66 03 C9 57 8B F0 66 89 48 20",
+      "offset": 14,
+      "expect": "57 8B F0 66 89 48 20",
+      "write": "",
+      "relocs": []
+    },
+    {
       "id": "X_FIXSTR",
       "pattern": "50 89 75 FC E8 ?? ?? ?? ?? 83 C4 04 89 07 85 F6 74 2E 53 0F B7 5E FE 83 C6 F8 56",
       "offset": 4,
@@ -907,6 +925,16 @@
       "relocs": []
     },
     {
+      "id": "FRG4",
+      "pattern": "6A 00 E8 ?? ?? ?? ?? D9 05 ?? ?? ?? ?? D9 5B 70 D9 05 ?? ?? ?? ?? D9 5B",
+      "offset": 7,
+      "expect": "D9 05 C8 20 36 01",
+      "write": "",
+      "relocs": [
+        2
+      ]
+    },
+    {
       "id": "B1",
       "pattern": "8B 75 18 50 E8 ?? ?? ?? ?? 8B 5D 08 80 7D F6 00",
       "offset": 0,
@@ -927,6 +955,38 @@
       "pattern": "8B 01 8B 50 04 FF D2 8D 57 2C 8D 4F 20 E8 ?? ?? ?? ?? 83 C4 04",
       "offset": 13,
       "expect": "E8 77 5F 00 00",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "BA1",
+      "pattern": "F7 DE 1B F6 81 E6 8E 03 0A 30 81 C6 F7 5E 52 07 56 57 E8 ?? ?? ?? ?? 8B 55 14 8B D8",
+      "offset": 18,
+      "expect": "E8 D2 F7 FF FF",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "BA2",
+      "pattern": "8B 46 74 8D 55 D8 52 50 E8 ?? ?? ?? ?? 8B 5D 08 83 C4 08 80 7D F7 00",
+      "offset": 8,
+      "expect": "E8 AD B4 00 00",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "BA3",
+      "pattern": "70 89 50 04 D9 5D E4 89 70 08 D9 45 18 C7 00 ?? ?? ?? ?? D9 58 14 89 78 0C D9 45 E4 C6 40 10 00 D9 58 18 89 58 20 D9 EE 89 45 18 D9 58 1C EB 03 89 5D 18 8B 7D 10 8B 47 10 83 C7 0C 89 5D E4 3B 47 08 74 0C 3B C3 74 02 89 18 83 47 04 04 EB 09 8D 4D E4 51 E8 ?? ?? ?? ?? 80 7D FA 00 D9 EE 8B 55 10 8B 42 10 8B 4D 18 89 48 FC D9 55 D8 D9 5D DC D9 05 ?? ?? ?? ?? D9 5D E0 74 1B D9 05 ?? ?? ?? ?? D9 5D D8 D9 05 ?? ?? ?? ?? D9 5D DC D9 05 ?? ?? ?? ?? D9 5D E0 8B 46 74 8D 55 D8 52 50 E8 ?? ?? ?? ?? 8B 5D 08 83 C4 08 80 7D F7 00 0F 84 ?? ?? ?? ?? 0F B6 75 FB 8B 7D 08 F7 DE 1B F6 81 E6 5B FD E6 F1 81 C6 0A DB F8 7D 56 57 E8 ?? ?? ?? ?? 8B 4D 14 8B D8 D9 41 0C 33 C0 D9 5B 04 C6 43 0C FF 8A 57 41 50 6A 18 88 53 0D C7 43 10 03 00 00 00 E8 ?? ?? ?? ?? 83 C4 08 33 D2 85 C0 74 1D 8B 4D 0C 89 48 04 89 50 08 C7 00 ?? ?? ?? ?? 89 50 0C 89 50 10 89 50 14 89 45 10 EB 07 C7 45 10 00 00 00 00 8B 4B 70 3B CA 74 0F 8B 11 8B 02 6A 01 FF D0 C7 43 70 00 00 00 00 8B 4D 10 33 C0 50 6A 24 89 4B 70 E8 ?? ?? ?? ?? 83 C4 08 85 C0 74 3F D9 47 6C 8B 55 0C D9 5D 18 D9 47 70 89 50 04 D9 5D E4 89 58 08 D9 45 18 C7 00 ?? ?? ?? ?? D9 58 14 89 78 0C D9 45 E4 C6 40 10 00 D9 58 18 C7 40 20 00 00 00 00 D9 EE 89 45 18 D9 58 1C EB 07 C7 45 18 00 00 00 00 8B 4D 10 8B 41 10 33 D2 89 55 E4 3B 41 14 74 0C 85 C0 74 02 89 10 83 41 10 04 EB 0F 8D 55 E4 52 8D 79 0C E8 ?? ?? ?? ?? 8B 7D 08 80 7D FA 00 8B 45 10 8B 48 10 8B 55 18 89 51 FC A1 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 8B 15 ?? ?? ?? ?? 89 45 D8 89 4D DC 89 55 E0 74 11 D9 EE D9 55 D8 D9 5D DC D9 05 ?? ?? ?? ?? D9 5D E0 8B 4B 74 8D 45 D8 50 51 E8 ?? ?? ?? ?? 83 C4 08 56 57 E8 ?? ?? ?? ??",
+      "offset": 520,
+      "expect": "E8 44 B3 00 00",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "BA4",
+      "pattern": "8B 46 74 8D 55 D8 52 50 E8 ?? ?? ?? ?? 8B 5D 08 83 C4 08 80 7D FB 00",
+      "offset": 8,
+      "expect": "E8 0A B2 00 00",
       "write": "",
       "relocs": []
     },
@@ -975,6 +1035,38 @@
       "pattern": "56 8D 4D FC E8 ?? ?? ?? ?? 8B 7D FC 83 C4 04 84 C0",
       "offset": 4,
       "expect": "E8 94 9D 0C 00",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "X_VINTGROW",
+      "pattern": "8D 4D A0 51 8B FE E8 ?? ?? ?? ?? 43 83 FB 08 72 D8",
+      "offset": 6,
+      "expect": "E8 A9 A9 E8 FF",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "X_VSTRINS",
+      "pattern": "6A 01 6A 01 8D 4D CC 51 50 57 E8 ?? ?? ?? ?? 8D 4D CC E8 ?? ?? ?? ?? 8D 4D E4 E8 ?? ?? ?? ?? 8B 75 A8 8B 96 10 03 00 00",
+      "offset": 10,
+      "expect": "E8 A3 B6 D9 FF",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "TFLL",
+      "pattern": "8D 4D E4 E8 ?? ?? ?? ?? 8B 75 A8 8B 96 10 03 00 00 8B 8E 0C 03 00 00",
+      "offset": 8,
+      "expect": "8B 75 A8 8B 96 10 03 00 00",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "TFLM",
+      "pattern": "89 7D FC 85 C0 74 7F 8B 10 8B C8 8B 02 FF D0 8B 75 08 81 C6 E0 00 00 00 83 3E 00 74 5C 8B 5D 0C 8D 4D 08 51 8B 0B B8 ?? ?? ?? ?? C7 45 08 00 00 00 00 E8 ?? ?? ?? ?? 8B 0B 8D 55 0C 83 C4 04 52 B8 ?? ?? ?? ?? C7 45 0C 00 00 00 00 E8 ?? ?? ?? ?? 83 C4 04 83 7D 08 00 75 1D 83 7D 0C 00 75 17 56 8D 4D FC E8 ?? ?? ?? ?? 8B 7D FC 83 C4 04 84 C0 75 04 B3 01 EB 02 32 DB 85 FF 74",
+      "offset": 15,
+      "expect": "8B 75 08 81 C6 E0 00 00 00",
       "write": "",
       "relocs": []
     },
@@ -1063,6 +1155,22 @@
       "pattern": "81 C3 5C 01 00 00 53 8D 4C 24 1C FF D0 8D 4C 24 14 E8 ?? ?? ?? ?? 8D 4C 24 44 E8 ?? ?? ?? ?? B0 01",
       "offset": 13,
       "expect": "8D 4C 24 14 E8 8B D3 47 00",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "FX1",
+      "pattern": "89 B5 44 F6 FF FF 80 F9 06 0F 82 ?? ?? ?? ?? 80 BD 62 F6 FF FF 00 0F 84 ?? ?? ?? ?? 8B 95 48 F6 FF FF",
+      "offset": 15,
+      "expect": "80 BD 62 F6 FF FF 00",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "FX2",
+      "pattern": "8D 8D 64 F6 FF FF 51 56 E8 ?? ?? ?? ?? 83 C4 08 84 C0 75 10 81 C6 48 09 00 00 3B B3 B0 00 00 00 75 DE EB 20 2B B3 AC 00 00 00 B8 AD 78 54 6E",
+      "offset": 36,
+      "expect": "2B B3 AC 00 00 00",
       "write": "",
       "relocs": []
     },
@@ -1555,6 +1663,62 @@
       "relocs": []
     },
     {
+      "id": "LN1",
+      "pattern": "0F B6 45 14 89 4D FC 8A 4D 18 8D 14 F6 03 C7 38 4C D0 04",
+      "offset": 10,
+      "expect": "8D 14 F6 03 C7",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "LC1",
+      "pattern": "FE C0 88 45 C0 3C 06 0F 82 ?? ?? ?? ?? 80 7D F7 00 75 19",
+      "offset": 13,
+      "expect": "80 7D F7 00 75 19",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "X_LNT",
+      "pattern": "8D 8B C8 01 00 00 50 C7 45 D8 00 00 00 00 E8 ?? ?? ?? ?? 84 C0",
+      "offset": 14,
+      "expect": "E8 3E 39 00 00",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "AP1",
+      "pattern": "B9 12 00 00 00 8D 7D B0 F3 A5 8B B5 F4 FE FF FF 32 C9 90 0F B6 C1 80 7C 05 B4 FF",
+      "offset": 10,
+      "expect": "8B B5 F4 FE FF FF 32 C9",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "AP2",
+      "pattern": "B9 12 00 00 00 8D BD 20 FF FF FF F3 A5 32 C0 8D 9B 00 00 00 00 0F B6 C8 8A 8C 0D 24 FF FF FF",
+      "offset": 13,
+      "expect": "32 C0 8D 9B 00 00 00 00",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "AP3",
+      "pattern": "0F 8B ?? ?? ?? ?? FE C1 80 F9 06 72 CE DD D9 DD D8",
+      "offset": 8,
+      "expect": "80 F9 06 72 CE",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "FN1",
+      "pattern": "8B 45 D4 8B B8 94 00 00 00 8B 90 98 00 00 00 2B D7 B8 39 8E E3 38 F7 EA C1 FA 04 8B C2 C1 E8 1F 03 C2 3B C8 0F 83 ?? ?? ?? ?? 8D 0C C9 8D 1C CF 80 C9 FF 8D 53 04 BF 06 00 00 00 8A 02 3C FF 74 0B 80 F9 FF 74 04 3A C8 73 02 8A C8 42 4F 75 EB 84 C9 74 39 8A 4D F7 32 C0 0F B6 D0 38 4C 1A 04 74 15 FE C0 3C 06 72 F1 EB 23 F6 06 04 77 1E 8A 45 F7 38 46 11 75 16 D9 46 0C",
+      "offset": 80,
+      "expect": "84 C9 74 39 8A 4D F7",
+      "write": "",
+      "relocs": []
+    },
+    {
       "id": "SMa",
       "pattern": "33 F6 8B 45 C0 80 7C 30 04 FF 74 26 83 FF",
       "offset": 5,
@@ -1623,67 +1787,77 @@
       ]
     },
     {
-      "id": "RQ1",
+      "id": "SB1",
+      "pattern": "8B 07 8D 54 40 BE 8D 14 D5 ?? ?? ?? ?? 33 C0 90 8B 0C 82 3B 4D 08",
+      "offset": 2,
+      "expect": "8D 54 40 BE 8D 14 D5 20 BC 19 01",
+      "write": "",
+      "relocs": [
+        7
+      ]
+    },
+    {
+      "id": "SB2",
+      "pattern": "8B 37 8D 54 76 BE 8D 14 D5 ?? ?? ?? ?? B8 01 00 00 00 8B 0C 82 3B 4D 08",
+      "offset": 2,
+      "expect": "8D 54 76 BE 8D 14 D5 20 BC 19 01",
+      "write": "",
+      "relocs": [
+        7
+      ]
+    },
+    {
+      "id": "SB3",
+      "pattern": "EB 0B 8D 4C 49 BE 8D 0C CD ?? ?? ?? ?? 89 8C 85 90 F5 FF FF",
+      "offset": 2,
+      "expect": "8D 4C 49 BE 8D 0C CD 20 BC 19 01",
+      "write": "",
+      "relocs": [
+        7
+      ]
+    },
+    {
+      "id": "SB4",
+      "pattern": "EB 0B 8D 4C 49 BE 8D 0C CD ?? ?? ?? ?? 89 8C 05 9C F5 FF FF",
+      "offset": 2,
+      "expect": "8D 4C 49 BE 8D 0C CD 20 BC 19 01",
+      "write": "",
+      "relocs": [
+        7
+      ]
+    },
+    {
+      "id": "RQF",
       "pattern": "59 C3 CC CC CC CC 55 8B EC 83 EC 38 A1 ?? ?? ?? ?? 33 C5 89",
       "offset": 9,
-      "expect": "83 EC 38",
-      "write": "83 EC 78",
+      "expect": "83 EC 38 A1 40 C2 25 01",
+      "write": "",
+      "relocs": [
+        4
+      ]
+    },
+    {
+      "id": "RQT1",
+      "pattern": "84 C0 74 1F 8D 4D E4 51 8B 4E 14 E8 ?? ?? ?? ??",
+      "offset": 11,
+      "expect": "E8 25 0D D3 FF",
+      "write": "",
       "relocs": []
     },
     {
-      "id": "RQ2",
-      "pattern": "0F 8F ?? ?? ?? ?? 8D 55 E4 83 C7 10 C7 45",
-      "offset": 6,
-      "expect": "8D 55 E4",
-      "write": "8D 55 A8",
+      "id": "RQT2",
+      "pattern": "D9 46 08 D8 46 04 D9 5D C8 D9 45 C8 D9 1C 24 52 E8 ?? ?? ?? ??",
+      "offset": 16,
+      "expect": "E8 6B 0A D3 FF",
+      "write": "",
       "relocs": []
     },
     {
-      "id": "RQ3",
-      "pattern": "?? ?? ?? 8D 55 E4 83 C7 10 C7 45 C8 06 00",
-      "offset": 6,
-      "expect": "83 C7 10",
-      "write": "83 C7 58",
-      "relocs": []
-    },
-    {
-      "id": "RQ4",
-      "pattern": "E4 83 C7 10 C7 45 C8 06 00 00 00 8B 0F 3B",
-      "offset": 4,
-      "expect": "C7 45 C8 06 00 00 00",
-      "write": "C7 45 C8 08 00 00 00",
-      "relocs": []
-    },
-    {
-      "id": "RQ5",
-      "pattern": "?? ?? 84 C0 74 1F 8D 4D E4 51 8B 4E 14 E8",
-      "offset": 6,
-      "expect": "8D 4D E4",
-      "write": "8D 4D A8",
-      "relocs": []
-    },
-    {
-      "id": "RQ6",
-      "pattern": "D8 46 04 83 EC 08 8D 55 E4 D9 5D C8 D9 45",
-      "offset": 6,
-      "expect": "8D 55 E4",
-      "write": "8D 55 A8",
-      "relocs": []
-    },
-    {
-      "id": "PR1",
-      "pattern": "33 C9 89 5D CC 89 5D D0 89 5D D4 89 5D D8 89 5D DC 89 5D E0 89 5D E4 89 5D E8 89 5D EC 89 5D F0 89 5D F4 89 5D F8 8D 45 CC 83 C7 04 8D 59 06",
-      "offset": 0,
-      "expect": "33 C9 89 5D CC 89 5D D0 89 5D D4 89 5D D8 89 5D DC 89 5D E0 89 5D E4 89 5D E8 89 5D EC 89 5D F0 89 5D F4 89 5D F8 8D 45 CC 83 C7 04 8D 59 06",
-      "write": "57 8D 7D 88 8B C3 6A 10 59 F3 AB 5F 8D 45 88 83 C7 48 8D 59 08 EB 18 CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC",
-      "relocs": []
-    },
-    {
-      "id": "PR2",
-      "pattern": "0F 84 ?? ?? ?? ?? 8D 4D CC 51 50 E8 ?? ??",
-      "offset": 6,
-      "expect": "8D 4D CC",
-      "write": "8D 4D 88",
+      "id": "RQP",
+      "pattern": "0F 84 ?? ?? ?? ?? 8D 4D CC 51 50 E8 ?? ?? ?? ??",
+      "offset": 11,
+      "expect": "E8 59 CE D2 FF",
+      "write": "",
       "relocs": []
     },
     {
@@ -1711,26 +1885,20 @@
       "relocs": []
     },
     {
-      "id": "LU1",
-      "pattern": "?? ?? ?? ?? 33 C5 89 45 F8 8B 45 0C D9 05",
-      "offset": 6,
-      "expect": "89 45 F8",
-      "write": "89 45 DC",
-      "relocs": []
+      "id": "LUF",
+      "pattern": "55 8B EC 83 EC 24 A1 ?? ?? ?? ?? 33 C5 89 45 F8 8B 45 0C D9 05",
+      "offset": 3,
+      "expect": "83 EC 24 A1 40 C2 25 01",
+      "write": "",
+      "relocs": [
+        4
+      ]
     },
     {
-      "id": "LU2",
-      "pattern": "F4 E8 ?? ?? ?? ?? 8B 4D F8 33 CD 83 C4 0C",
-      "offset": 6,
-      "expect": "8B 4D F8",
-      "write": "8B 4D DC",
-      "relocs": []
-    },
-    {
-      "id": "LU3",
-      "pattern": "18 8D 45 E0 89 4D F0 8B 4D 08 50 89 55 F4",
-      "offset": 4,
-      "expect": "89 4D F0 8B 4D 08",
+      "id": "LUT",
+      "pattern": "8D 45 E0 89 4D F0 8B 4D 08 50 89 55 F4 E8 ?? ?? ?? ?? 8B 4D F8",
+      "offset": 13,
+      "expect": "E8 C6 7F 0E 00",
       "write": "",
       "relocs": []
     },
@@ -3641,6 +3809,14 @@
       "pattern": "55 8B EC 83 E4 F8 81 EC 84 00 00 00 A1 ?? ?? ?? ?? 33 C4 89 84 24 80 00 00 00 53 56 8D 44 24 58",
       "offset": 0,
       "expect": "55 8B EC 83 E4 F8",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "TU8TD",
+      "pattern": "8B 46 2C 8B 50 24 FE C1 3A 4A 0B 72 DF 8B 46 2C 8B 78 0C E8",
+      "offset": 13,
+      "expect": "8B 46 2C 8B 78 0C",
       "write": "",
       "relocs": []
     },

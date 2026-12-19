@@ -100,12 +100,6 @@ register(Spec("DS1", 12, flags="free"), [])  # the spec only, for test_midhook_s
 register(Spec("CP1", 8, flags="free"), lookup_cases(UC_X86_REG_ESI, UC_X86_REG_EAX, CN))
 register(Spec("CP2", 8, flags="free"), lookup_cases(UC_X86_REG_EBX, UC_X86_REG_ESI, CN))
 
-# ---- LU3: targets 6 and 7 of the Lua binding's int32[8] (EBP-8, EBP-4) ----------------------------------------
-register(
-    Spec("LU3", 6),
-    [Case(f"ecx{v:x}", regs={UC_X86_REG_ECX: v}, ebp={8: 0x1234 + v, -8: 0x77, -4: 0x88}) for v in (0, 0xDEADBEEF)],
-)
-
 # ---- WC2: the eval's midi[8] (+284h) copied to EBP-44h; ESI = that array, EAX = EBX ----------------------------
 EVAL = D + 0x1000
 register(

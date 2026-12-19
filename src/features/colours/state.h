@@ -54,6 +54,7 @@ struct State {
 
     // RSMods (rsmods.cpp): what Init found.
     rsxrrsmods::Colour rsmods;
+    rsxrrsmods::Colour rsmodsNote;  // its custom note colour for the low B (RSMods 2.0), else invalid
     bool rsmodsPresent = false;
     bool customGlow = false;
 
@@ -63,9 +64,8 @@ struct State {
     // The ramp candidate table (rampstate.cpp).
     RsxrCand cands[kRsxrMaxCands] = {};
     volatile LONG candCount = 0;
-    SRWLOCK addLock = SRWLOCK_INIT;  // serialises writers of the table (Add, Claim, Retire, ResetForTests)
-    SRWLOCK v6Lock = SRWLOCK_INIT;   // serialises UpdateV6 (rule + store + log as one step)
-    volatile LONG swaps = 0, hidden = 0, faults = 0;
+    SRWLOCK addLock = SRWLOCK_INIT;  // serialises writers of the table (Add, Claim, Retire, RepaintAll, ResetForTests)
+    volatile LONG paints = 0, paintFails = 0, faults = 0;
 };
 
 extern State g_colour;

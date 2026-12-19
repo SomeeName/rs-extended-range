@@ -111,30 +111,65 @@ constexpr float kDefaultWood = 0.6f;  // [assets] headstock7_wood default (owner
 // Noteway draw layer (issue #23). GRNoteway3DRenderView_Render 0x534B30 draws its list sorted by
 // layer * 100000 + camera depth, highest first; the layer is the u16 at +20h of the object's NiProperty
 // of type 0xC (vtable 0x11A79B0, ctor 0x530F70, setter 0x7ADE80), 1 without one. Stock
-// Rnd_Headstock_LoadStringMeshes 0x58E090 gives string_size_1..6 layer 11 (call 0x7ADE80 at 0x58E2FC), like
-// the neck strings, so they draw before the fret bars (layer 10) and the nut covers their ends; it
-// never visits string_size_7, which kept the nif's 1 and drew after the bars, over the nut.
-constexpr uint32_t kPropList = 0xB8;    // NiAVObject property list: nodes {next, ?, property}
-constexpr uint32_t kLayerValue = 0x20;  // layer property: u16 layer
-constexpr int kLayerType = 0xC;         // NiProperty vtbl+48h type of the layer property
+// Rnd_Headstock_LoadStringMeshes 0x58E090 gives string_size_1..6 a layer that depends on the string order
+// (issue #623, CONFIRMED 0x58E1A8..0x58E1B7: `InstrumentInfo +8 (InvertGuitarStrings) ? 0 : 11`, kept in
+// [EBP-44h] and passed to the setter at 0x58E2FC; Learn & Play has the same store right before its GKH1 site).
+//  - Normal order: 11, like the neck strings, so they draw before the fret bars (layer 10) and the nut covers
+//    their ends. The loader never visits string_size_7, which kept the nif's 1 and drew after the bars, over
+//    the nut (issue #23).
+//  - Reversed order: 0. The loader also turns the whole frame 180 degrees about the string axis, so the wood
+//    sits between the camera and the strings; layer 0 draws the strings after the wood. At 11 the wood drew
+//    over our segments and they faded out before the posts.
+// The edited model's segments (rsxr_alt) are not stock-named nodes the loader reaches: every shown frame they
+// get the layer the loader gave the culled stock slot-0 segment, string_size_6 on a guitar and string_size_10 on a
+// bass (SegmentLayer).
+constexpr uint32_t kPropList = 0xB8;       // NiAVObject property list: nodes {next, ?, property}
+constexpr uint32_t kLayerValue = 0x20;     // layer property: u16 layer
+constexpr int kLayerType = 0xC;            // NiProperty vtbl+48h type of the layer property
+constexpr uint16_t kSegLayerNormal = 11;   // the loader's string segment layer in normal string order
+constexpr uint16_t kSegLayerReversed = 0;  // the same in reversed order (InvertGuitarStrings)
+
+// The layer the stock loader gives string_size_1..6 for a string order (pure).
+inline uint16_t StockSegLayer(bool reversed) {
+    return reversed ? kSegLayerReversed : kSegLayerNormal;
+}
+
+// The layer for the edited model's segments (pure): the stock slot-0 segment's (string_size_6 on a guitar,
+// string_size_10 on a bass) when it has a layer property (the loader set it for this frame's order), else the
+// loader's rule for the order.
+inline uint16_t SegmentLayer(bool stockHasLayer, uint16_t stockLayer, bool reversed) {
+    return stockHasLayer ? stockLayer : StockSegLayer(reversed);
+}
+
 using PropTypeFn = int (*)(const uint8_t* prop);
 // The game's own type query (vtbl+48h, thiscall, as 0x534B30 does), -1 on a fault.
 int GamePropType(const uint8_t* prop);
 // The first property of obj's list whose typeOf is `type`; nullptr if none (or on a fault). At most 64 nodes.
 uint8_t* FindProperty(const uint8_t* obj, int type, PropTypeFn typeOf);
-// Copies the layer of `from` onto `to`: 1 = written (*was = the old value), 0 = already equal, -1 = one of
-// them has no layer property. *value = from's layer when found.
-int CopyLayer(const uint8_t* from, uint8_t* to, PropTypeFn typeOf, uint16_t* value, uint16_t* was);
+// obj's layer into *value: false when it has no layer property (or on a fault).
+bool ReadLayer(const uint8_t* obj, PropTypeFn typeOf, uint16_t* value);
+// Sets obj's layer to `value`: 1 = written (*was = the old value), 0 = already equal, -1 = no layer property.
+int SetLayer(uint8_t* obj, uint16_t value, PropTypeFn typeOf, uint16_t* was);
 }  // namespace rsxrasset
 
-// Startup: [assets] headstocks / headstock7_file / dir / suffix / follow_rsmods_headstock (read once). Sets
-// g_rsxr_asset_on: off when headstocks=0, or when RSMods is the installed proxy and hides the headstock (below).
+// Startup: [assets] headstock7_file / dir / suffix (read once). Sets g_rsxr_asset_on: an extended instrument always
+// shows the mod's headstock when a model is there (the old switches headstocks and follow_rsmods_headstock are gone).
 void RsxrAsset_Configure(const wchar_t* iniPath);
-// [assets] headstocks (0 or 1, invalid = 0), or the old name headstocks when headstocks is not in the file.
-int RsxrAsset_ReadSwitch(const wchar_t* iniPath);
-// RSMods.ini at rsmodsIni has its Remove Headstock option on ([Toggle Switches] Headstock = on, any case).
-// RSMods only removes the stock headstock models, so ours has to give way to them for it to work.
-bool RsxrAsset_RsmodsRemovesHeadstock(const wchar_t* rsmodsIni);
+// RSMods' Remove Headstock option in RSMods.ini ([Toggle Switches] Headstock = on, RemoveHeadstockWhen, any case):
+// when RSMods hides the headstock. RSMods only knows the stock models, so the mod hides its own headstock at the same
+// times (RsxrAsset_RsmodsHides).
+enum class RsmodsHead { kShown, kInSong, kAlways };
+RsmodsHead RsxrAsset_RsmodsHeadstock(const wchar_t* rsmodsIni);
+
+// The headstock of an instrument hidden the way RSMods hides the stock one: kAlways, or kInSong while no tuner holds
+// it. Pure.
+inline bool RsxrAsset_RsmodsHides(RsmodsHead mode, bool inTuner) {
+    return mode == RsmodsHead::kAlways || (mode == RsmodsHead::kInSong && !inTuner);
+}
+
+// The current RSMods setting when RSMods is the installed proxy (kShown otherwise). RSMods.ini is read again when it
+// changed, at most once a second, as RSMods picks up its own changes. Game thread.
+RsmodsHead RsxrAsset_RsmodsNow();
 // The edited file for a game resource name ("data/assets/gameplay/guitar_x/foo.nif" ->
 // dir + "foo" + suffix + ".nif"); empty when the name is not a guitar .nif or is unsafe. Pure.
 std::wstring RsxrAsset_EditedPath(const char* name, const std::wstring& dir, const std::wstring& suffix);

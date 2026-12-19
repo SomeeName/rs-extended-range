@@ -3,7 +3,9 @@
 #include "features/bass/bass.h"
 #include "features/colours/colours.h"
 #include "features/nslot/nslot.h"
+#include "features/string7/string7.h"
 #include "model/instrument.h"
+#include "model/slots.h"
 #include "platform/log.h"
 #include <windows.h>
 
@@ -16,14 +18,18 @@ namespace {
 constexpr uintptr_t kSongTuning = 0x110;  // SNG song: std::vector<int16> tuning (S4 passes song + 110h)
 
 // After a player's setup: the song-wide values. The low B shows string 6's grey through colour slot 4 (SetBassLowB),
-// the slot a guitar's B string uses, so with a guitar player in the song it keeps slot 4's own colour. The colours
-// follow the chart (Emulated Bass included), the pitch values only a bass detector.
+// the slot a guitar's B string uses, so with a guitar player in the song it keeps slot 4's own colour. Its note tails
+// follow the same choice (RsxrString7_SetBassTails). The colours follow the chart (Emulated Bass included), the pitch
+// values only a bass detector.
 void Publish() noexcept {
     const uint32_t strings = rsxrbass::MaxStrings(g_rsxr_bass_players);
     const uint32_t chart = rsxrbass::MaxChartStrings(g_rsxr_bass_players);
 
     InterlockedExchange(reinterpret_cast<volatile LONG*>(&g_rsxr_bass_strings), LONG(strings));
-    rsxrcolour::SetBassLowB(chart >= 5 && !rsxrbass::AnyGuitar(g_rsxr_bass_players));
+    const bool lowB = chart > rsxr::kStockBassStrings && !rsxrbass::AnyGuitar(g_rsxr_bass_players);
+
+    rsxrcolour::SetBassLowB(lowB);
+    RsxrString7_SetBassTails(lowB);  // the low B's note tails draw in front of the low E (TL1)
 }
 }  // namespace
 

@@ -71,16 +71,20 @@ void rsxrgs::RefreshCounts(uint8_t* info) {
 
         UncheckedField<uint8_t>(info, kInfoLoaded) = stock == 4 ? 4 : uint8_t(rsxr::MaxSlots(false));
         UncheckedField<uint8_t>(info, kInfoActive) = stock == 4 ? 4 : uint8_t(rsxr::ClampStrings(false, stock));
-        // The native tail's mode[6] / mode[7] (+38h / +3Ch) would be a mode no stock string has when zero:
-        // mirror string 0's (the BD1-BD4 hooks do the same; HYPOTHESIS: no unguarded reader found, this keeps
-        // any such reader on a valid stock value). Once, when the guitar's info is first refreshed.
-        constexpr uint32_t kMode6 = kInfoStringMode + 4 * 6;
-        constexpr uint32_t kMode7 = kInfoStringMode + 4 * 7;
+        // The native tail's modes of the extra strings (mode[6] at +38h and up) would be a mode no stock string has
+        // when zero: mirror string 0's (the BD1-BD4 hooks do the same; HYPOTHESIS: no unguarded reader found, this
+        // keeps any such reader on a valid stock value). Once, when the guitar's info is first refreshed.
+        constexpr uint32_t kExtraModes = kInfoStringMode + 4 * rsxr::kStockGuitarStrings;
+        bool unset = stock != rsxr::kStockBassStrings;
 
-        if (stock != 4 && !UncheckedRead<uint32_t>(info, kMode6) && !UncheckedRead<uint32_t>(info, kMode7)) {
-            UncheckedField<uint32_t>(info, kMode6) = UncheckedField<uint32_t>(info, kMode7) =
-                UncheckedRead<uint32_t>(info, kInfoStringMode);
+        for (uint32_t s = rsxr::kStockGuitarStrings; unset && s < rsxr::kStringCapacity; ++s) {
+            unset = !UncheckedRead<uint32_t>(info, kInfoStringMode + 4 * s);
         }
+
+        for (uint32_t at = kExtraModes; unset && at < kInfoActive; at += 4) {
+            UncheckedField<uint32_t>(info, at) = UncheckedRead<uint32_t>(info, kInfoStringMode);
+        }
+
         return;
     }
 

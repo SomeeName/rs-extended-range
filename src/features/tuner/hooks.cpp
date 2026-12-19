@@ -232,6 +232,79 @@ extern "C" void __cdecl Rsxr_Mid_W(RsxrMid::Context& c) {
     }
 }
 
+// GT (0x5B2AD5 in UI_PlayerTuner_GetTolerance 0x5B2A80, `mov eax,[eax*4+guitar base]`, EAX = [ebp+10h] = string): the
+// guitar base table has six entries, so strings 6 / 7 read the bass table behind it (28 / 33) and the tuner's window
+// for a standard 7th / 8th string grew with that false distance (issue #512). The callback does the read itself
+// (strings 0..5: the game's table values, model/tuning.h) and resumes after it: strings 6 / 7 take their own standard
+// open note.
+extern "C" {
+__declspec(dllexport) uintptr_t g_rsxr_resume_GT = 0;
+}
+
+extern "C" void __cdecl Rsxr_Mid_GT(RsxrMid::Context& c) {
+    c.eax = uint32_t(rsxrtuner::ToleranceBase(int(c.eax)));
+    c.jump = uint32_t(g_rsxr_resume_GT);
+}
+
+// TE1 / TE2 (issue #510): the stock "tuner needed" compares, `cmp a,b; jnz <differs>` at the end of each
+// string0..5 iteration ([ebp-20h] = the string). On string 5 the extra strings (RsxrString4..7) of the target are
+// compared too, so a song that differs from the last tuning only on its 7th / 8th string still brings up the tuner.
+// (A bass chart's extra strings are string4 / string5 themselves; its RsxrString4 / 5 markers hold the same values.)
+//  - TE1 0x5B6EB3 in 0x5B6DA0 (Play_Tuner_IsNeeded and the tuner menus): [ebp-28h] vs EAX, EBX = the target tuning,
+//    EDI = the profile's current tuning.
+//  - TE2 0x5B69F6 in 0x5B68F0 (0x5B7350, "retune needed"): EDI vs EAX (and the next `mov eax,[ebp-20h]`), [ebp+0Ch] =
+//  the song's tuning, EBX = the
+//    profile's current tuning.
+extern "C" {
+__declspec(dllexport) uintptr_t g_rsxr_resume_TE1 = 0, g_rsxr_target_TE1 = 0;
+__declspec(dllexport) uintptr_t g_rsxr_resume_TE2 = 0, g_rsxr_target_TE2 = 0;
+}
+
+namespace {
+constexpr const char* kExtraKeys[4] = {rsxrtn::kKeyBass4, rsxrtn::kKeyBass5, rsxrtn::kKey, rsxrtn::kKey8};
+
+void ReadExtras(void* obj, rsxrtuner::ExtraKey out[4]) {
+    for (int k = 0; k < 4; ++k) {
+        out[k] = rsxrtuner::ExtraKey{};
+        out[k].has = obj && rsxr::JsonOffset(obj, kExtraKeys[k], &out[k].offset);
+    }
+}
+
+bool ExtrasDiffer(void* target, void* profile) {
+    rsxrtuner::ExtraKey t[4], p[4];
+
+    ReadExtras(target, t);
+
+    if (!t[0].has && !t[1].has && !t[2].has && !t[3].has) {
+        return false;
+    }
+
+    ReadExtras(profile, p);
+
+    return rsxrtuner::ExtrasDiffer(t, p);
+}
+
+void TuneCompare(RsxrMid::Context& c, bool equal, void* target, void* profile, uintptr_t resume, uintptr_t differs) {
+    const bool last = *RsxrMid::Ptr<const int>(c.ebp - 0x20) == 5;
+
+    c.jump = uint32_t(!equal || (last && ExtrasDiffer(target, profile)) ? differs : resume);
+}
+}  // namespace
+
+extern "C" void __cdecl Rsxr_Mid_TE1(RsxrMid::Context& c) {
+    const bool equal = *RsxrMid::Ptr<const uint32_t>(c.ebp - 0x28) == c.eax;
+
+    TuneCompare(c, equal, RsxrMid::Ptr(c.ebx), RsxrMid::Ptr(c.edi), g_rsxr_resume_TE1, g_rsxr_target_TE1);
+}
+
+extern "C" void __cdecl Rsxr_Mid_TE2(RsxrMid::Context& c) {
+    const bool equal = c.edi == c.eax;
+    void* song = *RsxrMid::Ptr<void* const>(c.ebp + 0xC);
+
+    TuneCompare(c, equal, song, RsxrMid::Ptr(c.ebx), g_rsxr_resume_TE2, g_rsxr_target_TE2);
+    c.eax = *RsxrMid::Ptr<const uint32_t>(c.ebp - 0x20);  // the displaced `mov eax,[ebp-20h]`
+}
+
 namespace {
 using GetDetectorFn = void*(__fastcall*)(uint32_t id, void* edx);
 

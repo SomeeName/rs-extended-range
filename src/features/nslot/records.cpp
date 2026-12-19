@@ -157,6 +157,27 @@ uint32_t SynthMask(uint32_t noteMask, int fret, uint8_t capo) {
     return m;
 }
 
+bool SameExtendedTech(const Tech* const a[2], const Tech* const b[2]) {
+    static const Tech kNone;
+    constexpr size_t kBendValue = 12;  // one stock BendData32 value
+
+    for (int i = 0; i < 2; ++i) {
+        const Tech& x = a[i] ? *a[i] : kNone;
+        const Tech& y = b[i] ? *b[i] : kNone;
+
+        if (x.mask != y.mask || x.slideTo != y.slideTo || x.slideUnpitchTo != y.slideUnpitchTo ||
+            x.vibrato != y.vibrato || x.bendCount != y.bendCount) {
+            return false;
+        }
+        if (x.bendCount > 0 && (!x.bends || !y.bends ||
+                                std::memcmp(x.bends, y.bends, static_cast<size_t>(x.bendCount) * kBendValue) != 0)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 void ClearEvalTails(uint8_t* ev) {
     const int32_t none[2] = {-1, -1};
 

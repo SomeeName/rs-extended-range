@@ -17,32 +17,34 @@ Thanks for helping. Bug reports, chart tests, docs and code are all welcome.
 
 ## Ground rules
 
-The rules are in [AGENTS.md](AGENTS.md#rules). They ban Ubisoft data and generated game files and set the branch policy. They apply to everyone, not only to AI agents. Never commit directly to `main`.
+Never commit directly to `main`. The other rules are in [AGENTS.md](AGENTS.md#rules). They ban Ubisoft data and
+generated game files and set the branch policy. They apply to everyone, not only to AI agents.
 
 ## Build and gates
 
-You need Windows, Visual Studio Build Tools (toolset v145, Win32), PowerShell, Python and
-[uv](https://docs.astral.sh/uv/). Before you open a pull request, run these gates (checks that must pass):
+Gates are checks that must pass. Run them before you open a pull request:
 
 1. `.\build.ps1`
 2. `uv run pytest tools\tests -q`
 3. `uv run python tools\sitecheck.py`
 4. `uv run python tools\check_exports.py bin\Release\dinput8.dll`
 
-[DEVELOPMENT.md](docs/DEVELOPMENT.md#build-and-test) explains what each step does and lists the flags. It also
-covers formatting (`.\scripts\format.ps1`). `sitecheck` and the emulator tests need your own game image. If you
-do not have one, skip those gates and say so in the pull request. The build never copies anything into your
-game folder.
+[DEVELOPMENT.md](docs/DEVELOPMENT.md#build-and-test) lists the tools you need, what each gate does and the flags.
+It also covers formatting (`.\scripts\format.ps1`). The build never copies anything into your game folder.
 
-For docs-only changes, check that every relative link resolves.
+- `sitecheck` and the emulator tests need your own game image. If you don't have one, skip those gates and say so
+  in the pull request.
+- For docs-only changes, check that every relative link resolves.
 
 ## Branches and pull requests
 
-- Fork this repository, make a branch (for example `fix/tuner-arrows`, `feat/...` or `docs/readme`), commit
-  there, and open a pull request.
-- An accepted pull request is merged here and goes out with the next release.
+1. Fork this repository.
+2. Make a branch, for example `fix/tuner-arrows`, `feat/...` or `docs/readme`.
+3. Commit there and open a pull request.
+
 - Keep a pull request small and about one thing.
 - Say which gates you ran, and which you skipped and why.
+- An accepted pull request is merged here and goes out with the next release.
 
 ## Commit style
 
@@ -58,7 +60,12 @@ If the reason for the change is not obvious, explain it in the body.
 
 ## Testing in game
 
-The rules are in [In-game testing](docs/agents/docs-and-testing.md#in-game-testing). Use your own game copy and plain PSARC charts, don't share anything taken from the game, and put log lines in bug reports. For charts, see the [charting guide](docs/release/CHARTING.md).
+- Use your own game copy and plain PSARC charts.
+- Don't share anything taken from the game.
+- Put log lines in bug reports.
+
+The full rules are in [In-game testing](docs/agents/docs-and-testing.md#in-game-testing). For charts, see the
+[charting guide](docs/release/CHARTING.md).
 
 ## Where the docs live
 
@@ -72,5 +79,5 @@ The rules are in [In-game testing](docs/agents/docs-and-testing.md#in-game-testi
 | [docs/RELEASING.md](docs/RELEASING.md) | Maintainer | Preparing and publishing a release. |
 | [AGENTS.md](AGENTS.md) | AI coding agents | The same rules in short form (Claude Code, Codex and others). Point your AI assistant there. |
 
-By contributing you agree that your work is released under the [MIT License](LICENSE). Please follow
-the [Code of Conduct](CODE_OF_CONDUCT.md).
+By contributing you agree that your work is released under the [MIT License](LICENSE). Please follow the
+[Code of Conduct](CODE_OF_CONDUCT.md).

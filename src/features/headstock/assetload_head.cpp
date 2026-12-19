@@ -1,9 +1,11 @@
 #include "features/headstock/assetload_head.h"
+#include "features/clite/clite.h"
 #include "features/extras/extras.h"
 #include "features/headstock/assetload.h"
 #include "features/headstock/assetload_scene.h"
 #include "features/headstock/assetload_tex.h"
 #include "features/headstock/state.h"
+#include "features/scene/scene.h"
 #include "features/strings/strings.h"
 #include "platform/log.h"
 #include "platform/safecopy.h"
@@ -37,6 +39,9 @@ Head* Slot(uint8_t* guitar) {
     return nullptr;
 }
 
+// RSMods' Remove Headstock: the model and its peg entities culled (hide) or back (defined below).
+void HideForRsmods(Head& h, bool hide);
+
 void FreeSlot(Head& h) {
     ReleaseParams(h);
     h = Head{};
@@ -61,11 +66,37 @@ void Restore(Head& h) {
     if (h.alt) {
         SetCulled(h.alt, true);
     }
+    HideForRsmods(h, false);
     if (h.onNonInline) {
         RestorePegs(h);
     }
     h.onNonInline = false;
     h.applied = false;
+}
+
+// RSMods' Remove Headstock only knows the stock models: while it would hide the headstock (RsxrAsset_RsmodsHides),
+// ours goes too, the model and every peg entity, as RSMods removes the stock pegs with it.
+void HideForRsmods(Head& h, bool hide) {
+    if (!hide && !h.rsmodsHidden) {
+        return;
+    }
+
+    uint8_t* pegset = PegSet(h);
+    const unsigned count = pegset ? Rsxr_SafeRead<uint16_t>(pegset, rsxrhead::kPegCount) : 0;
+
+    for (unsigned s = 0; s < count && s < unsigned(rsxrhead::kCapacity); ++s) {
+        uint8_t* e = Rsxr_SafeRead<uint8_t*>(rsxrhead::Slot(pegset, int(s)), rsxrhead::kSlotEntity);
+        uint8_t* root = e ? rsxrscene::EntityRoot(e) : nullptr;
+
+        if (root) {
+            SetCulled(root, hide);
+        }
+    }
+
+    if (hide) {
+        SetCulled(h.alt, true);
+    }
+    h.rsmodsHidden = hide;
 }
 
 void Show(Head& h) {  // every frame while wanted: alt shown, its stock siblings culled
@@ -121,16 +152,19 @@ void Show(Head& h) {  // every frame while wanted: alt shown, its stock siblings
 
     h.onNonInline =
         info && Rsxr_SafeRead<uint8_t>(info, kInfoInline) == 0;  // InstrumentInfo +0Ah in-line (CONFIRMED 0x58ABEC)
-    // The in-line peg swap is the 3+3 guitar's (peg_bakelite); a 2+2 bass (+0 = 2) keeps its own pegs on our model.
+    // The in-line peg swap is the 3+3 guitar's (peg_bakelite); a 2+2 bass (+0 = 2) keeps its own pegs on our model,
+    // drawn smaller.
     if (h.onNonInline && !rsxr::IsBassKind(Rsxr_SafeRead<uint8_t>(info, rsxr::kInfoKind))) {
         InlinePegs(h);
+    } else if (h.onNonInline) {
+        BassPairPegs(h);
     }
     // Native strings: the stock segment colour loop does it for strings 6/7 (GSHC, features/strings/strings.h).
     const bool nativeColour =
         g_rsxr_native_strings && rsxrgs::IsNative(Rsxr_SafeRead<uint8_t*>(h.guitar, kGuitarStrings));
     const unsigned strings = info ? Rsxr_SafeRead<uint8_t>(info, kInfoStrings) : 0;
 
-    LayerBass(h);
+    LayerSegments(h, info);
 
     for (int e = 0; e < kExtra; ++e) {
         if (!h.segX[e]) {
@@ -142,8 +176,9 @@ void Show(Head& h) {  // every frame while wanted: alt shown, its stock siblings
         if (!nativeColour) {
             ColourExtra(h, e);
         }
-        LayerExtra(h, e);
     }
+
+    HideForRsmods(h, RsxrAsset_RsmodsHides(RsxrAsset_RsmodsNow(), rsxrclite::TunerHolds(uintptr_t(h.guitar))));
 }
 
 // The per-frame state that a new frame instance starts without. The peg fields (pegDone, pegCheckedSet) are kept as

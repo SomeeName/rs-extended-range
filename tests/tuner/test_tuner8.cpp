@@ -106,8 +106,9 @@ TEST(tuner8_sites_are_on_by_default_and_require_native_strings) {
     g_rsxr_native_fretgrid = 1;
     g_rsxr_native_colours = 1;
 
-    for (const char* id : {"TU8H", "TU8C", "TU8A", "TU8ALLOC", "TU8INIT", "TU8FREE", "TS8SEL", "TS8MD2", "TS8FIN",
-                           "TS8PKL", "TS8F1", "TS8F2", "TS8F3", "TS8RS", "TS8DT", "TS8WR", "TS8SN1", "TS8SN2"}) {
+    for (const char* id :
+         {"TU8H", "TU8C", "TU8A", "TU8TD", "TU8ALLOC", "TU8INIT", "TU8FREE", "TS8SEL", "TS8MD2", "TS8FIN", "TS8PKL",
+          "TS8F1", "TS8F2", "TS8F3", "TS8RS", "TS8DT", "TS8WR", "TS8SN1", "TS8SN2"}) {
         const auto* h = Rsxr_FindHook(id);
 
         CHECK(h != nullptr);

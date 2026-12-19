@@ -33,6 +33,7 @@ pytestmark = requires_emu
 LOAD, COPY_END = 0x544384, 0x54439C  # the glow pointer load .. the first instruction after the RGB copy
 MGR = DATA + 0x10000
 RGB = DATA + 0x20000  # [0] glow, [1] Enabled
+REND = DATA + 0x30000  # the renderer (EBX): no GuitarStrings at +4, so no extended bass (#621)
 FRAME = STACK + 0x81000
 STALE = (0.02, 0.01, 0.0)
 RED = (128 / 255, 0.0, 0.0)
@@ -49,6 +50,7 @@ def setup(emu: Emu, mode: int, string: int, enabled, native: int, fix: int) -> i
     emu.read(MGR, 1)
     emu.uc.mem_write(MGR, bytes(0x1BD0))
     emu.uc.mem_write(MGR + 0x348, struct.pack("<I", mode))
+    emu.uc.mem_write(REND, bytes(8))
     emu.uc.mem_write(RGB, struct.pack("<3f", *STALE) + struct.pack("<3f", *enabled))
     stride, glow, ena = (0xE0, 0xE30, 0xDF0) if native else (0xA8, 0x398, 0x368)
     index = mode * stride + string
@@ -62,7 +64,7 @@ def setup(emu: Emu, mode: int, string: int, enabled, native: int, fix: int) -> i
 def machine(eax: int, string: int, esp: int) -> dict[int, int]:
     return {
         UC_X86_REG_EAX: eax,
-        UC_X86_REG_EBX: 0x555,
+        UC_X86_REG_EBX: REND,
         UC_X86_REG_ECX: MGR,
         UC_X86_REG_EDX: string,
         UC_X86_REG_ESI: 0x222,
@@ -111,7 +113,7 @@ def call_glow_colour(emu: Emu, mode: int, string: int, enabled, native: int, fix
         emu.glow_callin = build_callin(emu, "GlowColour")
     emu.run(emu.glow_callin, RET_MAGIC, regs)
     kept = emu.regs(UC_X86_REG_EBX, UC_X86_REG_ECX, UC_X86_REG_EDX, UC_X86_REG_ESI, UC_X86_REG_EDI, UC_X86_REG_EBP)
-    assert kept == (0x555, MGR, string, 0x222, 0x111, FRAME)
+    assert kept == (REND, MGR, string, 0x222, 0x111, FRAME)
     assert emu.uc.reg_read(UC_X86_REG_ESP) == esp + 4
     assert emu.uc.reg_read(UC_X86_REG_FPSW) == fpsw
     pointer = emu.uc.reg_read(UC_X86_REG_EAX)

@@ -1,9 +1,8 @@
 // Mid-hook callbacks of the pitch feature (pitch.h): the native pitch storage, whose matcher /
 // detector tails are initialised when a matcher is created (PM0), a detector is reset (PR0) and a matcher is given a
-// tuning (PM1), cold, full mode; the two exits of Play_Detector_SetTuning (PT1, S3); and the inverse pitch of string
-// 6 (I1). They replaced hand-written naked stubs
-// (docs/ARCHITECTURE.md, "Mid-hook conversion"); equivalence against the frozen stubs:
-// tools/tests/test_midhook_cold.py. Callbacks must not throw.
+// tuning (PM1), cold, full mode; the two exits of Play_Detector_SetTuning (PT1, S3: one callback); and the inverse
+// pitch of string 6 (I1). They replaced hand-written naked stubs (docs/ARCHITECTURE.md, "Mid-hook conversion");
+// equivalence against the frozen stubs: tools/tests/test_midhook_cold.py. Callbacks must not throw.
 #include "features/bass/bass.h"
 #include "features/pitch/pitch.h"
 #include "model/instrument.h"
@@ -51,24 +50,22 @@ const RsxrInt16Vec* Tuning(const RsxrMid::Context& c) {
 }
 }  // namespace
 
-// PT1 0x4E26BA, the bass exit (`mov [eax+1356h],dx`): fills the native detector tail.
-extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PT1(RsxrMid::Context& c) {
-    StoreLastEntry(c, c.edx);
-    RsxrPitch_DetTuned(reinterpret_cast<uint8_t*>(c.eax), Tuning(c));
-    RsxrPitch_BassDetector(reinterpret_cast<uint8_t*>(c.eax));
-    RsxrPitch_DetFloor(reinterpret_cast<uint8_t*>(c.eax), 0);
+// PT1 0x4E26BA, the bass exit (`mov [eax+1356h],dx`), and S3 0x4E263B, the guitar exit (`mov [eax+1356h],cx`): one
+// callback. SetTuning takes the bass exit exactly when the detector's instrument (+11ECh) is the bass code 2 (the
+// `sub ecx,2; je` at 0x4E25BC; nothing writes the field before either exit), so the callback picks the register by
+// that field. Rsxr_OnDetectorTuned fills the native tail (PT1 is installed only with the native pitch storage) and
+// lowers the lowest open MIDI for a 7-entry guitar tuning; RsxrPitch_BassDetector does nothing on a guitar detector.
+extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_DetTuned(RsxrMid::Context& c) {
+    auto* det = reinterpret_cast<uint8_t*>(c.eax);
+
+    StoreLastEntry(c, rsxr::IsBassKind(*reinterpret_cast<const int*>(det + rsxr::kDetInstrument)) ? c.edx : c.ecx);
+    Rsxr_OnDetectorTuned(det, Tuning(c));
+    RsxrPitch_BassDetector(det);
+    RsxrPitch_DetFloor(det, 0);
     RsxrMid::Ret(c);
 }
 
 // ---- the song's 7-string mode ----
-// S3 0x4E263B, the guitar exit (`mov [eax+1356h],cx`): a 7-entry tuning lowers the detector's lowest open MIDI.
-extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_S3(RsxrMid::Context& c) {
-    StoreLastEntry(c, c.ecx);
-    Rsxr_OnDetectorTuned(reinterpret_cast<void*>(c.eax), Tuning(c));
-    RsxrPitch_DetFloor(reinterpret_cast<uint8_t*>(c.eax), 0);
-    RsxrMid::Ret(c);
-}
-
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_resume_I1 = 0;
 
 // I1 0x874056 in Play_MidiToFret 0x874050 (inverse pitch feedback, from Play_AnalyzeNoteMistake 0x875430: once per

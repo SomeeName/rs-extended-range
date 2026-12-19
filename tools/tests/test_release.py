@@ -74,7 +74,8 @@ def test_dry_run_prepares_artifacts_without_creating_tag(repo, args):
     assert notes.read_text(encoding="utf-8-sig").strip() == ("## 1.0.0\n\nFirst release: café.\n### Fixes\n- A fix.")
     for line in (repo / "dist/SHA256SUMS.txt").read_text().splitlines():
         digest, name = line.split("  ")
-        assert hashlib.sha256((repo / "dist" / name).read_bytes()).hexdigest() == digest.lower()
+        target = repo / name if name.startswith("bin/") else repo / "dist" / name
+        assert hashlib.sha256(target.read_bytes()).hexdigest() == digest.lower()
     assert len((repo / "dist/SHA256SUMS.txt").read_text().splitlines()) == 2
     # The release asset is named after the version, not after the commit the package script used.
     assert [p.name for p in repo.glob("dist/*.zip")] == ["rsxr-1.0.0.zip"]

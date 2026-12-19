@@ -270,7 +270,7 @@ std::string Tuning(const Scanner& sc, const Object& arrangement, const Object& m
         native[i] = value;
     }
 
-    std::string_view slots[8];
+    std::string_view slots[rsxr::kStringCapacity];
 
     for (std::string_view& v : slots) {
         v = "0";
@@ -290,20 +290,8 @@ std::string Tuning(const Scanner& sc, const Object& arrangement, const Object& m
         Put(&out, kStock[s], slots[s]);
     }
 
-    if (*valid && bass && count >= 5) {
-        Put(&out, "RsxrString4", slots[4]);
-    }
-
-    if (*valid && bass && count == 6) {
-        Put(&out, "RsxrString5", slots[5]);
-    }
-
-    if (*valid && !bass && count >= 7) {
-        Put(&out, "RsxrString6", slots[6]);
-    }
-
-    if (*valid && !bass && count == 8) {
-        Put(&out, "RsxrString7", slots[7]);
+    for (int s = int(rsxr::StockStrings(bass)); *valid && s < count; ++s) {
+        Put(&out, rsxr::kSlotKeys[s], slots[s]);
     }
 
     return out + "}";

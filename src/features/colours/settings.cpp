@@ -16,30 +16,32 @@ using W = RsxrSetWhen;
 
 RsxrColourConfig g_config;
 
-// The seventh string's (string 6's) colours as set, with the RSMods Extended Range colour applied.
-void EffectiveString6Rgb(uint32_t (&rgb)[2]) {
+// The seventh string's (string 6's) colours as set, with an RSMods colour applied: its Extended Range colour
+// (rsxrrsmods::Cached) for the string, or for the note gems (rsxrrsmods::CachedGem) its custom note colour.
+void EffectiveString6Rgb(const rsxrrsmods::Colour& rsmods, uint32_t (&rgb)[2]) {
     rgb[0] = RsxrSet_Rgb("color.string6_color");
     rgb[1] = RsxrSet_Rgb("color.string6_color_cb");
-    rsxrrsmods::Resolve(rsxrrsmods::Cached(), RsxrSet_Bool("color.rsmods_extended_range"), rgb);
+    rsxrrsmods::Resolve(rsmods, RsxrSet_Bool("color.rsmods_extended_range"), rgb);
 }
 
 void ApplyColour(const RsxrSetValue&) {
-    uint32_t rgb[2];
+    uint32_t rgb[2], gem[2];
 
-    EffectiveString6Rgb(rgb);
+    EffectiveString6Rgb(rsxrrsmods::Cached(), rgb);
+    EffectiveString6Rgb(rsxrrsmods::CachedGem(), gem);
     rsxrcolour::SetPalette(rgb);    // native colour matrix, 7th string palette / glow, tuner
-    RsxrSwap_RequestRecolour(rgb);  // the gem ramps: repainted by the render thread (swap.h)
+    RsxrSwap_RequestRecolour(gem);  // the gem ramps: repainted by the render thread (swap.h)
     rsxrcolour::PublishCurrent();
 }
 
 // String 7 (the eighth string): its line, glow, sparks and gems; RSMods has no colour for it.
 void ApplyColour8(const RsxrSetValue&) {
     const uint32_t rgb8[2] = {RsxrSet_Rgb("color.string7_color"), RsxrSet_Rgb("color.string7_color_cb")};
-    uint32_t rgb[2];
+    uint32_t gem[2];
 
     rsxrcolour::SetPalette8(rgb8);
-    EffectiveString6Rgb(rgb);
-    RsxrSwap_RequestRecolour(rgb);  // the gem ramps repaint the eighth string's band too (BuildChecked)
+    EffectiveString6Rgb(rsxrrsmods::CachedGem(), gem);
+    RsxrSwap_RequestRecolour(gem);  // the gem ramps carry the eighth string's band too (PaintInPlace)
     rsxrcolour::PublishCurrent();
 }
 
@@ -72,13 +74,14 @@ void Read(const wchar_t* iniPath) {
 const RsxrSetDef kDefs[] = {
     {"color.rsmods_extended_range", L"color", L"rsmods_extended_range", T::Bool, W::Live, "1", 0, 1,
      "Use the RSMods Extended Range colour",
-     "When RSMods is installed with ExtendedRange=on, use its low B colour in both colour modes. "
+     "When RSMods is installed with ExtendedRange=on, use its low B colour in both colour modes "
+     "(with RSMods 2.0 custom note colours, its low B note colour for the notes). "
      "RSMods settings are read at startup. Turn off to use the two colours below; their saved values stay intact.",
      ApplyColour},
-    {"color.string6_color", L"color", L"string6_color", T::Rgb, W::Live, "C8C8C8", 0, 0, "7th string colour",
+    {"color.string6_color", L"color", L"string6_color", T::Rgb, W::Live, "A0A0A0", 0, 0, "7th string colour",
      "The 7th string's gems, sparks, hit/miss text, string line, glow and tuner, and a 5/6-string bass's low B.",
      ApplyColour, StartupColour},
-    {"color.string6_color_cb", L"color", L"string6_color_cb", T::Rgb, W::Live, "C8C8C8", 0, 0,
+    {"color.string6_color_cb", L"color", L"string6_color_cb", T::Rgb, W::Live, "A0A0A0", 0, 0,
      "7th string colour (colourblind)", "The same in colourblind mode (default: string6_color).", ApplyColour,
      StartupColourCb},
     {"color.string7_color", L"color", L"string7_color", T::Rgb, W::Live, "FF66CC", 0, 0, "8th string colour",
@@ -120,23 +123,24 @@ uint32_t RsxrColour_Mode() {
 }
 
 namespace {
-bool LiveV6(char* buf, size_t n) {
+// On: the hook is in and no stock ramp was left unpainted.
+bool LiveRamps(char* buf, size_t n) {
     RsxrSwapStats sw{};
 
     RsxrSwap_Stats(&sw);
-    std::snprintf(buf, n, "hooks %s, %u copies, candidates: %u active / %u refused / %u retry / %u pending",
-                  sw.installed ? "on" : "off", sw.copies, sw.active, sw.refused, sw.retry, sw.pending);
+    std::snprintf(
+        buf, n,
+        "hook %s, stock ramps: %u painted / %u left / %u retry / %u pending; RSMods ramps: %u painted / %u left",
+        sw.installed ? "on" : "off", sw.painted, sw.refused, sw.retry, sw.pending, sw.rsmodsPainted, sw.rsmodsLeft);
 
-    return g_rsxr_v6[0] != 0.0f;
+    return sw.installed && sw.refused == 0;
 }
 
-bool LiveRampCopy(char* buf, size_t n) {
+bool LiveRampColours(char* buf, size_t n) {
     RsxrSwapStats sw{};
 
     RsxrSwap_Stats(&sw);
-    std::snprintf(buf, n, "%s; copies hold %06X / %06X",
-                  g_rsxr_v6[0] != 0.0f ? "V6 ON (gems use the copies)" : "V6 off (gems show the preview row)",
-                  unsigned(sw.rgb[0]), unsigned(sw.rgb[1]));
+    std::snprintf(buf, n, "ramps painted with %06X / %06X", unsigned(sw.rgb[0]), unsigned(sw.rgb[1]));
 
     return true;
 }
@@ -152,7 +156,7 @@ using K = RsxrUiKind;
 
 // The two colours have no effect while the RSMods colour replaces them (same condition as ApplyColour).
 bool ColoursOverridden() {
-    return RsxrSet_Bool("color.rsmods_extended_range") && rsxrrsmods::Cached().valid;
+    return RsxrSet_Bool("color.rsmods_extended_range") && (rsxrrsmods::Cached().valid || rsxrrsmods::CachedGem().valid);
 }
 
 const RsxrUiItem kUi[] = {
@@ -170,9 +174,9 @@ const RsxrUiItem kUi[] = {
                  "Used instead when the game's colourblind mode is on."),
     RsxrUiPlayer("color.bass_high_c_b", "Six-string bass high C in the B string colour",
                  "Off: the high C uses the high e colour (purple by default)."),
-    {U::Status, K::OnOff, "ramp copy (V6)", LiveV6},
+    {U::Status, K::OnOff, "gem ramps painted", LiveRamps},
     {U::Colour, K::Section, "string 6 colour"},
-    {U::Colour, K::Row, "ramp copy", LiveRampCopy},
+    {U::Colour, K::Row, "gem ramps", LiveRampColours},
     {U::Colour, K::Row, "colour mode", LiveColourMode},
     {U::Colour, K::Note,
      "Colour changes reach sparks, hit/miss text, the 7th string line, its glow and the tuner at once; the gem ramps "

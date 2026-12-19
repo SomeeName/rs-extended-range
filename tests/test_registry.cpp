@@ -98,12 +98,14 @@ TEST(ref_sites_are_never_written) {
                                           // + ToneManager (extended tone apply)
                                           // + ToneContext (stock Tone Plan custom overrides)
                                           // + X_TBASS (the tuner's bass open MIDI table, extended bass)
-    CHECK_EQ(callRefs, 41);  // MenuMovieRequest (menu loading retry) + X_SPAWN, X_ADV3 (neck targets, N9) + the string
+    CHECK_EQ(callRefs, 44);  // MenuMovieRequest (menu loading retry) + X_SPAWN, X_ADV3 (neck targets, N9) + the string
                              // object calls the native strings use
                              // + X_WORLD, X_ROOT (entity root nodes, features/scene)
                              // + X_SETSCALE (F1/F2 fret bars), X_EULER (peg placement)
                              // + X_PEGSELECT, X_PEGPLACE, X_PEGLAYER (N-slot PegSet)
                              // + ToneRegisterCall, ToneResourceDestroy (extended tone registration)
+                             // + X_VINTGROW, X_VSTRINS (the tuning filter's extended entries)
+                             // + X_LNT (linkNext target search for the extended chord columns)
                              // + X_PULSE, X_LSPAWN, X_DESPAWN, X_BLACK, X_PEGRESET, X_MSG, X_FADEIN,
                              //   X_FADEOUT (tuner) + X_FIXSTR, X_STRPARAMS (edited headstock)
                              // + X_DETACH (the 7th string's ghost, issue #16)
@@ -174,7 +176,7 @@ bool OwnedElsewhere(const RsxrHook& h) {
 }
 }  // namespace
 
-TEST(only_d2_d3_d5_are_diag_only_among_ungated_sites) {
+TEST(only_r2_d2_d3_d5_are_diag_only_among_ungated_sites) {
     rsxrtest::Restore restore_g_rsxr_diagrams(g_rsxr_diagrams);
 
     g_rsxr_diagrams = 1;
@@ -190,16 +192,16 @@ TEST(only_d2_d3_d5_are_diag_only_among_ungated_sites) {
             continue;
         }
 
-        const bool diag =
-            std::strcmp(h->id, "D2") == 0 || std::strcmp(h->id, "D3") == 0 || std::strcmp(h->id, "D5") == 0;
+        const bool diag = std::strcmp(h->id, "R2") == 0 || std::strcmp(h->id, "D2") == 0 ||
+                          std::strcmp(h->id, "D3") == 0 || std::strcmp(h->id, "D5") == 0;
 
         diagOnly += h->diagOnly ? 1 : 0;
         CHECK_EQ(h->diagOnly, diag);
         CHECK(Rsxr_ShouldPatch(*h, true));             // diagnostics=1: every site is written
-        CHECK_EQ(Rsxr_ShouldPatch(*h, false), !diag);  // diagnostics=0: D2/D3/D5 resolved, not written
+        CHECK_EQ(Rsxr_ShouldPatch(*h, false), !diag);  // diagnostics=0: R2/D2/D3/D5 resolved, not written
     }
 
-    CHECK_EQ(diagOnly, RSXR_PRIVATE ? 3 : 0);  // the diagnostics are private extras
+    CHECK_EQ(diagOnly, RSXR_PRIVATE ? 4 : 1);  // D2/D3/D5 are private extras; R2 (the D1 probe) is in string7
 }
 
 #if RSXR_PRIVATE  // the test variants are private extras
@@ -269,7 +271,7 @@ TEST(peg_hooks_follow_native_pegset) {
         }
     }
 
-    CHECK_EQ(native, 17);
+    CHECK_EQ(native, 18);  // + PSS1 (seats of pegs 7/8 on the stock frames)
 }
 
 TEST(string_hooks_follow_native_strings) {

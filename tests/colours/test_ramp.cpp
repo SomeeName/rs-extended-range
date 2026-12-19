@@ -2,6 +2,7 @@
 #include "ramp_fixture.h"
 #include "test.h"
 #include <algorithm>
+#include <string>
 
 namespace {
 using rsxrfix::Stock;
@@ -148,8 +149,8 @@ TEST(ramp_verify_detects_a_changed_protected_texel) {
 
 TEST(ramp_plan_policy) {
     // A Swap copy keeps the stock format (MakeCopy uses the stock description; test_d3d_ramp checks it).
-    CHECK(RsxrRamp_Plan({22, 256, 128, 1, 1, 0}).verdict == RsxrRampVerdict::Swap);
-    CHECK(RsxrRamp_Plan({21, 256, 128, 9, 1, 0}).verdict == RsxrRampVerdict::Swap);    // levels: no limit
+    CHECK(RsxrRamp_Plan({22, 256, 128, 1, 1, 0}).verdict == RsxrRampVerdict::Paint);
+    CHECK(RsxrRamp_Plan({21, 256, 128, 9, 1, 0}).verdict == RsxrRampVerdict::Paint);   // levels: no limit
     CHECK(RsxrRamp_Plan({22, 256, 128, 1, 0, 0}).verdict == RsxrRampVerdict::Refuse);  // DEFAULT pool
     CHECK(RsxrRamp_Plan({22, 256, 256, 1, 1, 0}).verdict == RsxrRampVerdict::Refuse);  // size
     const uint32_t dxt1 = 0x31545844;                                                  // MAKEFOURCC('D','X','T','1')
@@ -194,4 +195,91 @@ TEST(ramp_hash_and_row_stats) {
     }
 
     CHECK(RsxrRamp_RowStats(u).grey7);
+}
+
+namespace {
+uint32_t Px(uint8_t r, uint8_t g, uint8_t b) {
+    return 0xFF000000u | (uint32_t(r) << 16) | (uint32_t(g) << 8) | b;
+}
+
+// One 256x128 level, every texel `px`.
+RsxrImage Flat(uint32_t px) {
+    RsxrImage im;
+
+    im.w = 256;
+    im.h = 128;
+    im.px.assign(size_t(im.w) * im.h, px);
+
+    return im;
+}
+}  // namespace
+
+TEST(ramp_row_spread_reports_range_and_line_to_line_difference) {
+    RsxrImage im = Flat(Px(0x90, 0x90, 0x90));
+
+    im.px[size_t(57) * im.w + 10] = Px(0x80, 0x90, 0xA0);  // a band line of row 7 differs in column 10
+    im.px[size_t(60) * im.w + 11] = Px(0x10, 0x90, 0x90);
+    const RsxrRowSpread s7 = RsxrRamp_RowSpread(im, 7);
+
+    CHECK_EQ(unsigned(s7.lo[0]), 0x10u);
+    CHECK_EQ(unsigned(s7.hi[0]), 0x90u);
+    CHECK_EQ(unsigned(s7.lo[2]), 0x90u);
+    CHECK_EQ(unsigned(s7.hi[2]), 0xA0u);
+    CHECK_EQ(unsigned(s7.spread[0]), 0x80u);  // column 11: 0x10 against 0x90
+    CHECK_EQ(unsigned(s7.spread[1]), 0u);
+    CHECK_EQ(unsigned(s7.spread[2]), 0x10u);
+    const RsxrRowSpread s15 = RsxrRamp_RowSpread(im, 15);
+
+    CHECK(s15.spread[0] == 0 && s15.spread[1] == 0 && s15.spread[2] == 0);
+    CHECK(s15.lo[0] == 0x90 && s15.hi[0] == 0x90);
+    const RsxrRowSpread none = RsxrRamp_RowSpread(RsxrImage{}, 7);
+
+    CHECK(none.hi[0] == 0 && none.spread[0] == 0);
+}
+
+TEST(ramp_kind_tells_grey_rows_from_rainbow_rows_by_the_point_lines) {
+    RsxrImage grey = Flat(Px(0x90, 0x90, 0x90));
+
+    CHECK(RsxrRamp_Kind(grey) == RsxrRampKind::FixedGrey);
+    // Our own band lines (coloured) do not change the verdict: a ramp painted before is still recognised.
+    grey.px[size_t(57) * grey.w] = Px(0xFF, 0, 0);
+    CHECK(RsxrRamp_Kind(grey) == RsxrRampKind::FixedGrey);
+    RsxrImage rainbow = Flat(Px(0x20, 0xC0, 0x40));  // every row the same hue: rows 7/15 equal rows 5/13
+
+    CHECK(RsxrRamp_Kind(rainbow) == RsxrRampKind::FollowsString5);
+    rainbow.px[size_t(44) * rainbow.w + 7] = Px(1, 2, 3);  // row 5's point line (44) differs from row 7's
+    CHECK(RsxrRamp_Kind(rainbow) == RsxrRampKind::Other);
+    CHECK(RsxrRamp_Kind(RsxrImage{}) == RsxrRampKind::Other);
+    CHECK(std::string(RsxrRamp_KindName(RsxrRampKind::FollowsString5)).find("rainbow") != std::string::npos);
+}
+
+TEST(ramp_band_on_a_coloured_row_follows_its_lightness) {
+    // A rainbow row: the band takes the configured colour, shaded by the row's HSL lightness ((max + min + 1) / 2).
+    std::vector<RsxrImage> lv{Flat(Px(0xFF, 0x00, 0x00))};  // pure red: lightness 0x80
+    const uint32_t rgb[2] = {0x00FF00, 0x0000FF};
+    const RsxrRampBuild b = RsxrRamp_Build(lv, rgb);
+    const uint32_t band = b.levels[0].px[size_t(57) * 256];
+
+    CHECK_EQ(band & 0xFFFFFFu, uint32_t(Rsxr_Recolor(0x80, kRsxrAnchor[0], 0xFF)) << 8);
+    CHECK(RsxrRamp_Verify(lv, b, rgb).exact && RsxrRamp_Verify(lv, b, rgb).v6Pure);
+    // A grey row: lightness is the grey value itself, as before.
+    std::vector<RsxrImage> g{Flat(Px(0x48, 0x48, 0x48))};
+    const uint32_t greyBand = RsxrRamp_Build(g, rgb).levels[0].px[size_t(57) * 256];
+
+    CHECK_EQ((greyBand >> 8) & 0xFFu, unsigned(Rsxr_Recolor(0x48, kRsxrAnchor[0], 0xFF)));
+}
+
+TEST(ramp_unpainted_mips_warns_only_when_lower_levels_keep_the_stock_blend) {
+    CHECK(!RsxrRamp_UnpaintedMips(1, 1));  // the stock and RSMods ramps: one level, painted
+    CHECK(!RsxrRamp_UnpaintedMips(2, 2));  // every level painted
+    CHECK(RsxrRamp_UnpaintedMips(2, 1));
+    CHECK(RsxrRamp_UnpaintedMips(8, 2));   // 256x128 with a full chain: levels 2-7 keep the stock blend
+    CHECK(!RsxrRamp_UnpaintedMips(8, 0));  // not painted at all: the refusal is logged elsewhere
+    CHECK(!RsxrRamp_UnpaintedMips(0, 0));
+    // A one-level ramp as the painter builds it.
+    std::vector<RsxrImage> lv{Flat(Px(0x90, 0x90, 0x90))};
+    const RsxrRampBuild b = RsxrRamp_Build(lv, kRgb);
+
+    CHECK_EQ(b.customLevels, 1u);
+    CHECK(!RsxrRamp_UnpaintedMips(unsigned(lv.size()), b.customLevels));
 }

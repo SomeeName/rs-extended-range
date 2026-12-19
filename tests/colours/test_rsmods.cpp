@@ -157,3 +157,115 @@ TEST(rsmods_colour_proxy_exports_are_read_without_loading_code) {
     CHECK(!rsxrrsmods::IsAudioBridge(kernel));
     CHECK(!rsxrrsmods::Identify(kernel));
 }
+
+// RSMods 2.0 "Separate Note Colors".
+TEST(rsmods_note_mode_parses_rsmods2_keys_and_defaults_to_same_as_strings) {
+    using rsxrrsmods::NoteMode;
+
+    struct Case {
+        const char* ini;
+        NoteMode mode;
+    };
+
+    const Case cases[] = {
+        {"[Toggle Switches]\r\nExtendedRange=on\r\n", NoteMode::SameAsStrings},  // RSMods 1.x: no keys
+        {"[Toggle Switches]\r\nSeparateNoteColors=on\r\n[Mod Settings]\r\nSeparateNoteColorsMode=0\r\n",
+         NoteMode::SameAsStrings},
+        {"[Toggle Switches]\r\nSeparateNoteColors=on\r\n[Mod Settings]\r\nSeparateNoteColorsMode=1\r\n",
+         NoteMode::Default},
+        {"[Toggle Switches]\r\nSeparateNoteColors=On\r\n[Mod Settings]\r\nSeparateNoteColorsMode=2\r\n",
+         NoteMode::Custom},
+        {"[Toggle Switches]\r\nSeparateNoteColors=off\r\n[Mod Settings]\r\nSeparateNoteColorsMode=2\r\n",
+         NoteMode::SameAsStrings},
+        {"[Mod Settings]\r\nSeparateNoteColorsMode=2\r\n", NoteMode::SameAsStrings},
+        {"[Toggle Switches]\r\nSeparateNoteColors=on\r\n[Mod Settings]\r\nSeparateNoteColorsMode=3\r\n",
+         NoteMode::SameAsStrings},
+        {"[Toggle Switches]\r\nSeparateNoteColors=on\r\n[Mod Settings]\r\nSeparateNoteColorsMode=2x\r\n",
+         NoteMode::SameAsStrings},
+    };
+
+    for (const auto& c : cases) {
+        const auto p = TempIni(c.ini);
+
+        CHECK(rsxrrsmods::ReadNoteMode(p.c_str()) == c.mode);
+        DeleteFileW(p.c_str());
+    }
+
+    CHECK(rsxrrsmods::ReadNoteMode(nullptr) == NoteMode::SameAsStrings);
+    CHECK(rsxrrsmods::ReadNoteMode(L"Z:\\missing\\RSMods.ini") == NoteMode::SameAsStrings);
+}
+
+TEST(rsmods_note_colour_custom_mode_takes_note0_cb) {
+    const auto p = TempIni("[Toggle Switches]\r\nExtendedRange=on\r\nCustomStringColors=2\r\nSeparateNoteColors=on\r\n"
+                           "[Mod Settings]\r\nSeparateNoteColorsMode=2\r\n[String Colors]\r\nstring0_CB=1234AB\r\n"
+                           "note0_N=ABCDEF\r\nnote0_CB=56789A\r\n");
+    const auto string = rsxrrsmods::Read(p.c_str(), true);
+    const auto note = rsxrrsmods::ReadNote(p.c_str(), true);
+
+    CHECK(note.valid);
+    CHECK_EQ(note.rgb, 0x56789Au);
+    CHECK(!rsxrrsmods::ReadNote(p.c_str(), false).valid);
+    // The string keeps string0_CB; only the gems take the note colour.
+    uint32_t strings[2] = {0xC8C8C8u, 0xC8C8C8u}, gems[2] = {0xC8C8C8u, 0xC8C8C8u};
+
+    rsxrrsmods::Resolve(string, true, strings);
+    rsxrrsmods::Resolve(rsxrrsmods::Gem(string, note), true, gems);
+    CHECK_EQ(strings[0], 0x1234ABu);
+    CHECK_EQ(strings[1], 0x1234ABu);
+    CHECK_EQ(gems[0], 0x56789Au);
+    CHECK_EQ(gems[1], 0x56789Au);
+    // [color] rsmods_extended_range=0 keeps our own colours for both.
+    uint32_t own[2] = {0xC8C8C8u, 0x112233u};
+
+    rsxrrsmods::Resolve(rsxrrsmods::Gem(string, note), false, own);
+    CHECK_EQ(own[0], 0xC8C8C8u);
+    CHECK_EQ(own[1], 0x112233u);
+    DeleteFileW(p.c_str());
+}
+
+TEST(rsmods_note_colour_missing_key_uses_rsmods_default_invalid_falls_back) {
+    const auto missing = TempIni("[Toggle Switches]\r\nExtendedRange=on\r\nSeparateNoteColors=on\r\n[Mod Settings]\r\n"
+                                 "SeparateNoteColorsMode=2\r\n");
+    const auto bad = TempIni("[Toggle Switches]\r\nExtendedRange=on\r\nSeparateNoteColors=on\r\n[Mod Settings]\r\n"
+                             "SeparateNoteColorsMode=2\r\n[String Colors]\r\nnote0_CB=nothex\r\n");
+    const auto m = rsxrrsmods::ReadNote(missing.c_str(), true);
+    const auto string = rsxrrsmods::Read(bad.c_str(), true);  // CustomStringColors missing: the ER default
+    const auto b = rsxrrsmods::ReadNote(bad.c_str(), true);
+
+    CHECK(m.valid);
+    CHECK_EQ(m.rgb, rsxrrsmods::kNote0CbDefault);
+    CHECK(!b.valid);
+    CHECK(&rsxrrsmods::Gem(string, b) == &string);
+    CHECK_EQ(rsxrrsmods::Gem(string, b).rgb, 0x00C68Eu);
+    DeleteFileW(missing.c_str());
+    DeleteFileW(bad.c_str());
+}
+
+TEST(rsmods_note_colour_other_modes_and_rsmods1_keep_the_string_colour) {
+    const char* cases[] = {
+        // RSMods 1.x: no note keys at all.
+        "[Toggle Switches]\r\nExtendedRange=on\r\nCustomStringColors=2\r\n[String Colors]\r\nstring0_CB=1234AB\r\n",
+        // Same as strings / Default.
+        "[Toggle Switches]\r\nExtendedRange=on\r\nSeparateNoteColors=on\r\n[Mod "
+        "Settings]\r\nSeparateNoteColorsMode=0\r\n"
+        "[String Colors]\r\nnote0_CB=56789A\r\n",
+        "[Toggle Switches]\r\nExtendedRange=on\r\nSeparateNoteColors=on\r\n[Mod "
+        "Settings]\r\nSeparateNoteColorsMode=1\r\n"
+        "[String Colors]\r\nnote0_CB=56789A\r\n",
+        // Custom without the toggle, and Custom without Extended Range.
+        "[Toggle Switches]\r\nExtendedRange=on\r\nSeparateNoteColors=off\r\n[Mod Settings]\r\n"
+        "SeparateNoteColorsMode=2\r\n[String Colors]\r\nnote0_CB=56789A\r\n",
+        "[Toggle Switches]\r\nExtendedRange=off\r\nSeparateNoteColors=on\r\n[Mod Settings]\r\n"
+        "SeparateNoteColorsMode=2\r\n[String Colors]\r\nnote0_CB=56789A\r\n",
+    };
+
+    for (const char* ini : cases) {
+        const auto p = TempIni(ini);
+        const auto string = rsxrrsmods::Read(p.c_str(), true);
+        const auto note = rsxrrsmods::ReadNote(p.c_str(), true);
+
+        CHECK(!note.valid);
+        CHECK(&rsxrrsmods::Gem(string, note) == &string);
+        DeleteFileW(p.c_str());
+    }
+}

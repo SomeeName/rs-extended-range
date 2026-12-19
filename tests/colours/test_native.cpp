@@ -126,6 +126,49 @@ TEST(native_colour_scalar_callbacks_preserve_context_and_copy_bits) {
     }
 }
 
+namespace {
+uint32_t FloatBits(float f) {
+    uint32_t u;
+
+    std::memcpy(&u, &f, sizeof u);
+
+    return u;
+}
+}  // namespace
+
+// #538: the extra strings' rows are constant from the manager's first build on, so a tail that reads its V once can
+// never keep a borrowed row (string 0's, as before when V6 came on later).
+TEST(native_colour_cmuv_writes_the_extra_strings_bands_in_the_band_states) {
+    alignas(4) uint8_t mgr[rsxrcolour::kSize] = {};
+    uint32_t locals[16] = {};
+
+    locals[5] = 0x3D000000;  // 1/32: row 0, the stock string 0
+
+    for (uint32_t mode = 0; mode < rsxrcolour::kModes; ++mode) {
+        for (uint32_t state = 0; state < rsxrcolour::kStates; ++state) {
+            RsxrMid::Context c = {};
+            const uint32_t row = mode * rsxrcolour::kStates + state;
+
+            c.ecx = uint32_t(mgr);
+            c.ebp = uint32_t(locals);
+            c.eax = row * rsxrcolour::kWidth;
+            RsxrColour_CMUV(c);
+            const uint32_t* uv = reinterpret_cast<const uint32_t*>(mgr + rsxrcolour::kUV) + c.eax;
+            const bool band = rsxrcolour::IsBandState(state);
+
+            CHECK_EQ(uv[0], locals[5]);
+            CHECK_EQ(uv[6], band ? FloatBits(kRsxrV6[mode]) : locals[5]);
+            CHECK_EQ(uv[7], band ? FloatBits(kRsxrV7[mode]) : locals[5]);
+        }
+    }
+
+    CHECK(rsxrcolour::IsBandState(15) && rsxrcolour::IsBandState(17) && rsxrcolour::IsBandState(21));
+    CHECK(!rsxrcolour::IsBandState(11) && !rsxrcolour::IsBandState(14));
+    CHECK_EQ(rsxrcolour::ExtraUVBits(15, 5, 7u), 7u);                       // a stock slot: untouched
+    CHECK_EQ(rsxrcolour::ExtraUVBits(2 * rsxrcolour::kStates, 6, 7u), 7u);  // no third mode
+    CHECK(g_rsxr_v6[0] == kRsxrV6[0] && g_rsxr_v6[1] == kRsxrV6[1]);        // the export is constant from load on
+}
+
 TEST(native_colour_foreign_thread_publish_waits_for_the_built_manager) {
     // R2b: the ramp thread published into a manager the game thread was still building -> AV, hang.
     const auto savedOn = g_rsxr_native_colours, savedRef = g_rsxr_colormgr;
@@ -272,14 +315,14 @@ TEST(native_colour_faulted_publication_retries_and_quarantines_until_rebuild) {
     CHECK_EQ(CmFixture::Slot(), f.published);
 }
 
-TEST(ramp_v6_store_never_touches_the_colour_manager) {
-    // Review #5: StoreV6 runs on the ramp worker; it may only request a publish.
+TEST(publish_request_from_another_thread_never_touches_the_colour_manager) {
+    // Review #5: the ramp worker and the overlay may only request a publish.
     CmFixture f;
 
-    CmFixture::OnOtherThread([] { RsxrCand_ResetForTests(); });  // StoreV6(false) on a foreign thread
+    CmFixture::OnOtherThread([] { rsxrcolour::RequestPublish(); });
     CHECK_EQ(CmFixture::Slot(), 0u);
     CHECK(rsxrcolour::PublishPending());
-    RsxrCand_ResetForTests();  // on the game thread too: still only a request
+    rsxrcolour::RequestPublish();  // on the game thread too: still only a request
     CHECK_EQ(CmFixture::Slot(), 0u);
     rsxrcolour::DrainPending();
     CHECK_EQ(CmFixture::Slot(), f.published);
@@ -492,8 +535,220 @@ TEST(colours_bass_low_b_takes_slot_6_only_for_a_shifted_player) {
     c.ecx = 1;
     Rsxr_Mid_CBRGB(c);
     CHECK(stack[2] == 6u);
+
+    // CBNFX (the note-hit effects): EAX = player, EDX = string; the other registers stay as they are.
+    c = RsxrMid::Context{};
+    c.eax = 1;
+    c.ecx = 0x1234u;
+    c.edx = rsxrcolour::kBassLowB;
+    Rsxr_Mid_CBNFX(c);
+    CHECK(c.edx == 6u);
+    CHECK(c.eax == 1u && c.ecx == 0x1234u);
+    c.edx = rsxrcolour::kBassHighC;
+    Rsxr_Mid_CBNFX(c);
+    CHECK(c.edx == rsxrcolour::kBassLowB);  // no song-wide swap: the high C takes the B string's slot
+    c.eax = 0;
+    c.edx = rsxrcolour::kBassLowB;
+    Rsxr_Mid_CBNFX(c);
+    CHECK(c.edx == rsxrcolour::kBassLowB);  // player 0 (a guitar) keeps its B string
+    c.edx = rsxrcolour::kBassHighC;
+    Rsxr_Mid_CBNFX(c);
+    CHECK(c.edx == rsxrcolour::kBassHighC);  // and its high e
+
     rsxrcolour::SetBassShift(1, false);
+    c.eax = 1;
+    c.edx = rsxrcolour::kBassLowB;
+    Rsxr_Mid_CBNFX(c);
+    CHECK(c.edx == rsxrcolour::kBassLowB);  // a guitar on player 1 (guitar + guitar co-op) is untouched
+    c.esp = uint32_t(reinterpret_cast<uintptr_t>(stack));
+    c.ecx = 1;
     stack[2] = 4;
     Rsxr_Mid_CBRGB(c);
     CHECK(stack[2] == 4u);
+}
+
+// #621: the sites with no player index (string glow, chord-diagram dots) of an extended bass in co-op with a guitar.
+TEST(colours_coop_bass_slot_moves_only_an_extended_bass_without_the_song_swap) {
+    for (bool fromB : {false, true}) {
+        for (uint32_t s = 0; s < rsxr::kStringCapacity; ++s) {
+            CHECK(rsxrcolour::CoopBassSlot(s, false, false, fromB) == s);  // a guitar
+            CHECK(rsxrcolour::CoopBassSlot(s, false, true, fromB) == s);
+            CHECK(rsxrcolour::CoopBassSlot(s, true, true, fromB) == s);  // solo bass: the swap already did it
+        }
+    }
+
+    CHECK(rsxrcolour::CoopBassSlot(rsxrcolour::kBassLowB, true, false, true) == 6u);
+    CHECK(rsxrcolour::CoopBassSlot(rsxrcolour::kBassHighC, true, false, true) == rsxrcolour::kBassLowB);
+    CHECK(rsxrcolour::CoopBassSlot(rsxrcolour::kBassHighC, true, false, false) == rsxrcolour::kBassHighC);
+    CHECK(rsxrcolour::CoopBassSlot(0, true, false, true) == 0u);
+}
+
+TEST(colours_diagram_rgb_packs_like_the_stock_getter) {
+    const float red[3] = {1.0f, 0.0f, 0.0f};
+    const float mix[3] = {0.5f, 0.25f, 1.0f / 255};  // 127.5 rounds to even (128), 63.75 to 64
+
+    CHECK(rsxrcolour::DiagramRgb(red) == 0xFF0000u);
+    CHECK(rsxrcolour::DiagramRgb(mix) == 0x804001u);
+}
+
+namespace {
+// A native colour manager whose state `state` of slot s in both modes points at rgb[mode][s].
+void FillState(uint8_t* mgr, uint32_t state, float (&rgb)[2][8][3]) {
+    for (uint32_t m = 0; m < 2; ++m) {
+        for (uint32_t s = 0; s < 8; ++s) {
+            rgb[m][s][0] = float(m * 8 + s) / 255;
+            *reinterpret_cast<float**>(mgr + rsxrcolour::PtrOffset(m, state, s)) = rgb[m][s];
+        }
+    }
+}
+}  // namespace
+
+TEST(colours_bass_diagram_colours_only_without_the_song_swap) {
+    rsxrtest::Restore restore_native(g_rsxr_native_colours);
+    rsxrtest::Restore restore_swap(rsxrcolour::g_colour.bassSwapped);
+
+    g_rsxr_native_colours = 1;
+    alignas(4) uint8_t mgr[rsxrcolour::kSize] = {};
+    float rgb[2][8][3] = {};
+    uint32_t out[2] = {7, 7};
+
+    FillState(mgr, rsxrcolour::kStateEnabled, rgb);
+    rsxrcolour::g_colour.bassSwapped = true;  // solo bass: the stock push is already right
+    CHECK(!rsxrcolour::BassDiagramColours(mgr, out) && out[0] == 7 && out[1] == 7);
+    CHECK(!rsxrcolour::BassDiagramColours(nullptr, out));
+
+    rsxrcolour::g_colour.bassSwapped = false;  // co-op with a guitar player
+
+    for (uint32_t mode = 0; mode < 2; ++mode) {
+        *reinterpret_cast<uint32_t*>(mgr + rsxrcolour::ModeOffset(0)) = mode;
+        CHECK(rsxrcolour::BassDiagramColours(mgr, out));
+        CHECK(out[0] == rsxrcolour::DiagramRgb(rgb[mode][6]));                      // the low B: string 6's colour
+        CHECK(out[1] == rsxrcolour::DiagramRgb(rgb[mode][rsxrcolour::kBassLowB]));  // the high C: the B string's
+    }
+
+    rsxrcolour::SetHighCFromB(false);
+    CHECK(rsxrcolour::BassDiagramColours(mgr, out));
+    CHECK(out[1] == rsxrcolour::DiagramRgb(rgb[1][rsxrcolour::kBassHighC]));
+    rsxrcolour::SetHighCFromB(true);
+}
+
+TEST(native_colour_glow_callin_gives_a_coop_extended_bass_its_own_slots) {
+    rsxrtest::Restore restore_native(g_rsxr_native_colours);
+    rsxrtest::Restore restore_swap(rsxrcolour::g_colour.bassSwapped);
+
+    g_rsxr_native_colours = 1;
+    alignas(4) uint8_t mgr[rsxrcolour::kSize] = {};
+    float rgb[2][8][3] = {};
+    alignas(4) uint8_t info[rsxrgs::kInfoSize] = {};
+    alignas(4) uint8_t gs[rsxrgs::kGsSize] = {};
+    alignas(4) uint32_t renderer[2] = {0, uint32_t(reinterpret_cast<uintptr_t>(gs))};
+
+    FillState(mgr, rsxrcolour::kStateGlow, rgb);
+    *reinterpret_cast<uint16_t*>(gs + rsxrgs::kMarkerOff) = rsxrgs::kMarker;
+    *reinterpret_cast<uint32_t*>(gs + rsxrgs::kMagicOff) = rsxrgs::kMagic;
+    *reinterpret_cast<uint8_t**>(gs + rsxrgs::kInfo) = info;
+    info[rsxr::kInfoKind] = uint8_t(rsxr::kKindBass);
+
+    // The pointer the call-in hands out for mesh index s.
+    const auto glow = [&](uint32_t s) {
+        RsxrMid::Context c{};
+
+        c.ebx = uint32_t(reinterpret_cast<uintptr_t>(renderer));
+        c.ecx = uint32_t(reinterpret_cast<uintptr_t>(mgr));
+        c.eax = s;
+        c.edx = s;
+        Rsxr_CallIn_GlowColour(c);
+
+        return reinterpret_cast<const float*>(uintptr_t(c.eax));
+    };
+
+    for (uint8_t strings : {uint8_t(4), uint8_t(5), uint8_t(6)}) {
+        info[rsxr::kInfoStrings] = strings;
+
+        for (bool swap : {false, true}) {
+            rsxrcolour::g_colour.bassSwapped = swap;
+            const bool moved = strings > rsxr::kStockBassStrings && !swap;
+
+            CHECK(glow(rsxrcolour::kBassLowB) == rgb[0][moved ? 6 : rsxrcolour::kBassLowB]);
+            CHECK(glow(rsxrcolour::kBassHighC) == rgb[0][moved ? rsxrcolour::kBassLowB : rsxrcolour::kBassHighC]);
+            CHECK(glow(0) == rgb[0][0]);
+        }
+    }
+
+    // A guitar keeps every slot, also without the swap.
+    rsxrcolour::g_colour.bassSwapped = false;
+    info[rsxr::kInfoKind] = 0;
+    info[rsxr::kInfoStrings] = 6;
+    CHECK(glow(rsxrcolour::kBassLowB) == rgb[0][rsxrcolour::kBassLowB]);
+    CHECK(glow(rsxrcolour::kBassHighC) == rgb[0][rsxrcolour::kBassHighC]);
+}
+
+// #626: after an extended-bass song the swap stays until the next setup. A guitar diagram (the Chord Book) then gets
+// the stock slots 4 and 5 back, packed like the stock getter; without the swap there is nothing to correct.
+TEST(native_colour_guitar_diagram_reads_the_slots_the_bass_swap_replaced) {
+    rsxrtest::Restore restore_g_rsxr_native_colours(g_rsxr_native_colours);
+
+    g_rsxr_native_colours = 1;
+    alignas(4) uint8_t mgr[rsxrcolour::kSize] = {};
+    float stock[2][rsxrcolour::kWidth][3] = {};
+
+    for (uint32_t m = 0; m < 2; ++m) {
+        for (uint32_t s = 0; s < rsxrcolour::kWidth; ++s) {
+            stock[m][s][0] = float(m * rsxrcolour::kWidth + s + 1) / 255;
+            *reinterpret_cast<float**>(mgr + rsxrcolour::PtrOffset(m, rsxrcolour::kStateEnabled, s)) = stock[m][s];
+        }
+    }
+
+    uint32_t out[2] = {7u, 7u};
+
+    rsxrcolour::SetBassLowB(false);
+    rsxrcolour::Publish(mgr);
+    CHECK(!rsxrcolour::GuitarDiagramColours(mgr, out));
+    CHECK(out[0] == 7u && out[1] == 7u);
+
+    rsxrcolour::SetBassLowB(true);
+    rsxrcolour::Publish(mgr);
+
+    for (bool fromB : {true, false}) {
+        rsxrcolour::SetHighCFromB(fromB);
+        rsxrcolour::Publish(mgr);
+
+        for (uint32_t m = 0; m < 2; ++m) {
+            *reinterpret_cast<uint32_t*>(mgr + rsxrcolour::ModeOffset(0)) = m;
+            CHECK(rsxrcolour::GuitarDiagramColours(mgr, out));
+            CHECK(out[0] == rsxrcolour::DiagramRgb(stock[m][4]));  // not the low B's slot 6
+            CHECK(out[1] == rsxrcolour::DiagramRgb(stock[m][5]));  // not the B string's slot 4
+        }
+
+        *reinterpret_cast<uint32_t*>(mgr + rsxrcolour::ModeOffset(0)) = 0;
+    }
+
+    alignas(4) uint8_t other[rsxrcolour::kSize] = {};
+
+    CHECK(!rsxrcolour::GuitarDiagramColours(other, out));  // another manager: not the swapped one
+    CHECK(!rsxrcolour::GuitarDiagramColours(nullptr, out));
+
+    rsxrcolour::SetBassLowB(false);
+    rsxrcolour::Publish(mgr);
+    CHECK(!rsxrcolour::GuitarDiagramColours(mgr, out));
+}
+
+TEST(colours_extra_diagram_colours_read_slots_6_and_7_of_player_0s_mode) {
+    rsxrtest::Restore restore_native(g_rsxr_native_colours);
+
+    g_rsxr_native_colours = 1;
+    alignas(4) uint8_t mgr[rsxrcolour::kSize] = {};
+    float rgb[2][8][3] = {};
+    uint32_t out[2] = {7, 7};
+
+    CHECK(!rsxrcolour::ExtraDiagramColours(mgr, out) && out[0] == 7 && out[1] == 7);  // no pointers yet
+    CHECK(!rsxrcolour::ExtraDiagramColours(nullptr, out));
+    FillState(mgr, rsxrcolour::kStateEnabled, rgb);
+
+    for (uint32_t mode = 0; mode < 2; ++mode) {
+        *reinterpret_cast<uint32_t*>(mgr + rsxrcolour::ModeOffset(0)) = mode;
+        CHECK(rsxrcolour::ExtraDiagramColours(mgr, out));
+        CHECK(out[0] == rsxrcolour::DiagramRgb(rgb[mode][6]));
+        CHECK(out[1] == rsxrcolour::DiagramRgb(rgb[mode][7]));
+    }
 }

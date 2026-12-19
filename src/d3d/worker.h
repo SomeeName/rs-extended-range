@@ -22,9 +22,8 @@ struct RsxrWorkerOpts {
 void RsxrRamp_RunWorker(const RsxrSwapCfg& cfg, DWORD d3d9SeenTick, const RsxrWorkerOpts& opts = RsxrWorkerOpts{});
 
 // After a clean walk (no read fault, no cycle/cap): candidates whose texture is no longer listed leave
-// the table. Pending/Refused/Retry: retired here (a dead entry must not keep V6 off nor match a reused
-// address). Active: RsxrCand::gone counts consecutive misses; at 2 the render thread is asked to release
-// it (RsxrSwap_RequestRetire). Listed again: gone = 0. Logs one line per retired entry.
+// the table at once, whatever their state but Busy (a Busy one goes at the next clean walk): nothing holds a
+// reference on them, and a dead entry must not match a reused address. Logs one line per retired entry.
 void RsxrRamp_Reconcile(const RsxrTexWalk& w);
 // Tests: the same live-texture device validation used during a locked walk.
 IDirect3DDevice9* RsxrRamp_DeviceOfForTests(uintptr_t tex, uintptr_t lo, uintptr_t hi);

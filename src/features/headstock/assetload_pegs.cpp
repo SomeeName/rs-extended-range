@@ -22,12 +22,6 @@ namespace {
 // (peg 7 of the native PegSet, pegset.h) was bound by the stock binder itself: Locator_Peg_7
 // exists only in rsxr_alt, so the frame tree's name lookup finds it there; it is checked here too.
 
-uint8_t* PegSet(const Head& h) {
-    uint8_t* head = Rsxr_SafeRead<uint8_t*>(h.guitar, kGuitarHead);
-
-    return head ? Rsxr_SafeRead<uint8_t*>(head, rsxrhead::kHeadPegs) : nullptr;
-}
-
 void SetLocator(uint8_t* slot, uint8_t* node) {  // NiPointer assignment, as 0x59CAD0..
     uint8_t* cur = Rsxr_SafeRead<uint8_t*>(slot, rsxrhead::kSlotLocator);
     if (!node || cur == node) {
@@ -111,6 +105,12 @@ bool IsAltNode(const uint8_t* node) {
 }  // namespace
 
 namespace rsxrasset {
+uint8_t* PegSet(const Head& h) {
+    uint8_t* head = Rsxr_SafeRead<uint8_t*>(h.guitar, kGuitarHead);
+
+    return head ? Rsxr_SafeRead<uint8_t*>(head, rsxrhead::kHeadPegs) : nullptr;
+}
+
 void FindLocators(Head& h) {
     uint8_t* info = Rsxr_SafeRead<uint8_t*>(h.guitar, kGuitarInfo);
     // InstrumentInfo +8 = InvertGuitarStrings (CONFIRMED Rnd_InstrumentInfo_FromProfile 0x58ABDB: profile +12h),
@@ -269,6 +269,32 @@ void RestorePegs(Head& h) {
 
 // A stock guitar (not shown with the 7-string model): once per loaded PegSet, any peg clone still showing the
 // in-line peg (a pool instance recycled from a 7-string guitar) gets its own peg back. Only after a swap ever.
+// ---- 2+2 bass on our in-line model (issue #501) ----
+// The 2+2 option's pegs are much bigger than the in-line option's and overlap at the in-line model's spacing (the low
+// B peg reached the top of the screen in the tuner). An extended bass on a 2+2 frame draws them smaller.
+constexpr float kBassPairPegScale = 0.6f;
+constexpr uint32_t kNodeScale = 0x7C;  // NiAVObject local scale (what Entity_SetScale 0x7AE2C0 writes)
+
+// The peg entities of the PegSet's first `count` slots at scale k (only where it differs: a direct write per peg).
+void ScalePegs(uint8_t* pegset, unsigned count, float k) {
+    for (unsigned s = 0; s < count && s < unsigned(rsxrhead::kCapacity); ++s) {
+        uint8_t* e = Rsxr_SafeRead<uint8_t*>(rsxrhead::Slot(pegset, int(s)), rsxrhead::kSlotEntity);
+        uint8_t* root = e ? rsxrscene::EntityRoot(e) : nullptr;
+
+        if (root && Rsxr_SafeRead<float>(root, kNodeScale) != k) {
+            rsxrscene::SetEntityScale(e, k);
+        }
+    }
+}
+
+void BassPairPegs(Head& h) {  // every frame while shown on a 2+2 frame; cheap once done
+    uint8_t* pegset = PegSet(h);
+
+    if (pegset && Rsxr_SafeRead<uint8_t>(pegset, rsxrhead::kPegLoaded)) {
+        ScalePegs(pegset, Rsxr_SafeRead<uint16_t>(pegset, rsxrhead::kPegCount), kBassPairPegScale);
+    }
+}
+
 void StockPegs(Head& h) {
     uint8_t* pegset = PegSet(h);
     if (!pegset || pegset == h.pegCheckedSet || !Rsxr_SafeRead<uint8_t>(pegset, rsxrhead::kPegLoaded)) {
@@ -287,6 +313,8 @@ void StockPegs(Head& h) {
             PegShowInline(e, false);
         }
     }
+
+    ScalePegs(pegset, rsxrhead::kCapacity, 1.0f);  // a recycled peg of a 2+2 extended bass
 }
 }  // namespace rsxrasset
 

@@ -125,6 +125,9 @@ void ReleaseParams(Head& h) {
     }
 
     std::memset(h.segOk, 0, sizeof h.segOk);
+    if (h.bound) {
+        RsxrAlloc_Dec(kAkAssetBinds);  // the holders of this bind are released: the live count follows them
+    }
     h.bound = false;
 }
 
@@ -312,38 +315,45 @@ void ColourExtra(Head& h, int e) {
 // pitch 1.608 in z) and lands on the 7th neck string's start (RsxrGs_AttachExt, features/strings/strings.h
 // ExtrapolateAttach: z to 0.001, y to 0.011), like strings 0-5 meet theirs. An older workaround
 // sheared the segment's nut end 0.30 deeper (x) on the idea that the 7th nut slot is lower; the real
-// cause of "the segment draws in front of the nut" was the draw layer (LayerExtra below, CONFIRMED in game
+// cause of "the segment draws in front of the nut" was the draw layer (LayerSegments below, CONFIRMED in game
 // by issue #23), so the shear only left the thick segment end 0.30 off the neck string's axis, more
 // than the end radius (0.20): the visible gap at the nut. It is gone.
 
-// Issue #23: string_size_7 gets string_size_6's noteway draw layer (11 in stock), every frame while
-// shown (a cheap walk of two property lists; only a difference is written).
-void LayerExtra(Head& h, int e) {
-    const uint8_t* from = h.altSeg[0] ? h.altSeg[0] : h.stockSeg[0];  // string_size_6
-    uint16_t value = 0, was = 0;
-    const int rc = rsxrasset::CopyLayer(from, h.segX[e], rsxrasset::GamePropType, &value, &was);
+// Issues #23 / #623: every segment of the edited model (string_size_1..6 or a bass's, string_size_7/8) gets the
+// noteway draw layer the stock loader 0x58E090 gave the culled stock slot-0 segment (h.stockSeg[0]: string_size_6
+// on a guitar, string_size_10 on a bass) for this frame's string order
+// (assetload.h: 11 normal, 0 reversed), every frame while shown (a cheap walk of the property lists; only a
+// difference is written). The loader never reaches the edited model's nodes: string_size_7 kept the nif's 1 and
+// drew over the nut (#23), and in reversed order all of them kept 11 and the turned wood drew over them (#623).
+void LayerSegments(Head& h, const uint8_t* info) {
+    uint16_t stock = 0;
+    const bool stockHas = rsxrasset::ReadLayer(h.stockSeg[0], rsxrasset::GamePropType, &stock);
+    const bool reversed = info && Rsxr_SafeRead<uint8_t>(info, kInfoInverted) != 0;
+    const uint16_t layer = rsxrasset::SegmentLayer(stockHas, stock, reversed);
 
-    if (rc == 1 && RsxrLog_Upto(&g_head.logLayer, 4)) {
-        RsxrLog("assetload: guitar %p: string_size_%d draw layer %u -> %u (string_size_6's; it drew after the fret "
-                "bars, over the nut - issue #23)",
-                h.guitar, kSegs + 1 + e, unsigned(was), unsigned(value));
-    } else if (rc < 0 && RsxrLog_Upto(&g_head.logLayer, 4)) {
-        RsxrLog("assetload: guitar %p: string_size_%d draw layer NOT set (no layer property on string_size_%d)",
-                h.guitar, kSegs + 1 + e,
-                rsxrasset::FindProperty(from, rsxrasset::kLayerType, rsxrasset::GamePropType) ? kSegs + 1 + e : kSegs);
-    }
-}
+    for (int i = 0; i < kSegs + kExtra; ++i) {
+        uint8_t* seg = i < kSegs ? h.altSeg[i] : h.segX[i - kSegs];
+        uint16_t was = 0;
 
-// The frame's loader gave the stock-named segments their draw layer by name (0x58E090) and never saw string_size_11
-// / _6 of a 5/6-string bass (it ran at the stock count): they get the E string's, every frame while shown.
-void LayerBass(Head& h) {
-    for (int s = 4; h.bass && s < kSegs; ++s) {
-        uint16_t value = 0, was = 0;
+        if (!seg) {
+            continue;
+        }
 
-        if (h.altSeg[s] && rsxrasset::CopyLayer(h.altSeg[0], h.altSeg[s], rsxrasset::GamePropType, &value, &was) == 1 &&
-            RsxrLog_Upto(&g_head.logLayer, 4)) {
-            RsxrLog("assetload: guitar %p: bass string %d segment draw layer %u -> %u (the E string's)", h.guitar, s,
-                    unsigned(was), unsigned(value));
+        const int rc = rsxrasset::SetLayer(seg, layer, rsxrasset::GamePropType, &was);
+
+        if (rc == 1 && RsxrLog_Upto(&g_head.logLayer, 8)) {
+            char from[48] = "no stock layer, the loader's rule";
+
+            if (stockHas) {  // h.stockSeg[0]'s name, as FindSegments builds it
+                std::snprintf(from, sizeof from, "stock string_size_%d's", h.bass ? BassSegName(0) : kSegs);
+            }
+
+            RsxrLog("assetload: guitar %p: %s segment %d draw layer %u -> %u (%s; reversed order %u)", h.guitar,
+                    i < kSegs ? "slot" : "extra", i < kSegs ? i : i - kSegs, unsigned(was), unsigned(layer), from,
+                    unsigned(reversed));
+        } else if (rc < 0 && RsxrLog_Upto(&g_head.logLayer, 8)) {
+            RsxrLog("assetload: guitar %p: %s segment %d draw layer NOT set (no layer property)", h.guitar,
+                    i < kSegs ? "slot" : "extra", i < kSegs ? i : i - kSegs);
         }
     }
 }

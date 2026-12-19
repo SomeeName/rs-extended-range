@@ -23,6 +23,8 @@ __declspec(dllexport) uintptr_t g_rsxr_fn_strcon = 0;
 __declspec(dllexport) uintptr_t g_rsxr_fn_strasg = 0;
 __declspec(dllexport) uintptr_t g_rsxr_fn_loc = 0;
 __declspec(dllexport) uintptr_t g_rsxr_fn_strdtor = 0;
+__declspec(dllexport) uintptr_t g_rsxr_fn_vstrins = 0;
+__declspec(dllexport) uintptr_t g_rsxr_fn_vintgrow = 0;
 }
 
 thread_local rsxrtuner::NameCalls rsxrtuner::g_nameCalls{};
@@ -129,9 +131,9 @@ std::string StrRead(const void* s) {
     return rsxr::ReadGameString(s, text, sizeof text, false, &length) ? std::string(text, length) : std::string();
 }
 
-// The game's string routines (callref sites). Custom register ABIs: every register saved around them.
-bool CallAssign(void* s, const char* b, const char* e) {
-    const uintptr_t fn = g_rsxr_fn_strasg;
+// The game's string routines (callref sites). Custom register ABIs: every register saved around them. Assign
+// (0x407840) and construct (0x4079D0) share one: EAX = the string, [esp+4] / [esp+8] = begin / end of the text.
+bool CallStringFn(uintptr_t fn, void* s, const char* b, const char* e) {
     if (!fn || !s) {
         return false;
     }
@@ -152,9 +154,12 @@ bool CallAssign(void* s, const char* b, const char* e) {
     }
 }
 
+bool CallAssign(void* s, const char* b, const char* e) {
+    return CallStringFn(g_rsxr_fn_strasg, s, b, e);
+}
+
 bool CallConstruct(void* s, const char* b, const char* e) {
-    const uintptr_t fn = g_rsxr_fn_strcon;
-    if (!fn || !s) {
+    if (!g_rsxr_fn_strcon || !s) {
         return false;
     }
 
@@ -164,20 +169,11 @@ bool CallConstruct(void* s, const char* b, const char* e) {
         *reinterpret_cast<uint8_t**>(d + 0x10) = d;  // empty inline string, as 0x56C31B..
         *reinterpret_cast<uint8_t**>(d + 0x14) = d + 0x10;
         d[0] = 0;
-
-        __asm {
-            pushad
-            push e
-            push b
-            mov eax, s
-            call fn
-            popad
-        }
-
-        return true;
     } __except (Rsxr_FaultFilter(GetExceptionCode())) {
         return false;
     }
+
+    return CallStringFn(g_rsxr_fn_strcon, s, b, e);
 }
 
 bool CallLocalise(void* dst, const char* text) {
@@ -312,6 +308,108 @@ void Close(NameCall* c) {
         c->used = false;
     }
 }
+
+// ---- TFLL / TFLM: the tuning filter's extended entries (tuningsort.h FilterEntry) ----
+
+// The game's vectors in the song list menu: begin, end, capacity.
+struct GameVector {
+    uint8_t* begin;
+    uint8_t* end;
+    uint8_t* cap;
+};
+
+constexpr size_t kGameStringSize = 0x18;  // the game's string (inline buffer, +10h / +14h end and self pointers)
+
+// Appends one int (X_VINTGROW 0x5C5A50 when full: EDI = vector, EAX = position, [esp+4] = int*; ret 4).
+bool PushInt(GameVector* v, uint32_t value) {
+    const uintptr_t fn = g_rsxr_fn_vintgrow;
+    if (!fn || !v) {
+        return false;
+    }
+
+    __try {
+        if (v->end != v->cap) {
+            *reinterpret_cast<uint32_t*>(v->end) = value;
+            v->end += sizeof value;
+            return true;
+        }
+
+        uint32_t* p = &value;
+        uint8_t* pos = v->end;
+
+        __asm {
+            pushad
+            push p
+            mov edi, v
+            mov eax, pos
+            call fn
+            popad
+        }
+
+        return true;
+    } __except (Rsxr_FaultFilter(GetExceptionCode())) {
+        return false;
+    }
+}
+
+// Appends one game string (X_VSTRINS 0x417540 when full: stdcall (vector, position, const string*, count, 1), the
+// same arguments as the stock C Standard label at 0x67B34E).
+bool PushString(GameVector* v, const std::string& text) {
+    const uintptr_t fn = g_rsxr_fn_vstrins;
+    const char* b = text.c_str();
+    const char* e = b + text.size();
+    if (!fn || !v) {
+        return false;
+    }
+
+    __try {
+        if (v->end != v->cap) {
+            if (!CallConstruct(v->end, b, e)) {
+                return false;
+            }
+
+            v->end += kGameStringSize;
+            return true;
+        }
+
+        alignas(8) uint8_t tmp[kGameStringSize] = {};
+        if (!CallConstruct(tmp, b, e)) {
+            return false;
+        }
+
+        using Insert = void(__stdcall*)(GameVector*, uint8_t* pos, const void* str, uint32_t count, uint32_t flag);
+        constexpr uint32_t kOne = 1;
+
+        reinterpret_cast<Insert>(fn)(v, v->end, tmp, kOne, kOne);
+        CallDestroy(tmp);
+        return true;
+    } __except (Rsxr_FaultFilter(GetExceptionCode())) {
+        return false;
+    }
+}
+
+// A song's Tuning JSON as the filter sees it: kind (tuningsort.h) and offsets in FilterEntry::t layout.
+uint32_t FilterRead(void* json, int t[8]) {
+    if (ReadSeven(json, t)) {
+        return JsonOffset(json, rsxrtn::kKey8, &t[7]) ? rsxrtn::kSortEight : rsxrtn::kSortSeven;
+    }
+
+    const int bass = ReadBass(json, t);
+
+    return bass == 6 ? rsxrtn::kSortBass6 : bass == 5 ? rsxrtn::kSortBass5 : rsxrtn::kSortStock;
+}
+
+// The stock filter matches only songs without a capo and without a cent offset (0x4ED620..0x4ED661 read both from
+// the song attributes with 0x889C50, missing = 0).
+constexpr char kCapoKey[] = "CapoFret";
+constexpr char kCentKey[] = "CentOffset";
+
+bool NonZero(void* attrs, const char* key) {
+    double d = 0.0;
+
+    return JsonNumber(attrs, key, &d) && d != 0.0;
+}
+
 }  // namespace
 
 void RsxrTn_Configure(const rsxrtn::Config& c) {
@@ -559,4 +657,52 @@ extern "C" void __cdecl Rsxr_TnArrayPost(void* out, uint32_t post) {
             stock.c_str(), marked.c_str());
     } catch (...) {
     }
+}
+
+// ---- TFLL / TFLM ----
+extern "C" void __cdecl Rsxr_TnFilterAppend(void* menu) {
+    if (!g_rsxr_tn_on || !menu) {
+        return;
+    }
+
+    try {
+        auto* ids = reinterpret_cast<GameVector*>(static_cast<uint8_t*>(menu) + rsxrtn::kFilterIdsAt);
+        auto* labels = reinterpret_cast<GameVector*>(static_cast<uint8_t*>(menu) + rsxrtn::kFilterLabelsAt);
+        GameVector a{}, b{};
+
+        if (!Rsxr_SafeCopy(&a, ids, sizeof a) || !Rsxr_SafeCopy(&b, labels, sizeof b) ||
+            (a.end - a.begin) / ptrdiff_t(sizeof(uint32_t)) != (b.end - b.begin) / ptrdiff_t(kGameStringSize)) {
+            return;  // not the list the stock code just built: leave it alone
+        }
+
+        for (uint32_t i = 0; i < rsxrtn::FilterCount(); ++i) {
+            const rsxrtn::FilterEntry& e = *rsxrtn::FilterAt(i);
+            const int strings = rsxrtn::FilterStrings(e);
+            const bool bass = e.kind == rsxrtn::kSortBass5 || e.kind == rsxrtn::kSortBass6;
+            const std::string label = KnownFor(e.t, bass ? strings : 0, e.kind == rsxrtn::kSortEight, 0, false);
+
+            if (label.empty() || !PushString(labels, label)) {
+                break;
+            }
+
+            if (!PushInt(ids, rsxrtn::kFilterBase + i)) {
+                break;
+            }
+
+            Log("tuning filter entry %u: \"%s\"", rsxrtn::kFilterBase + i, label.c_str());
+        }
+    } catch (...) {
+    }
+}
+
+extern "C" uint32_t __cdecl Rsxr_TnFilterMatch(void* json, void* attrs, uint32_t id) {
+    const rsxrtn::FilterEntry* e = rsxrtn::FilterOf(id);
+    if (!e || !json || !attrs) {
+        return 0;
+    }
+
+    int t[8] = {};
+    const uint32_t kind = FilterRead(json, t);
+
+    return !NonZero(attrs, kCapoKey) && !NonZero(attrs, kCentKey) && rsxrtn::FilterMatch(*e, kind, t) ? 1u : 0u;
 }

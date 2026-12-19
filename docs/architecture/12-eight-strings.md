@@ -2,6 +2,9 @@
 
 Part of the [RS Extended Range architecture](../ARCHITECTURE.md).
 
+This chapter explains how eight-string guitar fits into the game. It lists what changes for the eighth
+string, what was tested and which patches raise the game's limits from six or seven slots to eight.
+
 Eight-string guitar support is always on. A leftover `[neck] eight` key is ignored and logged. The native
 layouts, the tuner, the tuning names and the chord data all have room for eight strings.
 
@@ -25,8 +28,8 @@ flowchart LR
 ## What was checked
 
 **Release-tested, 2026-10-31:** the extended-range test matrix covered seven- and eight-string guitar
-and five- and six-string bass. It used both hands, both headstock settings, single player and co-op, and
-ran through to the song review screen.
+and five- and six-string bass. It used both hands, both headstock settings, single player and co-op. Each run
+went through to the song review screen.
 
 **CONFIRMED in automated in-game runs, 2026-10-29:** the tuner, pegs, letters, names and lanes were
 checked for those instruments. The runs used in-line and 3+3 frames, normal and colorblind colors, and
@@ -44,10 +47,14 @@ The former seven-slot sites were NR2, NR4, NR6, NB2, NS3, NS4, NS5, NS8, SH2, SH
 NM6, FG3, FG8, SMb, SMc, CN2, CN3, CC2, BF1 and CH2. The 25th seven-bound site, PSQ1, is not
 written with C-lite. GKC writes the peg word for eight instead.
 
-**CONFIRMED statically:** each indexed array is a superset record slot (T8
-frets/fingers/MIDI or C8 mask/slideTo/slideUnpitchTo/bends), a native FretGrid row (`264h = 8 × 4Ch`)
-or a capacity-eight color table. The FG3/FG8 masks are per finger. SMb's `1 << string` fits the
-section's mask byte. BF1 targets a `184h` stack local that holds one string's BendData32.
+**CONFIRMED statically:** each indexed array is one of these:
+
+- a superset record slot (T8 frets/fingers/MIDI or C8 mask/slideTo/slideUnpitchTo/bends)
+- a native FretGrid row (`264h = 8 × 4Ch`)
+- a capacity-eight color table
+
+The FG3/FG8 masks are per finger. SMb's `1 << string` fits the section's mask byte. BF1 targets a `184h`
+stack local that holds one string's BendData32.
 
 **HYPOTHESIS:** NR4/NB2 may pass string 7 to unaudited readers when a chord sounds string 7 alone.
 CH2 sends string 7 to `eval+C1Fh` inside the `0xC28`-byte eval. That path also needs checking.
@@ -58,15 +65,16 @@ CH2 sends string 7 to `eval+C1Fh` inside the `0xC28`-byte eval. That path also n
 
 | Feature | Implementation |
 |---|---|
-| Bend direction | BD1–BD4 give string 7 string 0's direction, as for string 6. N18–N20 handle single-note bends and release. |
-| Section masks | N12 lets a string-7 note set bit 7; N13 back-fills it. |
+| Bend direction | BD1–BD4 give string 7 string 0's direction, as for string 6. BD5 counts bent strings 6 and 7 in a chord sustain's direction vote with string 0's direction (issue #593). N18–N20 handle single-note bends and release. |
+| Note tails | TL1 `0x5325D1` gives string 7's tails layer 36, one step in front of string 6 (38) and two in front of the low E (40). See [Lane and gems](05-rendering-the-extra-strings.md#lane-and-gems). |
+| Section masks | N12 lets a string-7 note set bit 7. N13 back-fills it. |
 | Chord pluck | PL1 `0x7E2EFE` reads T8 `frets[6]` and `frets[7]`. |
-| Headstock | `rsxr_inline8[_lh].nif` supplies `Locator_Peg_8` and `string_size_8`; see [Headstock model](05-rendering-the-extra-strings.md#headstock-model). |
+| Headstock | `rsxr_inline8[_lh].nif` supplies `Locator_Peg_8` and `string_size_8`. See [Headstock model](05-rendering-the-extra-strings.md#headstock-model). |
 
 ### Chord frame
 
 `Rnd_GemGeom_ApplySpan` sets the string-axis scale to 1 and calculates only the fret-axis extent. It has
-no count parameter, so B1/B2 scale the frame from the lane positions instead. **HYPOTHESIS:** an
+no count parameter. So B1/B2 scale the frame from the lane positions instead. **HYPOTHESIS:** an
 eight-string neck keeps the seven-string lane spacing.
 
 ### Vibration at note end
@@ -75,5 +83,7 @@ C-lite raises `InstrumentInfo +0Bh` to the build count. A stock comparison can t
 reach six-slot arrays (`+4` main, `+1Ch` ghost), where string 6 would read ghost 0.
 
 CLVE `0x7E442E` is the note-end stop of the GSVB vibration loop. It gives strings 6/7 the native main
-string. N18–N20 send strings without a native path to the stock target. **HYPOTHESIS:** this was the
-cause of the stuck vibration on the added strings, and CLVE fixes it. An in-game check was still needed.
+string. N18–N20 send strings without a native path to the stock target.
+
+**HYPOTHESIS:** this was the cause of the stuck vibration on the added strings, and CLVE fixes it. An in-game
+check was still needed.

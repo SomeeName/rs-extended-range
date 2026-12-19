@@ -1,9 +1,10 @@
 // The spacing factor each instrument was built with (RsxrGs_AttachSpaced records it, the headstock reads it).
 #include "features/spacing/spacing.h"
+#include "model/slots.h"
 #include <windows.h>
 
 namespace {
-constexpr int kSlots = 8;
+constexpr int kSlots = int(rsxr::kStringCapacity);
 
 struct Entry {
     const uint8_t* info;

@@ -8,6 +8,7 @@
 #include "platform/log.h"
 #include "platform/safecopy.h"
 #include <intrin.h>
+#include <new>
 
 // The PegSet glue: what PSC1 / PSL2 / PSN1 / PSN2 call, and N5's per-frame step (raise peg 7, refresh the cached peg
 // colours). Game thread except PSC1 / PSL2 (the PegSet ctor / load of Rnd_Guitar_LoadStep,
@@ -29,6 +30,120 @@ uint8_t* ColourManager() {  // *X_CM, null before the game made it
 // ---- the active count: raise to 7 (8 on an 8-string guitar with the 8-peg model) ----
 uint8_t& Loaded(uint8_t* ps) {
     return UncheckedField<uint8_t>(ps, kTail + 1);
+}
+
+// ---- seats for the extra pegs on a frame without their locators (the stock frames, issue #511; bass too) ----
+constexpr uint32_t kNodeCopy = 0xC0;        // NiAVObject up to and including its world transform
+constexpr uint32_t kNodeRefs = 0x04;        // NiRefObject reference count
+constexpr uint32_t kNodeWorldPos = 0xA4;    // world translation (what Rnd_PegSet_ApplyTransforms reads)
+constexpr uint32_t kSeatRefs = 0x10000000;  // the game's NiPointer releases never bring it to 0 (never freed)
+volatile long g_logSeat = 0;
+
+bool IsSeat(const uint8_t* locator) {
+    uint32_t refs = 0;
+
+    return locator && Rsxr_SafeCopy(&refs, locator + kNodeRefs, sizeof refs) && refs >= kSeatRefs / 2;
+}
+
+// The pegs the frame itself has locators for: the leading bound slots whose locator is the model's own (6 on a stock
+// guitar frame, 4 on a stock bass frame, every loaded peg on the mod's frames).
+int FrameSlots(uint8_t* ps) {
+    int n = 0;
+
+    while (n < kCapacity) {
+        uint8_t* slot = Slot(ps, n);
+        const uint8_t* locator = UncheckedField<uint8_t*>(slot, kSlotLocator);
+        if (!slot[0] || !locator || IsSeat(locator)) {
+            break;
+        }
+
+        ++n;
+    }
+
+    return n;
+}
+
+// The last frame peg's world position and the step past it; false unless the `n` frame slots sit on locators in one
+// line (InLineStep).
+bool StockLine(uint8_t* ps, int n, float tip[3], float step[3], uint8_t** tipNode) {
+    float pos[kCapacity][3];
+
+    if (n < 2 || n > kCapacity) {
+        return false;
+    }
+
+    for (int s = 0; s < n; ++s) {
+        *tipNode = UncheckedField<uint8_t*>(Slot(ps, s), kSlotLocator);
+        if (!Rsxr_SafeCopy(pos[s], *tipNode + kNodeWorldPos, sizeof pos[s])) {
+            return false;
+        }
+    }
+
+    for (int i = 0; i < 3; ++i) {
+        tip[i] = pos[n - 1][i];
+    }
+
+    return InLineStep(pos, n, step);
+}
+
+// A seat = the last frame peg's locator (its world rotation) moved `k` peg steps further along the line.
+bool PlaceSeat(uint8_t* seat, const uint8_t* tipNode, const float tip[3], const float step[3], float k) {
+    if (!Rsxr_SafeCopy(seat, tipNode, kNodeCopy)) {
+        return false;
+    }
+
+    *reinterpret_cast<uint32_t*>(seat + kNodeRefs) = kSeatRefs;
+    float* p = reinterpret_cast<float*>(seat + kNodeWorldPos);
+
+    for (int i = 0; i < 3; ++i) {
+        p[i] = tip[i] + k * step[i];
+    }
+
+    return true;
+}
+
+// Each extra slot whose peg is loaded but found no locator gets a locator of its own (PlaceSeat), so the stock
+// placement, render layer, fades and tuner letters treat it like any other peg. The copy is never part of the scene
+// graph: PSS1 moves it with the last frame peg whenever the game places the pegs. The few bytes per load stay
+// allocated (the game only ever releases it). Game thread (N5).
+void SeatExtraPegs(uint8_t* ps, int frame) {
+    float tip[3], step[3];
+    uint8_t* tipNode = nullptr;
+
+    if (!StockLine(ps, frame, tip, step, &tipNode)) {
+        if (RsxrLog_Once(&g_logSeat)) {
+            Rsxr_HeadLog("headstock: PegSet %p: the frame has locators for %u pegs only and they are not in line "
+                         "(3+3 or 2+2): no seat for the extra pegs",
+                         ps, reinterpret_cast<void*>(uintptr_t(frame)), nullptr);
+        }
+
+        return;
+    }
+
+    unsigned seated = 0;
+
+    for (int s = frame; s < Loaded(ps) && s < kCapacity; ++s) {
+        uint8_t* slot = Slot(ps, s);
+        if (slot[0] || !UncheckedField<uint8_t*>(slot, kSlotEntity) || UncheckedField<uint8_t*>(slot, kSlotLocator)) {
+            break;
+        }
+
+        uint8_t* seat = new (std::nothrow) uint8_t[kNodeCopy];
+
+        if (!seat || !PlaceSeat(seat, tipNode, tip, step, float(s - (frame - 1)))) {
+            delete[] seat;
+            break;
+        }
+
+        UncheckedField<uint8_t*>(slot, kSlotLocator) = seat;
+        slot[0] = 1;
+        ++seated;
+    }
+
+    if (seated && RsxrLog_Upto(&g_head.logRaise, 6)) {
+        Rsxr_HeadLog("headstock: PegSet %p: the frame has too few peg locators, %u extra pegs seated past the tip", ps,
+                     reinterpret_cast<void*>(uintptr_t(seated)), nullptr);
+    }
 }
 
 bool Raise(uint8_t* ps, const char* by) {
@@ -80,6 +195,34 @@ bool Raise(uint8_t* ps, const char* by) {
 }  // namespace
 
 // ---- stub entry points ----
+// PSS1: Rnd_PegSet_ApplyTransforms is about to place the active pegs on their locators' world transforms. The game
+// keeps its locators' world transforms current; the seats of the extra pegs follow the last frame peg here.
+extern "C" __declspec(dllexport) void __cdecl Rsxr_PegSetPlace(uint8_t* ps) {
+    if (!IsNative(ps)) {
+        return;
+    }
+
+    const unsigned count = UncheckedField<uint16_t>(ps, kPegCount);
+    float tip[3], step[3];
+    uint8_t* tipNode = nullptr;
+    int line = -1;  // StockLine, once a seat needs it
+    const int frame = FrameSlots(ps);
+
+    for (unsigned s = unsigned(frame); s < count && s < unsigned(kCapacity); ++s) {
+        uint8_t* seat = UncheckedField<uint8_t*>(Slot(ps, int(s)), kSlotLocator);
+        if (!IsSeat(seat)) {
+            continue;
+        }
+
+        if (line < 0) {
+            line = StockLine(ps, frame, tip, step, &tipNode) ? 1 : 0;
+        }
+        if (line) {
+            PlaceSeat(seat, tipNode, tip, step, float(int(s) - (frame - 1)));
+        }
+    }
+}
+
 extern "C" void __cdecl Rsxr_PegSetCtor(uint8_t* ps) {
     if (!ps) {
         return;
@@ -214,6 +357,13 @@ void RsxrHead_Frame(uint8_t* guitar, bool want) {
     }
 
     RefreshColours(ps);
+    // Pegs the frame has no locators for (a 7/8-string guitar or a 5/6-string bass on a stock frame) get seats past
+    // the last frame peg, before any raise so the raised count finds them bound.
+    const int frame = FrameSlots(ps);
+
+    if (g_rsxr_head_on && frame < kCapacity && Loaded(ps) > frame && !Slot(ps, frame)[0]) {
+        SeatExtraPegs(ps, frame);
+    }
     // C-lite: a guitar built with 7 or 8 strings keeps its extra pegs for its whole life (raised once, after the
     // load completed: the extra slots are loaded for every guitar but active, i.e. in the stock loops, only on these).
     if (want && Loaded(ps) >= 7 && UncheckedField<uint16_t>(ps, kPegCount) == 6 && g_rsxr_head_on) {

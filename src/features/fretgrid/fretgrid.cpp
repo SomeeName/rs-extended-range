@@ -130,19 +130,25 @@ int FillExtraCells(uint8_t* grid, uint32_t frets) {
         const uint8_t* c1 = Cell(grid, f, 1);
 
         if (!c0[0] || !c1[0]) {
-            Cell(grid, f, 6)[0] = Cell(grid, f, 7)[0] = 0;
+            for (uint32_t s = kStock; s < kCapacity; ++s) {
+                Cell(grid, f, s)[0] = 0;
+            }
+
             continue;
         }
 
-        for (uint32_t s = 6; s < 8; ++s) {
+        // The extra strings continue the step from string 1 to string 0: string kStock + k - 1 sits k steps past
+        // string 0, at (k + 1) a - k b.
+        for (uint32_t s = kStock; s < kCapacity; ++s) {
             uint8_t* c = Cell(grid, f, s);
+            const float k = float(s - kStock + 1);
 
-            for (uint32_t i = 0; i < 9; ++i) {
+            for (uint32_t i = 0; i < kCellLocalFloats; ++i) {
                 float a, b;
 
                 std::memcpy(&a, c0 + kCellLocal + 4 * i, 4);
                 std::memcpy(&b, c1 + kCellLocal + 4 * i, 4);
-                const float v = s == 6 ? 2.0f * a - b : 3.0f * a - 2.0f * b;
+                const float v = (k + 1.0f) * a - k * b;
 
                 std::memcpy(c + kCellLocal + 4 * i, &v, 4);
             }

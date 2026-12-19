@@ -5,71 +5,59 @@
 [README](../../README.md) · [Install](INSTALL.md) · [Settings](SETTINGS.md) · **Charting** · [Changelog](CHANGELOG.md)
 
 > [!TIP]
-> Start with [The short version](#the-short-version), then [test your chart](#test-a-chart) before sharing it.
-> Tool developers can use the [chart tools guide](CHART-TOOLS.md) and [native format specification](NATIVE-FORMAT.md).
-
-<details class="inline-contents" markdown="1">
-<summary><b>Contents</b></summary>
-
-- [The short version](#the-short-version)
-- [Format rules](#format-rules)
-- [Chords](#chords)
-- [Charts made for earlier versions](#charts-made-for-earlier-versions)
-- [Test a chart](#test-a-chart)
-
-</details>
+> Writing a chart tool? See the [chart tools guide](CHART-TOOLS.md).
 
 ## The short version
 
-Use [DotCharter](https://github.com/SomeeName/DotCharter) to make an extended chart:
+Use [DotCharter](https://github.com/SomeeName/DotCharter).
 
-1. Create or import a song and choose a normal **Lead**, **Rhythm** or **Bass** arrangement.
-2. Set the string count and tuning. Use seven or eight strings for guitar, or five or six for bass.
-3. Chart notes, chords and techniques on all the strings as usual.
-4. Choose DotCharter's **RS Extended Range** export. It writes the native format the mod reads,
-   in a file named `<name>_rsxr_p.psarc`.
-5. Follow [Test a chart](#test-a-chart) before sharing the package.
+1. Create or import a song with a normal **Lead**, **Rhythm** or **Bass** arrangement.
+2. Set the string count and tuning. Guitar can have seven or eight strings, bass five or six.
+3. Chart as usual, on all the strings.
+4. Export with **RS Extended Range**. You get a file named `<name>_rsxr_p.psarc`.
+5. [Test the chart](#test-a-chart) before you share it.
 
-Players need RS Extended Range and a CDLC enabler for the supported game build. A game without the mod
-does not list native packages. Six-string guitar and four-string bass arrangements keep their stock format,
-even when they share a package with extended arrangements.
+Players need the mod and a CDLC enabler, or the game won't list these packages. A package can mix extended and
+normal arrangements.
 
 ## Format rules
 
-Every string is numbered by its position, **thickest first**, starting at 0. The numbering stays the same when
-you change the tuning. It does not follow the resulting pitches.
+Strings are numbered by position, **thickest first**, from 0. The numbers don't change with the tuning.
 
-| Instrument | String indices in standard tuning, thickest first |
+| Instrument | Strings in standard tuning |
 |---|---|
 | 7-string guitar | 0 B, 1 E, 2 A, 3 D, 4 G, 5 B, 6 high E |
 | 8-string guitar | 0 F#, 1 B, 2 E, 3 A, 4 D, 5 G, 6 B, 7 high E |
 | 5-string bass | 0 B, 1 E, 2 A, 3 D, 4 G |
 | 6-string bass | 0 B, 1 E, 2 A, 3 D, 4 G, 5 high C |
 
-DotCharter's export handles the package details for you. If you use another tool, it must write the
-[native format](NATIVE-FORMAT.md). The instrument, string count and tuning must match in every file:
+Other tools must write the [native format](NATIVE-FORMAT.md), with the same instrument, string count and tuning
+in every file.
 
 | Item | Rule |
 |---|---|
-| Arrangement XML | Extended arrangements have `<tuning extendedRange="1" strings="N" ...>`. Tuning, note and chord indices all use the order above. |
-| Tuning | One whole-number semitone offset per string, from -24 to 24, measured from that string's standard open note. |
-| Manifest and HSAN | Each extended arrangement has `"ExtendedRange": {"Version": 1}` and a `Tuning` object with exactly `string0` through `string{N-1}`. |
-| Chart | An extended chart has an `SNXR` header and one tuning entry and chord column per string. |
+| Arrangement XML | `<tuning extendedRange="1" strings="N" ...>`. Tuning, note and chord indices use the order above. |
+| Tuning | One whole semitone offset per string, -24 to 24, from that string's standard open note. |
+| Manifest and HSAN | `"ExtendedRange": {"Version": 1}` and a `Tuning` object with exactly `string0` to `string{N-1}`. |
+| Chart | `SNXR` header, one tuning entry and one chord column per string. |
 | Package | Plain (unencrypted) PSARC with `PSXR` magic, named `<name>_rsxr_p.psarc` when any arrangement is extended. |
 
 ### Charter XML
 
-[Charter](https://github.com/Lordszynencja/Charter) 0.23.3 and later saves seven- and eight-string guitar XML in
-the string order and with the standard notes above, with `strings="7"` or `strings="8"` on `<tuning>`. It does not
-write the marker. Add `extendedRange="1"` to that `<tuning>` element to make the file follow this format.
+[Charter](https://github.com/Lordszynencja/Charter) 0.23.6 and later saves seven- and eight-string guitar XML in
+the right order and writes `strings="7"` or `strings="8"` and `extendedRange="1"` itself. You don't need to edit
+the file. With Charter 0.23.3 to 0.23.5, add `extendedRange="1"` to the `<tuning>` element yourself.
 
-Charter's five- and six-string bass is a different instrument. Its extra string sits above the G instead of
-below the E, so the strings run E A D G B. Those files do not match this format, so chart five- and six-string bass in DotCharter.
+Charter's nine-string guitar export doesn't play in RS Extended Range. Use seven or eight strings.
+
+Don't use Charter's five- or six-string bass yet. Charter puts the extra strings above the G (E A D G B), but
+RS Extended Range expects the low B first (B E A D G). Such a chart plays every note a fourth off. Chart a
+five-string bass with a low B instead, in DotCharter or another tool that writes the order above, or wait until
+the DLC Builder converter can fix the order.
 
 ### The `Tuning` object, key by key
 
-In seven-string guitar Drop A, only the low B changes. String 0 has offset `-2`, and strings 1 through 6 stay at `0`.
-The arrangement's manifest and HSAN entry both contain:
+Seven-string Drop A lowers only the low B, so string 0 is `-2`. The manifest and HSAN entry both contain this:
 
 ```json
 "ExtendedRange": { "Version": 1 },
@@ -79,54 +67,44 @@ The arrangement's manifest and HSAN entry both contain:
 }
 ```
 
-Eight-string F# standard has eight zero offsets. Five-string bass B standard has five, and six-string bass B standard
-has six. The XML keeps at least six tuning attributes for compatibility. The manifest and chart have exactly the
-chosen string count. See the [XML rules](NATIVE-FORMAT.md#arrangement-xml).
-
-Low tunings do not need a separate low tuning fix or an A220 reference pitch. The lowest supported open note is G0.
+The XML keeps at least six tuning attributes for older tools (see the [XML rules](NATIVE-FORMAT.md#arrangement-xml)).
+Tunings down to G0 need no low tuning fix and no A220 reference pitch.
 
 ## Chords
 
-Chart a chord across all its strings as one chord, on guitar or bass. Keep each string's fret, finger and
-techniques in its own column. Do not split the extra strings off as separate notes.
+Chart a chord on all its strings as one chord, not as separate notes. Each string keeps its own fret, finger and
+techniques.
 
-Test open and fretted chords, double stops, finger markers and techniques on the extra strings.
-Chord diagrams show the extra rows with `[chords] diagrams7=1`, which is the default. Some generic chords from the
-game's chord database still show six rows. With the default `wide_misses=2`, the game can accept seven- and
-eight-note chords with up to two missing notes. Test with `wide_misses=0` first for a strict full-chord check, then
-try the default too. See [settings](SETTINGS.md).
+Chord diagrams show the extra rows (`[chords] diagrams7=1`, the default), except some generic chords from the
+game's chord database.
+
+With the default `wide_misses=2`, seven- and eight-note chords count with up to two missed notes. Test with
+`wide_misses=0` first, then with the default. See [settings](SETTINGS.md). On the extra strings, test open and
+fretted chords, double stops, finger markers and techniques.
 
 ## Charts made for earlier versions
 
-The mod no longer reads charts in the old format. To convert them, drag one or more old `_p.psarc` files, or a
-whole folder such as `dlc`, onto `tools/rsxr-convert.exe` from the release zip.
+The mod no longer reads old-format charts. Drag old `_p.psarc` files, or a folder such as `dlc`, onto
+`tools/rsxr-convert.exe` from the release zip. For each old chart it writes `<name>_rsxr_p.psarc` next to it and
+moves the old file to `old-format` as `<name>_p.disabled.psarc`. It skips normal 6-string and 4-string customs,
+official DLC and charts already in the new format.
 
-For every old-format chart, the converter:
-
-- writes `<name>_rsxr_p.psarc` next to the old file
-- moves the old file to a subfolder `old-format` as `<name>_p.disabled.psarc`, so the game no longer loads it
-
-The converter leaves normal 6-string and 4-string customs, official DLC and charts already in the new format alone.
-
-To go back to an older version of the mod, rename an old file to `<name>_p.psarc`, move it out of
-`old-format` and delete the `<name>_rsxr_p.psarc` beside it.
+To go back to an older mod version, move each old file out of `old-format`, rename it back to `<name>_p.psarc`,
+and delete the `<name>_rsxr_p.psarc` beside it.
 
 ## Test a chart
 
-1. Export the package and inspect it outside the game folder. Check the instrument, string count and tuning.
-2. Close Rocksmith. Back up any package with the same name, then copy `<name>_rsxr_p.psarc` into `dlc`.
-   Use the supported game build, a CDLC enabler and RS Extended Range with `[psarc] plain=1`.
-3. Check that the song list shows the extended tuning name. Tune every string, including in the tuner's
-   precision view. The manifest and chart must agree on the instrument, string count and tuning.
-4. Start the song. F9 **Advanced > Status** and `rsxr.log` should report the right string count.
-   Check the audio, lanes and headstock.
-5. Play notes on every string with a real instrument. Check hit/miss feedback, sustains, slides, bends,
-   vibrato and harmonics separately. Check open notes as well as fretted notes, because each fret raises the
-   pitch by one semitone. Do not judge from the visuals alone.
+1. Export the package. Outside the game folder, check its instrument, string count and tuning.
+2. Close Rocksmith. Back up any package with the same name, then copy `<name>_rsxr_p.psarc` into `dlc`. Use
+   RS Extended Range with `[psarc] plain=1` and a CDLC enabler.
+3. The song list should show the extended tuning name. Tune every string, also in precision view.
+4. Start the song. F9 **Advanced > Status** and `rsxr.log` should show the right string count. Check the audio,
+   lanes and headstock.
+5. Play every string on a real instrument. Check hits and misses, sustains, slides, bends, vibrato, harmonics,
+   and open and fretted notes.
 6. Check the [chords](#chords), section highlights and generated difficulty levels.
-7. Seek, restart and finish the song. Then load a six-string guitar or four-string bass song as a control,
-   and check for leftover extra-string visuals and crashes.
+7. Seek, restart and finish the song.
+8. Then load a six-string guitar or four-string bass song and check for leftover extra-string visuals or a crash.
 
-> [!TIP]
-> When you report a bug, include the chart version, mod version, instrument, tuning, settings, what you saw and
-> the relevant log lines. Check logs for personal information before sharing them.
+Bug reports need the chart and mod versions, instrument, tuning, settings, what you saw and the log lines. Remove
+personal information from logs first.

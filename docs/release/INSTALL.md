@@ -4,53 +4,28 @@
 
 [README](../../README.md) · **Install** · [Settings](SETTINGS.md) · [Charting](CHARTING.md) · [Changelog](CHANGELOG.md)
 
-In this guide, **the game folder** is the folder that contains `Rocksmith2014.exe`.
-
-| Term | Meaning |
-|---|---|
-| CDLC | Custom songs made by players, as `.psarc` packages in the game's `dlc` folder. |
-| CDLC enabler | A separate mod that lets the game load CDLC, for example [RSCDLCEnabler-TooManyCoresFix](https://github.com/Lovrom8/RSCDLCEnabler-TooManyCoresFix) (installed as `D3DX9_42.dll`). |
-| Plain PSARC | An unencrypted song package, usually named `*_p.psarc`. Charts for RS Extended Range use this format. |
-| F9 overlay | RS Extended Range's in-game menu for status and settings. Press **F9** in the game to open or close it. |
-| RSMods, RS_ASIO | Optional, separate mods. [RSMods](https://github.com/Lovrom8/RSMods) adds game tweaks. RS_ASIO lets the game use ASIO audio interfaces. |
+**The game folder** is the folder with `Rocksmith2014.exe`. Custom songs (CDLC) are `.psarc`
+packages in its `dlc` folder. The game needs a CDLC enabler to load them, for example
+[RSCDLCEnabler-TooManyCoresFix](https://github.com/Lovrom8/RSCDLCEnabler-TooManyCoresFix), which installs as
+`D3DX9_42.dll`. [RSMods](https://github.com/Lovrom8/RSMods) (game tweaks) and RS_ASIO (ASIO audio interfaces) are
+optional.
 
 > [!TIP]
-> Close the game, back up your files, copy the mod files into the game folder and put a chart into
-> `dlc`. Then start the game and press **F9** to check that the mod runs. The rest of this page explains each step
-> and what to do if something goes wrong.
-
-<details class="inline-contents" markdown="1">
-<summary><b>Contents</b></summary>
-
-- [Requirements](#requirements)
-- [1. Close the game and back up](#1-close-the-game-and-back-up)
-- [2. Copy the mod files](#2-copy-the-mod-files)
-- [3. Headstock (built on first use)](#3-headstock-built-on-first-use)
-- [4. Add a test chart and check the install](#4-add-a-test-chart-and-check-the-install)
-- [Logs and settings](#logs-and-settings)
-- [Update](#update)
-- [Compatibility](#compatibility)
-- [Troubleshooting](#troubleshooting)
-- [Known limitations](#known-limitations)
-- [Uninstall](#uninstall)
-
-</details>
+> Close the game and back up. Copy the mod files into the game folder and a chart into `dlc`. Start the game and
+> press **F9** to see that the mod runs.
 
 ## Requirements
 
-| You need | Notes |
-|---|---|
-| Rocksmith 2014 Remastered (Steam) | **September 2022 build** or **Learn & Play** (the December 2024 update). The same files work on both. The mod checks the build at startup and does not patch any other build. On another build, `rsxr.log` says `unsupported game build ... nothing patched`. |
-| A CDLC enabler for that build | Install it following its own instructions. You still need it, because without it the game doesn't accept custom songs. |
-| A 7- or 8-string guitar, or a 5- or 6-string bass | You also need a working Rocksmith audio input. RS_ASIO is optional. |
-| Charts for those instruments | Plain (unencrypted) PSARC packages (`*_rsxr_p.psarc`) made for RS Extended Range. See the [charting guide](CHARTING.md). |
+- Rocksmith 2014 Remastered on Steam, the **September 2022 build** or **Learn & Play**. The same files work on both.
+  On any other build the mod does nothing, and `rsxr.log` says `unsupported game build ... nothing patched`.
+- A CDLC enabler for that build.
+- A seven- or eight-string guitar, or a five- or six-string bass, that already works with Rocksmith.
+- Charts made for RS Extended Range. They are plain (unencrypted) PSARC packages named `*_rsxr_p.psarc`. See the
+  [charting guide](CHARTING.md).
 
-> [!NOTE]
-> RS Extended Range loads plain PSARC packages itself (`[psarc] plain=1`, the default). You do **not** need
-> the special plain-PSARC enabler build from
-> [RSCDLCEnabler-TooManyCoresFix pull #1](https://github.com/Lovrom8/RSCDLCEnabler-TooManyCoresFix/pull/1).
-> If you have it, it still works, and RS Extended Range leaves plain-package loading to it. RS Extended Range was
-> tested with RSCDLCEnabler-TooManyCoresFix, both with and without that change.
+The mod loads these charts by itself (`[psarc] plain=1`, the default), so a normal CDLC enabler is enough. The
+plain-PSARC build from
+[RSCDLCEnabler-TooManyCoresFix pull #1](https://github.com/Lovrom8/RSCDLCEnabler-TooManyCoresFix/pull/1) works too.
 
 ## 1. Close the game and back up
 
@@ -59,118 +34,84 @@ In this guide, **the game folder** is the folder that contains `Rocksmith2014.ex
 
 1. Close Rocksmith completely.
 2. In Steam, open Rocksmith 2014's **Properties > Installed Files > Browse**. This opens the game folder.
-3. If the game folder already has `dinput8.dll`, `rsxr.ini` or a `chord-diagrams` folder, move
-   them to a backup folder outside the game folder.
-4. If that `dinput8.dll` belongs to another mod, check that the two can work together before you
-   replace it. See [Compatibility](#compatibility).
-5. Install a CDLC enabler following its own instructions. Back up any file it replaces.
+3. Move any existing `dinput8.dll`, `rsxr.ini` or `chord-diagrams` folder to a backup folder outside the game
+   folder. If that `dinput8.dll` belongs to another mod, read [Compatibility](#compatibility) first.
+4. Install a CDLC enabler with its own instructions. Back up any file it replaces.
 
 ## 2. Copy the mod files
 
-1. Download the zip from the [latest release](https://github.com/SomeeName/rs-extended-range/releases/latest).
-   Extract it to a folder **outside** the game folder. The mod files are in its `bin\Release` folder.
-2. Copy these files into the game folder. Don't put them in `dlc`.
+1. Download the zip from the [latest release](https://github.com/SomeeName/rs-extended-range/releases/latest) and
+   extract it to a folder **outside** the game folder. The mod files are in its `bin\Release` folder.
+2. Copy these into the game folder, not into `dlc`:
+   - `dinput8.dll` (the mod) and `rsxr.ini` (its settings)
+   - `rsxr_headstock.bin`, `rsxr_headstock_lh.bin`, `rsxr_headstock_bass.bin`, `rsxr_headstock_bass_lh.bin` and
+     `rsxr_headstock.LICENSE.md`, the data for building the headstock
+   - the whole `chord-diagrams` folder, for seven- and eight-row chord diagrams
 
-   | File | What it is |
-   |---|---|
-   | `dinput8.dll` | The mod. |
-   | `rsxr.ini` | The settings file, with every key at its default. |
-   | `rsxr_headstock.bin` | Data for the headstock builder (right-handed, plus the shared textures). |
-   | `rsxr_headstock_lh.bin` | Data for the headstock builder (left-handed). |
-   | `rsxr_headstock_bass.bin` | Data for the headstock builder (five- and six-string bass). |
-   | `rsxr_headstock_bass_lh.bin` | Data for the headstock builder (bass, left-handed). |
-   | `rsxr_headstock.LICENSE.md` | The license of the headstock data. |
-   | `chord-diagrams` folder | Recipes for the seven- and eight-row chord diagrams. Copy the whole folder. |
+<details markdown="1">
+<summary>Details</summary>
 
-> [!TIP]
-> The `chord-diagrams` folder holds `commonlib.rsxrda`, `contentpanel.rsxrda`, `ge_game.rsxrda`,
-> `LICENSE` and `README.md`. When `[chords] diagrams7=1` is set, which is the default, the mod uses these recipes to
-> change the game's chord-diagram movies in memory. If a movie doesn't match what the recipe expects, the mod leaves
-> it unchanged.
+The `chord-diagrams` folder holds `commonlib.rsxrda`, `contentpanel.rsxrda`, `ge_game.rsxrda`, `LICENSE` and
+`README.md`. With `[chords] diagrams7=1`, the default, the mod uses these recipes to change the game's chord-diagram
+movies in memory. If a movie doesn't match a recipe, the mod leaves it unchanged.
+
+</details>
 
 ## 3. Headstock (built on first use)
 
-The release doesn't include the seven- and eight-string headstock models or the five- and six-string bass
-headstocks, because the models are made from the game's own files. The headstock builder creates them from your own
-game install.
+The extended headstock models are made from the game's own files, so the release can't include them. The mod
+builds them the first time the game loads a guitar (once per hand) or a five- or six-string bass, which can take a
+moment. They go into `rsxr\headstock` in the game folder and are reused later. If the build fails, you get the stock
+headstock.
 
-- It runs once per hand, the first time the game loads a guitar. The bass models are built the first time the game
-  loads a five- or six-string bass. This can happen before you pick a song, and the first load can take a moment.
-- It writes the model into the `rsxr\headstock` folder in the game folder. Later starts reuse it.
-  When the headstock package changes, the builder rebuilds the default models and replaces generated files whose
-  contents differ.
-- It reads the game's files through the game's own loader and uses no keys.
-- It needs `rsxr_headstock.bin` next to `dinput8.dll`. The left-handed models also need
-  `rsxr_headstock_lh.bin`. The bass models need `rsxr_headstock_bass.bin`, and the left-handed
-  bass models need `rsxr_headstock_bass_lh.bin`.
-- If the build fails, the game uses the stock headstock.
-
-To keep the stock headstock on every instrument, set `headstocks=0` under `[assets]` in `rsxr.ini`.
+Extended instruments always use the mod's headstock. For RSMods' Remove Headstock, see [RSMods](#rsmods).
 
 <details markdown="1">
-<summary><b>Log lines of the headstock builder</b></summary>
+<summary>Details</summary>
 
-Text in square brackets is optional. Paths and details vary.
+The builder needs the `.bin` files next to `dinput8.dll`. It reads the game's files through the game's own loader
+and uses no keys. When a new version changes the headstock, it rebuilds the default models.
 
-| Log line | Meaning |
-|---|---|
-| `hsbuild: built in <dir>: <detail>` | The model was built. |
-| `hsbuild: cached in <dir>: <detail>` | The model is already there from an earlier start. |
-| `assetload: self-built [left-handed ]<n>-peg model in use: <path>` | The model is shown in game. |
-| `hsbuild: FAILED in <dir>: <reason>` | The build failed. The game uses the stock headstock. |
-| `hsbuild: missing/unreadable <bin> next to DLL` | A `.bin` file is missing. |
-
-`hsbuild:` lines for the other models have `left-handed `, `bass ` or `left-handed bass ` before the result.
+In `rsxr.log`, `hsbuild: built` or `hsbuild: cached` means the model is ready, and
+`assetload: self-built ... model in use` means the game shows it. `hsbuild: FAILED` gives the reason, and
+`hsbuild: missing/unreadable <bin> next to DLL` means a `.bin` file is missing.
 
 </details>
 
 <details markdown="1">
 <summary><b>Advanced: use your own headstock model</b></summary>
 
-Use this only if you want to supply your own model instead of the built one.
+1. Close Rocksmith. Copy your model into `rsxr\headstock`, with its `.dds` textures beside it. Use names that
+   differ from the generated files, so a rebuild doesn't replace them.
+2. In `rsxr.ini`, under `[assets]`, set `headstock8_file` and `headstock8_file_lh` for the right- and left-handed
+   eight-peg models, and `headstock7_file` and `headstock7_file_lh` for the seven-peg models. Use absolute paths, or
+   names relative to `[assets] dir`.
+3. Save the file as `rsxr.ini`, not `rsxr.ini.txt`.
 
-1. Close Rocksmith.
-2. Copy your model and its textures into `rsxr\headstock`. Keep the textures beside the models.
-   Use file names that differ from the generated ones, so that a rebuild does not replace them.
-3. In `rsxr.ini`, under `[assets]`, set `headstock8_file` for the right-handed primary in-line model and
-   `headstock8_file_lh` for the left-handed one. These seat eight pegs. Set `headstock7_file` and `headstock7_file_lh`
-   for the secondary seven-peg models shown on seven-string guitars. Use absolute paths, or names relative to
-   `[assets] dir`.
-4. Save the file as `rsxr.ini`, not `rsxr.ini.txt`.
+Alternate models for other stock headstocks are named `<dir>\<stock base><suffix>.nif`. Copying `rsxr_peg.nif`
+alone doesn't replace the peg. The game uses the stock peg unless you supply a file named as above.
 
-Rules:
-
-- Alternate models for other stock headstocks are named `<dir>\<stock base><suffix>.nif`.
-- Copying `rsxr_peg.nif` alone does not replace the peg. The game uses the stock peg unless you supply a file
-  named as above. The headstock builder writes `rsxr_peg.nif`, but the game does not
-  necessarily load it.
-- If a standard primary model file is missing, `selfbuild=1` (the default) builds the standard in-line models.
-  A model file you named yourself is never built. If `selfbuild` is off, the build fails, or your own file is
-  missing, the mod looks for an edited file named as above. If there is none, it keeps the stock model.
-- An empty value, `none`, `off` or `0` for `headstock8_file` or `headstock8_file_lh` turns off the guitar
-  headstock builder for that hand. The seven-peg keys only disable the secondary models. `selfbuild=0` turns
-  off all headstock builds, including bass.
-- The release does not include a separate authoring tool. The headstock builder itself needs no Python,
-  uv or Blender.
+With `selfbuild=1` (the default), a missing standard model gets built, but a file you named yourself never does. If
+`selfbuild` is off, the build fails or your file is missing, the mod looks for an edited file named as above, and
+otherwise keeps the stock model. An empty value, `none`, `off` or `0` for `headstock8_file` or `headstock8_file_lh`
+turns off the guitar builder for that hand. The seven-peg keys only turn off the seven-peg models. `selfbuild=0`
+turns off all headstock builds, including bass.
 
 </details>
 
 ## 4. Add a test chart and check the install
 
-Charts must use the native format. If a chart was made for an earlier version, convert it with the
-[chart converter](CHARTING.md#charts-made-for-earlier-versions) from the release zip before you play it.
+Convert charts made for an earlier version first with the
+[chart converter](CHARTING.md#charts-made-for-earlier-versions).
 
-1. Close Rocksmith. Copy a known-good plain PSARC chart (`*_rsxr_p.psarc`) for your instrument into the game
-   folder's `dlc` folder. Back up any package with the same name first. If you have none, make one with
-   [DotCharter](https://github.com/SomeeName/DotCharter). The [charting guide](CHARTING.md) explains how.
-2. Start Rocksmith through Steam. Press **F9** to open the RS Extended Range overlay, then open **Advanced** and
-   check its **Status** and **Log** tabs for errors.
-3. Choose the extended arrangement. You should see a tuning name with the string count, such as
-   `B Standard 7Str`, and a tuner step for each extra string. Tune your real instrument.
-4. Play the chart. Check that you see the right number of strings and lanes and the matching headstock,
-   and that notes on the extra strings are detected. The table below shows what to expect.
-5. Play an ordinary six-string guitar or four-string bass arrangement as a control. It should look and play as
-   before.
+1. Close Rocksmith. Copy a chart (`*_rsxr_p.psarc`) that you know works into the `dlc` folder. Back up any package
+   with the same name first. No chart yet? Make one with [DotCharter](https://github.com/SomeeName/DotCharter), as
+   the [charting guide](CHARTING.md) explains.
+2. Start Rocksmith and press **F9** to open the mod's overlay. Under **Advanced**, check the **Status** and **Log**
+   tabs for errors.
+3. Choose the extended arrangement. The tuning name shows the string count, such as `B Standard 7Str`.
+4. Play the chart. Compare it with the table below, and check that notes on the extra strings are detected.
+5. Play an ordinary six-string or four-string song. It should look and play as before.
 
 | Instrument | Extra strings in standard tuning | Headstock |
 |---|---|---|
@@ -181,106 +122,110 @@ Charts must use the native format. If a chart was made for an earlier version, c
 
 ## Logs and settings
 
-- The log is `rsxr.log`, next to `dinput8.dll`. It records the startup patch results. It also records whether
-  a loaded song uses the extra strings, and how many. It replaces your Windows user name, user folder and computer
-  name with `<user>`, `%USERPROFILE%` and `<pc>`, so you can share it. Still, check it before you post it.
-- The settings are in `rsxr.ini`, next to `dinput8.dll`. Any key that is missing from the file uses its default.
-  [SETTINGS](SETTINGS.md) lists every key and whether it takes effect live, on restart, or at the next
-  song.
+The log `rsxr.log` and the settings file `rsxr.ini` are next to `dinput8.dll`. The log shows what the mod patched at
+startup and how many strings each song uses. It replaces your Windows user name, user folder and computer name with
+`<user>`, `%USERPROFILE%` and `<pc>`, but read it before you post it anyway. A key missing from `rsxr.ini` uses its
+default. [SETTINGS](SETTINGS.md) lists every key and when a change takes effect.
 
 ## Update
 
 1. Close Rocksmith.
-2. Replace `dinput8.dll`, the four `.bin` files, `rsxr_headstock.LICENSE.md` and the
-   `chord-diagrams` folder with the new release files. Keep your own `rsxr.ini` if you changed it.
-3. Leave the `rsxr\headstock` folder as it is. If the new version ships a changed headstock, the mod rebuilds the
-   models it built from your game files by itself. It keeps your own models.
+2. Replace `dinput8.dll`, the four `.bin` files, `rsxr_headstock.LICENSE.md` and the `chord-diagrams` folder with
+   the new ones. Keep your own `rsxr.ini` if you changed it.
+3. Leave the `rsxr\headstock` folder alone. The mod rebuilds its own models when needed and keeps yours.
 
 ### Updating from 1.0.0-beta.4 or earlier
 
-The mod now uses only the `rsxr` file names and no longer reads the old files.
-
-1. Close Rocksmith. To keep your settings, rename `rs7string.ini` to `rsxr.ini` and keep it instead of the
-   settings file from the zip. Copy the new release files as in [step 2](#2-copy-the-mod-files). Settings that no
-   longer exist are ignored, and `rsxr.log` names each one.
-2. Move any models of your own from `rs7string\headstock` to `rsxr\headstock`. If you set `dir` under `[assets]`
-   to the old folder, change it to `rsxr\headstock\` or remove the line to use the default.
-3. Delete `rs7string.log`, the `rs7string_headstock*` files, the old `rs7string` folder and the `*.rs7da` files in
+1. Close Rocksmith. To keep your settings, rename `rs7string.ini` to `rsxr.ini` and use it instead of the one in the
+   zip. Copy the other files as in [step 2](#2-copy-the-mod-files). The log names any old settings it ignores.
+2. Move your own models from `rs7string\headstock` to `rsxr\headstock`. If `dir` under `[assets]` points to the old
+   folder, change it to `rsxr\headstock\` or delete the line.
+3. Delete `rs7string.log`, the `rs7string_headstock*` files, the `rs7string` folder and the `*.rs7da` files in
    `chord-diagrams`.
-4. The mod builds the headstock again on the first start, in `rsxr\headstock`.
-5. Convert your extended-range charts once. Charts made for 1.0.0-beta.4 or earlier are in an older format that the
-   mod no longer reads. Drag your `dlc` folder, or single `_p.psarc` files, onto `tools\rsxr-convert.exe` from the
-   zip.
-   - For every old chart, the converter writes `<name>_rsxr_p.psarc` next to it. It moves the old file to a
-     subfolder `old-format` as `<name>_p.disabled.psarc`, so the game no longer loads it.
-   - The converter leaves official DLC, ordinary customs and charts that are already converted alone. It deletes
-     nothing.
-   - A window lists what the converter did. When everything plays, delete the `old-format` folders.
-   - To go back to an older version of the mod, rename an old file to `<name>_p.psarc`, move it out of
-     `old-format` and delete the `<name>_rsxr_p.psarc` beside it.
+4. The mod no longer reads old charts. Convert them once by dragging your `dlc` folder, or single `_p.psarc`
+   files, onto `tools\rsxr-convert.exe` from the zip.
+
+The converter writes `<name>_rsxr_p.psarc` next to each old chart and moves the old one to
+`old-format\<name>_p.disabled.psarc`. It skips other songs and deletes nothing. When everything plays, delete the
+`old-format` folders. To go back to an older
+mod version, rename an old file to `<name>_p.psarc`, move it out of `old-format` and delete its `<name>_rsxr_p.psarc`.
 
 ## Compatibility
 
-| Component | Works with RS Extended Range? |
-|---|---|
-| CDLC enabler | Required. Any enabler for your game build. |
-| RSMods | Yes, with or without it (verified). It uses `xinput1_3.dll`. Check its keybindings if F9 is already taken. RSMods custom note colors can override the extra strings' gem colors. RSMods' Remove Headstock only knows the stock headstock, so while it's on, the mod uses the stock headstock on every instrument and RSMods hides it. |
-| RS_ASIO | Yes, with or without it (verified). |
-| Another mod using `dinput8.dll` | Only with a loading setup that lets both mods load. Back up the other mod's file before you install. |
-| macOS | Not supported. |
-| Wine/Proton, Steam Deck | Not tested. |
+| Component | Works? | What to know |
+|---|---|---|
+| CDLC enabler | Required | Any enabler for your game build. |
+| RSMods | Yes | Tested with 1.2.8.4 and 2.0.0.0. See [RSMods](#rsmods). |
+| Rocksmith Audio Bridge | Yes | Tested with 4.3.1. See [Audio Bridge](#rocksmith-audio-bridge). |
+| RS_ASIO | Yes | |
+| Another mod using `dinput8.dll` | Maybe | Only if your setup can load both. Back up the other mod's file first. |
+| macOS | No | |
+| Wine/Proton, Steam Deck | Not tested | |
+
+### RSMods
+
+RSMods 2.0 also uses F9. When it does, the overlay moves to F6, or to F7, F8 or F11 if F6 is taken, and the log says
+which. Set `[overlay] hotkey` to pick a key yourself.
+
+With RSMods' Extended Range on, the 7th string and a bass's low B take RSMods' low string color
+(`[color] rsmods_extended_range`, on by default). With RSMods 2.0's Separate Note Colors set to Custom, they take its
+first note color instead. The 8th string always uses the mod's own color. The mod reads RSMods' colors when the game
+starts.
+
+With RSMods' Remove Headstock on, the mod's headstock is hidden along with the stock one.
+
+RSMods 2.0's "More than five arrangements" works together with the mod: it adds a scroll bar to the mod's list of
+extra arrangements in Learn a Song.
+
+### Rocksmith Audio Bridge
+
+The Audio Bridge replaces RSMods' `xinput1_3.dll` and installs its own `RSMods\RSMods.exe`. Don't mix its files with
+RSMods 2.0's. That mix crashes the game a few seconds after the main menu, with or without RS Extended Range. Install
+one or the other with its own installer.
 
 ## Troubleshooting
 
-| Problem | What to check |
+| Problem | What to do |
 |---|---|
-| No overlay and no log | `dinput8.dll` and `rsxr.ini` must be in the game folder, beside `Rocksmith2014.exe`. Check the DLL file name and the game build. Make sure that another mod has not replaced `dinput8.dll`. |
-| The log reports patch or site failures | Check that the game is the September 2022 or the Learn & Play build. Keep the log for an issue report. |
-| F9 does nothing, but the log exists | Check `enabled=1` and `hotkey` under `[overlay]`, and the RSMods keybindings. After you change the file, restart the game. |
-| The chart is missing or fails to load | The chart must be a PC plain PSARC in `dlc`, with a CDLC enabler. Plain PSARC loading comes from RS Extended Range (`[psarc] plain=1`, the default) or from an enabler that has it. The log should have a `plain psarc: provided by RSXR` or `plain psarc: provided by the CDLC enabler` line. An enabler with its own plain PSARC support may log `Plain PSARC: pattern not found` when RS Extended Range patched the game first. That is expected. Ask the chart author to check the `ExtendedRange` marker and positional tuning entries for your instrument in the [native format](NATIVE-FORMAT.md). |
-| The chart loads with the wrong number of strings | The chart must be made for your extended instrument. Renaming an ordinary chart does not convert it. After the song loads, check the string count in the overlay or the log. |
-| Stock headstock, or no headstock build | Check that the `.bin` files are next to `dinput8.dll`, and that `headstocks=1` and `selfbuild` is not `0` under `[assets]`. Check the `hsbuild:` lines in the log. For your own model, check `headstock8_file`, and `headstock7_file` for the seven-string model. Also check that the `.dds` textures sit beside the model. Restart after changing asset settings. To retry a build, close the game and rename `rsxr\headstock`. |
-| Wrong gem color on an extra string | Check the `[color]` settings. RSMods custom note colors can override the gem colors. |
-| A song stops after about seven seconds with orange speaker rings | This is a game or audio-device issue. Check your normal Rocksmith audio setup with a six-string song. If you use RS_ASIO, check its settings and log too. |
-| No sound or poor detection on all strings | First check your normal Rocksmith input setup with a six-string song. If you use RS_ASIO, check its settings and log too. |
-| Arrow keys do not select tuner strings | Enter the precision view with Space or by playing a note. |
-| A setting seems ignored | Some changes need a restart or a new tuner session. See [SETTINGS](SETTINGS.md). Edits to the file usually need a restart. |
+| No overlay and no log | Put `dinput8.dll` and `rsxr.ini` next to `Rocksmith2014.exe`. Check the game build, and that no other mod replaced `dinput8.dll`. |
+| The log reports patch or site failures | Check the game build. |
+| F9 does nothing, but the log exists | Check `enabled=1` and `hotkey` under `[overlay]`, then restart. With RSMods 2.0 the overlay may be on F6. Search the log for `overlay: hotkey`. |
+| The chart is missing or fails to load | It must be a PC chart in `dlc`, and you need a CDLC enabler. The log should say `plain psarc: provided by RSXR` or `plain psarc: provided by the CDLC enabler`. If it does, ask the chart author to check the `ExtendedRange` marker and tuning in the [native format](NATIVE-FORMAT.md). |
+| The enabler logs `Plain PSARC: pattern not found` | That's expected when the enabler has its own plain PSARC support and RS Extended Range patched the game first. |
+| Wrong number of strings | The chart must be made for your extended instrument. Renaming an ordinary chart doesn't help. |
+| Stock headstock, or no headstock build | Check that the `.bin` files are next to `dinput8.dll`, that `selfbuild` isn't `0`, and the `hsbuild:` lines in the log. Restart after you change asset settings. To retry a build, close the game and rename `rsxr\headstock`. |
+| Wrong gem color on an extra string | Check the `[color]` settings. RSMods custom note colors can override them. |
+| A song stops after about seven seconds with orange speaker rings, or detection is poor on all strings | That's a game or audio-device problem. Test your audio setup with a normal six-string song. If you use RS_ASIO, check its settings and log. |
+| Arrow keys don't select tuner strings | They only work in the precision view. Press Space or play a note to enter it. |
+| A setting seems ignored | Most edits need a game restart, some a new tuner session. See [SETTINGS](SETTINGS.md). |
 
 > [!TIP]
-> When you report a bug, include the mod version, game build, chart and arrangement, tuning, changed
-> INI settings, other mods, the steps to reproduce, and the relevant lines from `rsxr.log`.
-> Remove personal file paths and don't attach game files. Report it in the
-> [issue tracker](https://github.com/SomeeName/rs-extended-range/issues).
+> Report bugs in the [issue tracker](https://github.com/SomeeName/rs-extended-range/issues). Include the mod
+> version, game build, chart, tuning, changed settings, other mods, the steps and the relevant lines of `rsxr.log`.
+> Remove personal file paths and don't attach game files.
 
 ## Known limitations
 
-| Area | Limitation |
-|---|---|
-| Co-op with an extended bass | When a guitar player is in the song, the bass's low B notes and string are grey, but its string glow, fret wires, scale markers and chord diagram dots use the guitar's B string color. The high C is similar: its notes and string use the B string color, but its glow, fret wires, scale markers and chord diagram dots use the high e color. |
-| Co-op arrangement list | When "Other arrangements" has more than eight arrangements and you scroll, the song length in the header shows an extra digit ("1:001" for "1:00") until you leave the menu. |
-| Riff Repeater | On six-string bass, a note's tail is rarely drawn in another string's color. Pause and resume to fix it. |
-| Game version | The September 2022 build and Learn & Play. |
-| Chord diagrams | Some generic chords from the game's own chord database still show six rows. Highway chords always show the extra strings. |
-| Chord matching | By default, you can miss up to two notes of a seven- or eight-note chord, including the lowest strings. Use `[chords] wide_misses=0` for strict checks. |
-| Tuner | After a seven- or eight-string song, the menu tuner keeps the extra pegs until the guitar returns to six strings. That happens with the next six-string song, or in Session Mode, Guitarcade, Lessons or the technique hub. Arrow keys work only in the precision view. |
-| Tuning names | Tuning names are in English only. The tuning filter has no entries for extended tunings, so those songs show up only under Any Tuning. Not every alternate tuning has its own name for the extended instruments. |
-| Headstock | The in-line model is shown with the game's 6-in-line headstock option (German UI: "6 in Reihe"). With the 3+3 option, a seven- or eight-string guitar shows the same in-line model and pegs. Six-string guitars keep the stock 3+3 headstock. With the reversed string order, headstock strings 1-6 fade out before the posts do. |
-| Colors | Distant gems on the extra strings can blend neighboring colors on some textures. |
+- Tuning names are English only, and not every alternate tuning has its own name for the extended instruments.
+- The tuning filter in Nonstop Play (PAUSENLOS SPIELEN in the German UI) lists only common extended tunings
+  (B Standard, Drop A and A Standard 7Str, F# Standard and E Standard 8Str, B Standard 5Str and 6Str). Songs in
+  other extended tunings show up under Any Tuning.
+- By default you can miss up to two notes of a seven- or eight-note chord. Set `[chords] wide_misses=0` for strict
+  checks.
+- Extended guitars and basses always show the mod's in-line headstock. Six-string guitars and four-string basses
+  keep the headstock you chose.
+- Distant gems on the extra strings can blend neighboring colors on some textures.
 
-> [!NOTE]
-> A few things still need a final release check with a real guitar. These are bends, slides, harmonics and chord
-> techniques on the extra strings, the bend reset after seeking or restarting, and tuner thresholds in low tunings.
+Bends, slides, harmonics and chord techniques on the extra strings, the bend reset after seeking or restarting, and
+tuner thresholds in low tunings haven't had a final check with a real guitar yet.
 
 ## Uninstall
 
 1. Close Rocksmith.
-2. From the game folder, delete `dinput8.dll`, `rsxr.ini`, the four `rsxr_headstock*.bin`
-   files, `rsxr_headstock.LICENSE.md` and the `chord-diagrams` folder.
-   Delete only the files you installed for this mod.
-3. Restore any files you backed up in [step 1](#1-close-the-game-and-back-up).
-4. Move extended charts out of `dlc`, because without RS Extended Range the game doesn't support their extra
-   strings.
-5. If you want, delete `rsxr.log` and the `rsxr` folder with the built headstock.
+2. Delete `dinput8.dll`, `rsxr.ini`, the four `rsxr_headstock*.bin` files, `rsxr_headstock.LICENSE.md` and the
+   `chord-diagrams` folder from the game folder.
+3. Restore the files you backed up in [step 1](#1-close-the-game-and-back-up).
+4. Move extended charts out of `dlc`. Without the mod, the game doesn't support their extra strings.
+5. If you like, delete `rsxr.log` and the `rsxr` folder.
 
-Keep or remove the CDLC enabler, RSMods and RS_ASIO following their own instructions. They are
-separate projects.
+Keep or remove the CDLC enabler, RSMods and RS_ASIO with their own instructions.

@@ -8,7 +8,9 @@
 #include "features/publish/publish_specs.generated.h"
 #include "features/strings/strings.h"
 #include "model/instrument.h"
+#include "model/slots.h"
 #include "model/switches.h"
+#include "platform/config.h"
 #include "platform/fncopy.h"
 #include "platform/log.h"
 #include <windows.h>
@@ -49,12 +51,14 @@ bool Tails(uint8_t* mat) {
 
     const unsigned n = UncheckedRead<unsigned>(det, rsxrp::kDetCount);
 
-    return n >= 6 && n <= 8 && !rsxr::IsBassKind(UncheckedRead<int>(det, rsxr::kDetInstrument));
+    return n >= rsxr::kStockGuitarStrings && n <= rsxr::kMaxGuitarSlots &&
+           !rsxr::IsBassKind(UncheckedRead<int>(det, rsxr::kDetInstrument));
 }
 }  // namespace
 
 void RsxrPublish_ReadIni(const wchar_t* ini) {
-    g_rsxr_publish_trace = GetPrivateProfileIntW(L"debug", L"publish_trace", 0, ini) != 0;
+    g_rsxr_publish_trace = RsxrConfig_ReadSwitch(L"debug", L"publish_trace", false, ini);
+    RsxrPublish_ReadGridFailCount(ini);
 }
 
 void RsxrPublish_Start(bool requested) {

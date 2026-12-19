@@ -62,6 +62,41 @@ unsigned rsxrhead::ReadyCount(uint8_t* ps) {
     return n;
 }
 
+bool rsxrhead::InLineStep(const float (*pos)[3], int n, float step[3]) {
+    constexpr float kTolerance = 0.15f;  // of the step length: the stock frames' pegs are evenly spaced
+
+    if (n < 2) {
+        return false;
+    }
+
+    float len2 = 0.0f;
+
+    for (int i = 0; i < 3; ++i) {
+        step[i] = pos[n - 1][i] - pos[n - 2][i];
+        len2 += step[i] * step[i];
+    }
+
+    if (!(len2 > 1e-6f)) {
+        return false;
+    }
+
+    for (int s = 0; s + 1 < n; ++s) {
+        float off2 = 0.0f;
+
+        for (int i = 0; i < 3; ++i) {
+            const float d = pos[s + 1][i] - pos[s][i] - step[i];
+
+            off2 += d * d;
+        }
+
+        if (!(off2 <= kTolerance * kTolerance * len2)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 unsigned rsxrhead::LoadedCounts(uint8_t* ps) {
     unsigned count = *reinterpret_cast<uint16_t*>(ps + kPegCount);
 

@@ -21,6 +21,9 @@ struct Shape {
     int fingers[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
     int capo = 0;
     bool manifest = false;
+    // The LowB_Color / LowFs_Color values: the 7th and 8th strings' colours (rsxrcolour::ExtraDiagramColours), the
+    // settings' defaults until the hooks read the colour manager.
+    uint32_t colours[2] = {0xA0A0A0, 0xFF66CC};
 };
 
 using Put = void (*)(void*, const char*, int);
@@ -28,6 +31,10 @@ using Put = void (*)(void*, const char*, int);
 void Emit(const Shape& s, Put put, void* ctx);
 bool FromT8(const uint8_t* t8, Shape* out);
 bool MergeManifestT8(const uint8_t* t8, Shape* shape);
+// The Chord Book's Common Chords (the game's chord database, issue #622): the database has six-string shapes only, so
+// on a guitar built with more strings the extra rows are muted (a stock shape leaves them unplayed). Pads a six-column
+// shape to `strings` (7/8). False leaves the shape untouched: any other column count, a six-string guitar or a bass.
+bool PadMuted(Shape* shape, unsigned strings);
 
 constexpr size_t kMovieLimit = 16 * 1024 * 1024;  // largest movie or recipe accepted
 // False leaves out untouched. Only uncompressed owner GFX/FWS movies are supported.
@@ -43,6 +50,8 @@ bool InstallOpenHook(uintptr_t* slot, uintptr_t expect);
 void* OpenHookForTest();
 void SetOpenForTest(void* fn);
 void SetRecipeForTest(int index, const std::vector<uint8_t>& recipe);
+// Replaces the built-guitar string count the Common Chords route reads (null restores the game read).
+void SetBuiltStringsForTest(unsigned (*fn)());
 }  // namespace rsxrdiagram
 
 extern "C" {

@@ -43,3 +43,22 @@ bool rsxr::ReadGameString(const void* string, char* out, size_t cap, bool trunca
 
     return true;
 }
+
+bool rsxr::ClearGameString(void* string) {
+    uint32_t words[6] = {};
+    if (!Rsxr_SafeCopy(words, string, sizeof words)) {
+        return false;
+    }
+
+    const uint32_t address = uint32_t(uintptr_t(string));
+    const uint32_t data = words[5] == address + 0x10 ? address : words[0];
+    if (!data || words[4] < data) {
+        return false;
+    }
+
+    const char terminator = 0;
+    auto* end = static_cast<uint32_t*>(string) + 4;
+
+    return Rsxr_SafeStore(reinterpret_cast<void*>(uintptr_t(data)), &terminator, sizeof terminator) &&
+           Rsxr_SafeStore(end, &data, sizeof data);
+}

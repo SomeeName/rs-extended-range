@@ -219,6 +219,70 @@ TEST(records_synth_mask_filters_bits_and_no_capo) {
     CHECK_EQ(SynthMask(0, 7, 7), 4u);
 }
 
+// Issue #582: two repeated chords with equal stock strings, one palm-muted with string 6 fretted, one with string 6
+// open. Fixup must not let them share a record. Two notes of the same chord still share one.
+TEST(records_same_extended_tech_splits_chords_that_differ_on_string_6) {
+    const uint8_t noCapo = 0xFF;
+    Tech muted[2], open[2], muted2[2];
+
+    muted[0].mask = SynthMask(0x40, 3, noCapo);
+    open[0].mask = SynthMask(0, 0, noCapo);
+    muted2[0].mask = SynthMask(0x40, 3, noCapo);
+
+    const Tech* a[2] = {&muted[0], &muted[1]};
+    const Tech* b[2] = {&open[0], &open[1]};
+    const Tech* c[2] = {&muted2[0], &muted2[1]};
+    const Tech* none[2] = {nullptr, nullptr};
+
+    CHECK(!SameExtendedTech(a, b));
+    CHECK(SameExtendedTech(a, c));
+    CHECK(SameExtendedTech(none, none));
+    CHECK(!SameExtendedTech(a, none));  // a chord on stock strings only vs one with a palm-muted string 6
+
+    // Strings 6/7 silent (fret -1): no technique, the same as a record without strings 6/7.
+    Tech silent[2];
+
+    silent[0].mask = SynthMask(0x40, -1, noCapo);
+    const Tech* d[2] = {&silent[0], &silent[1]};
+
+    CHECK(SameExtendedTech(d, none));
+}
+
+// Catches: string 7, slides, vibrato and bend values ignored by the compare.
+TEST(records_same_extended_tech_compares_every_field) {
+    const float bendA[3] = {1.0f, 1.0f, 0.0f}, bendB[3] = {1.0f, 2.0f, 0.0f};
+    Tech x[2], y[2];
+    const Tech* a[2] = {&x[0], &x[1]};
+    const Tech* b[2] = {&y[0], &y[1]};
+
+    x[1].mask = y[1].mask = 4;
+    CHECK(SameExtendedTech(a, b));
+
+    y[1].mask = 0x40;
+    CHECK(!SameExtendedTech(a, b));
+    y[1].mask = 4;
+
+    y[0].slideTo = 5;
+    CHECK(!SameExtendedTech(a, b));
+    y[0].slideTo = -1;
+
+    y[0].slideUnpitchTo = 5;
+    CHECK(!SameExtendedTech(a, b));
+    y[0].slideUnpitchTo = -1;
+
+    y[0].vibrato = 80;
+    CHECK(!SameExtendedTech(a, b));
+    y[0].vibrato = 0;
+
+    x[0].bends = bendA;
+    x[0].bendCount = 1;
+    y[0].bends = bendB;
+    y[0].bendCount = 1;
+    CHECK(!SameExtendedTech(a, b));
+    y[0].bends = bendA;
+    CHECK(SameExtendedTech(a, b));
+}
+
 // Catches: one half of the eval tails left stale when the record has only a T8 or only a C8.
 TEST(records_eval_tails_from_one_record_clear_the_other_half) {
     static uint8_t eval[0xC28], t8[kT8Size], c8[kC8Size];

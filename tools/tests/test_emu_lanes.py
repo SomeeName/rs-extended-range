@@ -1,4 +1,4 @@
-"""String-6 lane hooks (R2-R6) and the diagnostic stubs (D2, D3, D5): stock for strings 0-5, derived lane for string 6."""
+"""The note head probe R2 (D1) and the diagnostic hooks D2, D3, D5: all of them behave like the stock bytes."""
 
 from __future__ import annotations
 
@@ -24,11 +24,11 @@ from game_requirements import requires_emu
 pytestmark = requires_emu
 
 
-# ---- lane hooks: 2 * cell0 - cell1 for string 6, stock otherwise ---------------------------
+# ---- R2: stock for every string (string 6 reads the native FretGrid cell) -------------------
 
 GRID = DATA + 0x1000
 CELL0 = (10.0, 20.0, 30.0)
-CELL1 = (7.0, 16.0, 25.0)  # one string further in: lane 6 = (13, 24, 35)
+CELL1 = (7.0, 16.0, 25.0)
 
 
 def write_row(emu: Emu, row: int):
@@ -36,7 +36,7 @@ def write_row(emu: Emu, row: int):
     for s in range(6):
         vals = CELL0 if s == 0 else CELL1 if s == 1 else (1.0 + s, 2.0 + s, 3.0 + s)
         emu.uc.mem_write(row + s * 0x4C + 0x3C, struct.pack("<3f", *vals))
-    emu.uc.mem_write(row + 6 * 0x4C + 0x3C, struct.pack("<3f", -99.0, -99.0, -99.0))  # stock string-6 read
+    emu.uc.mem_write(row + 6 * 0x4C + 0x3C, struct.pack("<3f", -99.0, -99.0, -99.0))  # native string-6 cell
 
 
 def run_r2(emu: Emu, string: int):
@@ -71,77 +71,7 @@ def run_r2(emu: Emu, string: int):
 def test_r2_note_head_lane(emus, diag, string):
     stock, patched = emus
     results = [run_r2(emu, string) for emu in (stock, patched)]
-    if string < 6:
-        assert results[1] == results[0]
-    else:
-        assert results[1][0] == pytest.approx(2 * CELL0[2] - CELL1[2])
-        assert results[1][1:] == results[0][1:]
-
-
-@pytest.mark.parametrize("sid,length", [("R3a", 6), ("R3b", 6), ("R3c", 6), ("R4", 7)])
-@pytest.mark.parametrize("string", range(7))
-def test_r3_r4_notefx_and_feedback_position(emus, sid, length, string):
-    stock, patched = emus
-    va = site_va(sid)
-    results = []
-    for emu in (stock, patched):
-        write_row(emu, GRID)
-        esp = STACK + 0x80000
-        emu.uc.mem_write(esp, struct.pack("<I", 0x12345678))  # value for R4's pop esi
-        emu.run(
-            va,
-            va + length,
-            {
-                UC_X86_REG_EAX: GRID,
-                UC_X86_REG_ECX: string * 0x4C,
-                UC_X86_REG_ESP: esp,
-                UC_X86_REG_ESI: 0,
-                UC_X86_REG_EFLAGS: 0x246,
-            },
-        )
-        vec = struct.unpack("<3f", emu.read(emu.uc.reg_read(UC_X86_REG_EAX), 12))
-        top = emu.fpu_top()
-        results.append(
-            (
-                vec,
-                emu.st0(),
-                emu.regs(UC_X86_REG_ESI, UC_X86_REG_ESP)[0:2],
-                emu.regs(UC_X86_REG_EFLAGS)[0] & FLAGS_MASK,
-                top,
-            )
-        )
-    if string < 6:
-        assert results[1] == results[0]
-    else:
-        lane = tuple(2 * a - b for a, b in zip(CELL0, CELL1))
-        assert results[1][0] == pytest.approx(lane)
-        assert results[1][1] == pytest.approx(lane[0])
-        assert results[1][2:] == results[0][2:]
-
-
-@pytest.mark.parametrize("string", range(7))
-def test_r6_lane_offset(emus, string):
-    stock, patched = emus
-    va = site_va("R6")
-    results = []
-    for emu in (stock, patched):
-        write_row(emu, GRID)
-        emu.run(
-            va,
-            va + 6,
-            {
-                UC_X86_REG_EAX: GRID - 0x10,
-                UC_X86_REG_EDI: 0x10,
-                UC_X86_REG_ECX: string * 0x4C,
-                UC_X86_REG_EFLAGS: 0x202,
-            },
-        )
-        results.append((emu.st0(), emu.regs(UC_X86_REG_EAX)[0], emu.regs(UC_X86_REG_EFLAGS)[0] & FLAGS_MASK))
-    if string < 6:
-        assert results[1] == results[0]
-    else:
-        assert results[1][0] == pytest.approx(2 * CELL0[1] - CELL1[1])
-        assert results[1][1:] == results[0][1:]
+    assert results[1] == results[0]
 
 
 # ---- [debug] diagnostics switch: R2 (D1) calls its logger only when it is 1 ----

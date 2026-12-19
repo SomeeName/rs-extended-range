@@ -1,4 +1,4 @@
-// The stock ramps: swap and copy, refusals, sharing, recolour, stale and gone candidates.
+// The stock ramps: painted in place (eagerly and at the bind), refusals, recolour, stale, busy and gone candidates.
 #include "d3d/swap.h"
 #include "d3d/worker.h"
 #include "features/colours/colours.h"
@@ -9,55 +9,188 @@
 
 using namespace rsxrswapfix;
 
-TEST(d3d_recolour_retries_the_same_colours_after_a_failed_write) {
+namespace {
+// A stock candidate on a hooked device, painted by the first bind. Returns it (caller releases).
+IDirect3DTexture9* Painted(IDirect3DDevice9* dev, const std::vector<RsxrImage>& lv, const RsxrSwapCfg& cfg = kCfg) {
+    Begin(cfg);
+    IDirect3DTexture9* stock = rsxrd3d::MakeTex(dev, lv);
+
+    Add(stock);
+    RsxrSwap_InstallOn(dev);
+    dev->SetTexture(1, stock);
+
+    return stock;
+}
+}  // namespace
+
+TEST(d3d_stock_ramp_is_painted_in_place_and_stays_bound) {
+    Device d;
+    if (!rsxrd3d::Have(d)) {
+        return;
+    }
+
+    Capturing cap;
+    IDirect3DTexture9* stock = Painted(d.dev, Stock(1));
+
+    CHECK(Bound(d.dev, 1) == static_cast<IDirect3DBaseTexture9*>(stock));  // never another texture
+    CHECK(RsxrCand_Find(stock)->state == RsxrCandState::Painted);
+    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(stock), Expected(Stock(1))));
+    // The first-sight line: what the ramp is, rows 7 / 15, what the paint did.
+    CHECK(Logged("ramp: note d3d=", "fmt=22 pool=1 levels=1 256x128 usage=00000000"));
+    CHECK(Logged("row 7 (lines 56-63): R ", "row 15 (lines 120-127): R "));
+    CHECK(Logged("painted levels 0-0 (", "lines), read-back ok"));
+    CHECK(Has(Stats(), "paints=1 paint-failures=0"));
+    CHECK_EQ(Refs(stock), 1ul);  // no reference kept
+    End(d.dev);
+    CHECK_EQ(stock->Release(), 0ul);
+}
+
+TEST(d3d_levels_where_the_bands_collide_stay_as_they_were) {
+    Device d;
+    if (!rsxrd3d::Have(d)) {
+        return;
+    }
+
+    for (unsigned levels : {1u, 4u, 9u}) {
+        Capturing cap;
+        IDirect3DTexture9* stock = Painted(d.dev, Stock(levels));
+
+        CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(stock), Expected(Stock(levels))));
+        CHECK(Logged(levels > 1 ? "painted levels 0-1 (" : "painted levels 0-0 ("));
+        End(d.dev);
+        CHECK_EQ(stock->Release(), 0ul);
+    }
+}
+
+TEST(d3d_found_ramp_is_painted_before_its_first_bind) {
     Device d;
     if (!rsxrd3d::Have(d)) {
         return;
     }
 
     Begin();
-    const auto lv = Stock(2);
-    IDirect3DTexture9* stock = rsxrd3d::MakeTex(d.dev, lv);
+    IDirect3DTexture9* stock = rsxrd3d::MakeTex(d.dev, Stock(1));
+    IDirect3DTexture9* other = rsxrd3d::MakeTex(d.dev, Stock(1));
 
     Add(stock);
-    CHECK(RsxrSwap_InstallOn(d.dev));
-    d.dev->SetTexture(0, stock);
-    auto* ours = static_cast<IDirect3DTexture9*>(RsxrCand_Find(stock)->ours);
-    D3DLOCKED_RECT locked{};
-    const HRESULT lockHr = ours->LockRect(0, &locked, nullptr, 0);
+    RsxrSwap_InstallOn(d.dev);
+    d.dev->SetTexture(0, other);  // any bind: the found ramp is painted now
+    CHECK(RsxrCand_Find(stock)->state == RsxrCandState::Painted);
+    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(stock), Expected(Stock(1))));
+    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(other), Stock(1)));  // not a candidate, no RSMods: untouched
+    End(d.dev);
+    other->Release();
+    CHECK_EQ(stock->Release(), 0ul);
+}
 
-    CHECK(SUCCEEDED(lockHr));
-    const RsxrSwapCfg next = {{0x112233, 0xFF8000}};
+TEST(d3d_default_pool_ramp_is_left_as_it_is) {
+    Device d;
+    if (!rsxrd3d::Have(d)) {
+        return;
+    }
+
+    Begin();
+    IDirect3DTexture9* stock = rsxrd3d::MakeTex(d.dev, Stock(1), D3DFMT_X8R8G8B8, D3DPOOL_DEFAULT);
+
+    CHECK(stock != nullptr);
+    if (!stock) {
+        return;
+    }
+
+    Add(stock);
+    RsxrSwap_InstallOn(d.dev);
+    Capturing cap;
+
+    d.dev->SetTexture(1, stock);
+    CHECK(Bound(d.dev, 1) == static_cast<IDirect3DBaseTexture9*>(stock));
+    CHECK(RsxrCand_Find(stock)->state == RsxrCandState::Refused);
+    CHECK(Logged("pool=0", "not painted: pool is not MANAGED"));
+    CHECK(Has(Stats(), "paint-failures=1"));
+    End(d.dev);
+    CHECK_EQ(stock->Release(), 0ul);
+}
+
+TEST(d3d_dxt1_ramp_is_left_as_it_is) {
+    Device d;
+    if (!rsxrd3d::Have(d)) {
+        return;
+    }
+
+    IDirect3DTexture9* stock = nullptr;
+
+    if (FAILED(d.dev->CreateTexture(256, 128, 1, 0, D3DFMT_DXT1, D3DPOOL_MANAGED, &stock, nullptr))) {
+        CHECK(!"DXT1 texture");
+        return;
+    }
+
+    Begin();
+    Add(stock);
+    RsxrSwap_InstallOn(d.dev);
+
+    {
+        Capturing cap;
+
+        d.dev->SetTexture(0, stock);
+        CHECK(RsxrCand_Find(stock)->state == RsxrCandState::Refused);
+        CHECK(Logged("ramp: note", "not painted: DXT ramps are not painted"));
+        CHECK(Bound(d.dev, 0) == static_cast<IDirect3DBaseTexture9*>(stock));
+    }
+
+    End(d.dev);
+    CHECK_EQ(stock->Release(), 0ul);
+}
+
+TEST(d3d_embedded_texture_that_is_no_ramp_is_left_as_it_is) {
+    Device d;
+    if (!rsxrd3d::Have(d)) {
+        return;
+    }
+
+    Begin();
+    IDirect3DTexture9* tex = rsxrd3d::MakeTex(d.dev, Stock(1));  // every line differs: no colour ramp
+    IDirect3DTexture9* ramp = rsxrd3d::MakeTex(d.dev, rsxrfix::UniformStock(1));
+
+    Add(tex, RsxrFamily::Embedded, "(NIF texture)");
+    Add(ramp, RsxrFamily::Embedded, "(NIF ramp)");
+    RsxrSwap_InstallOn(d.dev);
+    Capturing cap;
+
+    d.dev->SetTexture(0, tex);
+    d.dev->SetTexture(0, ramp);
+    CHECK(RsxrCand_Find(tex)->state == RsxrCandState::Refused);
+    CHECK(Logged("not painted: not a colour ramp"));
+    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(tex), Stock(1)));
+    CHECK(RsxrCand_Find(ramp)->state == RsxrCandState::Painted);
+    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(ramp), Expected(rsxrfix::UniformStock(1))));
+    End(d.dev);
+    tex->Release();
+    ramp->Release();
+}
+
+TEST(d3d_recolour_paints_every_ramp_again) {
+    Device d;
+    if (!rsxrd3d::Have(d)) {
+        return;
+    }
+
+    const auto lv = Stock(4);
+    IDirect3DTexture9* stock = Painted(d.dev, lv);
+    IDirect3DTexture9* other = rsxrd3d::MakeTex(d.dev, Stock(1));
+    RsxrSwapCfg next = kCfg;
+
+    next.rgb[0] = 0x123456;
+    next.rgb[1] = 0x654321;
     Capturing cap;
 
     RsxrSwap_RequestRecolour(next.rgb);
-    d.dev->SetTexture(2, nullptr);
-    CHECK(Logged("ramp: recolour of copy", "failed"));
-    // Another identical stock must not share the copy whose repaint failed.
-    IDirect3DTexture9* other = rsxrd3d::MakeTex(d.dev, lv);
-
-    Add(other);
-    d.dev->SetTexture(1, other);
-    auto* current = static_cast<IDirect3DTexture9*>(RsxrCand_Find(other)->ours);
-
-    CHECK(current && current != ours);
-    // A successful current-generation copy must not be repainted when retrying the failed one.
-    D3DLOCKED_RECT currentLocked{};
-    const HRESULT currentHr = current ? current->LockRect(0, &currentLocked, nullptr, 0) : E_FAIL;
-
-    CHECK(SUCCEEDED(currentHr));
-    if (SUCCEEDED(lockHr)) {
-        CHECK(SUCCEEDED(ours->UnlockRect(0)));
-    }
-
-    Lines().clear();
-    RsxrSwap_RequestRecolour(next.rgb);
-    d.dev->SetTexture(2, nullptr);
-    CHECK(Logged("ramp: recoloured 2 copies", "0 failed"));
-    if (current && SUCCEEDED(currentHr)) {
-        CHECK(SUCCEEDED(current->UnlockRect(0)));
-    }
-    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(ours), Expected(lv, next)));
+    d.dev->SetTexture(0, other);  // the next bind on the render thread
+    CHECK(Logged("ramp: new colours 123456 / 654321", "1 stock ramps to paint again"));
+    CHECK(RsxrCand_Find(stock)->state == RsxrCandState::Painted);
+    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(stock), Expected(lv, next)));
+    CHECK(!Logged("painted levels"));    // a repaint logs only failures
+    RsxrSwap_RequestRecolour(next.rgb);  // the same colours again: nothing to do
+    d.dev->SetTexture(0, other);
+    CHECK(Has(Stats(), "paints=2 "));
     End(d.dev);
     CHECK_EQ(other->Release(), 0ul);
     CHECK_EQ(stock->Release(), 0ul);
@@ -84,244 +217,25 @@ TEST(d3d_reconcile_retires_a_refusal_when_the_engine_object_changes) {
     RsxrCand_ResetForTests();
 }
 
-TEST(d3d_swap_binds_our_copy_and_turns_v6_on) {
-    Device d;
-    if (!rsxrd3d::Have(d)) {
-        return;
-    }
-
+TEST(d3d_reconcile_retires_a_painted_ramp_gone_from_the_list_at_once) {
     Begin();
-    const auto lv = Stock(1);
-    IDirect3DTexture9* stock = rsxrd3d::MakeTex(d.dev, lv);
+    void* const tex = reinterpret_cast<void*>(0x10000000);
+    void* const busy = reinterpret_cast<void*>(0x10000100);
 
-    CHECK(stock != nullptr);
-    if (!stock) {
-        return;
-    }
-
-    Add(stock);
-    CHECK(RsxrSwap_InstallOn(d.dev));
+    RsxrCand_Add(tex, RsxrFamily::Note, "note_gradient_map.dds", 0x1000);
+    RsxrCand_Add(busy, RsxrFamily::Additive, "gradient_map_additive.dds", 0x3000);
+    RsxrCand_Find(tex)->state = RsxrCandState::Painted;
+    RsxrCand_Find(busy)->state = RsxrCandState::Busy;
     Capturing cap;
 
-    d.dev->SetTexture(1, stock);
-    IDirect3DBaseTexture9* raw = RawBound(d.dev, 1);
-
-    CHECK(raw != nullptr && raw != static_cast<IDirect3DBaseTexture9*>(stock));
-    IDirect3DTexture9* ours = nullptr;
-
-    if (raw) {
-        raw->QueryInterface(IID_IDirect3DTexture9, reinterpret_cast<void**>(&ours));
-    }
-    CHECK(ours != nullptr);
-
-    if (ours) {
-        D3DSURFACE_DESC a{}, b{};
-
-        stock->GetLevelDesc(0, &a);
-        ours->GetLevelDesc(0, &b);
-        CHECK(a.Width == b.Width && a.Height == b.Height && a.Format == b.Format && b.Pool == D3DPOOL_MANAGED);
-        CHECK_EQ(ours->GetLevelCount(), stock->GetLevelCount());
-        CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(ours), Expected(lv)));
-        ours->Release();
-    }
-
-    CHECK(V6On());
-    CHECK(RsxrCand_Find(stock) && RsxrCand_Find(stock)->state == RsxrCandState::Active);
-    CHECK(Logged("ramp: process note", "fmt=22 256x128 levels=1 pool=1"));
-    CHECK(Logged("ramp: built", "self-check exact=1 v6-pure=1 changed-lines=8"));
-    CHECK(Logged("ramp: V6 ON"));
-    End(d.dev);
-    CHECK_EQ(stock->Release(), 0ul);  // every reference we took is gone again
+    RsxrRamp_Reconcile(RsxrTexWalk{});
+    CHECK(RsxrCand_Find(tex) == nullptr);  // nothing held: no render-thread release step
+    CHECK(Logged("ramp: candidate gone: note", "(painted), slot freed"));
+    CHECK(RsxrCand_Find(busy) != nullptr);  // the render thread is painting it
+    RsxrCand_ResetForTests();
 }
 
-TEST(d3d_levels_1_4_9_are_copied_exactly) {
-    Device d;
-    if (!rsxrd3d::Have(d)) {
-        return;
-    }
-
-    for (unsigned levels : {1u, 4u, 9u}) {
-        Begin();
-        const auto lv = Stock(levels);
-        IDirect3DTexture9* stock = rsxrd3d::MakeTex(d.dev, lv);
-
-        CHECK(stock && stock->GetLevelCount() == levels);
-        if (!stock) {
-            continue;
-        }
-
-        Add(stock);
-        RsxrSwap_InstallOn(d.dev);
-        d.dev->SetTexture(0, stock);
-        RsxrCand* c = RsxrCand_Find(stock);
-
-        CHECK(c && c->state == RsxrCandState::Active);
-        if (c && c->ours) {
-            CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(static_cast<IDirect3DTexture9*>(c->ours)), Expected(lv)));
-        }
-        CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(stock), lv));  // the stock itself is untouched
-        End(d.dev);
-        stock->Release();
-    }
-}
-
-TEST(d3d_default_pool_stock_is_refused_and_v6_stays_off) {
-    Device d;
-    if (!rsxrd3d::Have(d)) {
-        return;
-    }
-
-    Begin();
-    IDirect3DTexture9* stock = rsxrd3d::MakeTex(d.dev, Stock(1), D3DFMT_X8R8G8B8, D3DPOOL_DEFAULT);
-
-    CHECK(stock != nullptr);
-    if (!stock) {
-        return;
-    }
-
-    IDirect3DTexture9* note = rsxrd3d::MakeTex(d.dev, Stock(1));
-
-    Add(stock);
-    Add(note, RsxrFamily::Note, "other/note_gradient_map.dds");
-    RsxrSwap_InstallOn(d.dev);
-    Capturing cap;
-
-    d.dev->SetTexture(1, note);  // an active note alone would turn V6 on
-    d.dev->SetTexture(1, stock);
-    CHECK(RawBound(d.dev, 1) == static_cast<IDirect3DBaseTexture9*>(stock));
-    CHECK(RsxrCand_Find(stock)->state == RsxrCandState::Refused);
-    CHECK(Logged("ramp: refuse note", "pool"));
-    CHECK(V6Off());
-    End(d.dev);
-    note->Release();
-    CHECK_EQ(stock->Release(), 0ul);
-}
-
-TEST(d3d_dxt1_ramp_refused) {
-    Device d;
-    if (!rsxrd3d::Have(d)) {
-        return;
-    }
-
-    IDirect3DTexture9* stock = nullptr;
-
-    if (FAILED(d.dev->CreateTexture(256, 128, 1, 0, D3DFMT_DXT1, D3DPOOL_MANAGED, &stock, nullptr))) {
-        CHECK(!"DXT1 texture");
-        return;
-    }
-
-    Begin();
-    Add(stock);
-    RsxrSwap_InstallOn(d.dev);
-
-    {
-        Capturing cap;
-
-        d.dev->SetTexture(0, stock);
-        CHECK(RsxrCand_Find(stock)->state == RsxrCandState::Refused);
-        CHECK(Logged("ramp: refuse note", "DXT ramps are not copied"));
-        CHECK(RawBound(d.dev, 0) == static_cast<IDirect3DBaseTexture9*>(stock));
-    }
-
-    End(d.dev);
-    CHECK_EQ(stock->Release(), 0ul);
-}
-
-TEST(d3d_identical_stocks_share_one_copy) {
-    Device d;
-    if (!rsxrd3d::Have(d)) {
-        return;
-    }
-
-    Begin();
-    IDirect3DTexture9* a = rsxrd3d::MakeTex(d.dev, Stock(2));
-    IDirect3DTexture9* b = rsxrd3d::MakeTex(d.dev, Stock(2));
-
-    Add(a);
-    Add(b, RsxrFamily::Note, "tail/note_gradient_map.dds");
-    RsxrSwap_InstallOn(d.dev);
-    d.dev->SetTexture(0, a);
-    d.dev->SetTexture(1, b);
-    CHECK(RsxrCand_Find(a)->ours != nullptr && RsxrCand_Find(a)->ours == RsxrCand_Find(b)->ours);
-    CHECK(RawBound(d.dev, 0) == RawBound(d.dev, 1));
-    End(d.dev);
-    CHECK_EQ(a->Release(), 0ul);
-    CHECK_EQ(b->Release(), 0ul);
-}
-
-// Overlay: [color] string6_color live. The next SetTexture on the hooked device repaints the live copy
-// with the new colours, exactly as a first build with them would; unused cached copies are dropped.
-TEST(d3d_recolour_repaints_the_live_copy) {
-    Device d;
-    if (!rsxrd3d::Have(d)) {
-        return;
-    }
-
-    Begin();
-    const auto lv = Stock(4);
-    IDirect3DTexture9* a = rsxrd3d::MakeTex(d.dev, lv);
-
-    Add(a);
-    RsxrSwap_InstallOn(d.dev);
-    d.dev->SetTexture(1, a);
-    IDirect3DBaseTexture9* raw = RawBound(d.dev, 1);
-
-    CHECK(raw != nullptr && raw != static_cast<IDirect3DBaseTexture9*>(a));
-    const RsxrSwapCfg next = {{0x112233, 0xFF8000}};
-
-    RsxrSwap_RequestRecolour(next.rgb);
-    Capturing cap;
-
-    d.dev->SetTexture(2, nullptr);  // any bind on the render thread runs it
-    CHECK(Logged("ramp: recoloured 1 copies to 112233 / FF8000 (0 failed"));
-    IDirect3DTexture9* ours = nullptr;
-
-    if (raw) {
-        raw->QueryInterface(IID_IDirect3DTexture9, reinterpret_cast<void**>(&ours));
-    }
-    CHECK(ours != nullptr);
-
-    if (ours) {
-        CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(ours), Expected(lv, next)));
-        CHECK(!rsxrd3d::SameImages(rsxrd3d::ReadTex(ours), Expected(lv)));
-        ours->Release();
-    }
-
-    CHECK(V6On());
-    RsxrSwapStats st{};
-
-    RsxrSwap_Stats(&st);
-    CHECK(st.installed && st.active == 1 && st.copies == 1 && st.rgb[0] == 0x112233u && st.rgb[1] == 0xFF8000u);
-    // The same colours again: nothing to do.
-    Lines().clear();
-    RsxrSwap_RequestRecolour(next.rgb);
-    d.dev->SetTexture(2, nullptr);
-    CHECK(!Logged("ramp: recoloured"));
-    // A copy built after the change uses the new colours too.
-    IDirect3DTexture9* b = rsxrd3d::MakeTex(d.dev, Stock(2));
-
-    Add(b, RsxrFamily::Note, "tail/note_gradient_map.dds");
-    d.dev->SetTexture(3, b);
-    IDirect3DTexture9* oursB = nullptr;
-
-    if (IDirect3DBaseTexture9* rb = RawBound(d.dev, 3)) {
-        rb->QueryInterface(IID_IDirect3DTexture9, reinterpret_cast<void**>(&oursB));
-    }
-    CHECK(oursB != nullptr);
-
-    if (oursB) {
-        CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(oursB), Expected(Stock(2), next)));
-        oursB->Release();
-    }
-
-    End(d.dev);
-    CHECK_EQ(a->Release(), 0ul);
-    CHECK_EQ(b->Release(), 0ul);
-}
-
-// ---- stale candidates --------------------------------------------------------------------------
-
-TEST(d3d_stale_candidate_is_retired_not_swapped) {
+TEST(d3d_stale_candidate_is_retired_not_painted) {
     Device d;
     if (!rsxrd3d::Have(d)) {
         return;
@@ -336,10 +250,9 @@ TEST(d3d_stale_candidate_is_retired_not_swapped) {
     Capturing cap;
 
     d.dev->SetTexture(1, stock);
-    CHECK(RawBound(d.dev, 1) == static_cast<IDirect3DBaseTexture9*>(stock));
     CHECK(RsxrCand_Find(stock) == nullptr);
     CHECK(Logged("ramp: drop stale note"));
-    CHECK(V6Off());
+    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(stock), Stock(1)));
     CHECK_EQ(Refs(stock), 1ul);  // no reference taken
     End(d.dev);
     stock->Release();
@@ -356,19 +269,18 @@ TEST(d3d_busy_list_lock_leaves_it_pending_until_the_next_bind) {
 
     Add(stock);
     RsxrSwap_InstallOn(d.dev);
-    g_verdict = -1;
+    g_verdict = -1;  // the game holds its list lock
     d.dev->SetTexture(1, stock);
-    CHECK(RawBound(d.dev, 1) == static_cast<IDirect3DBaseTexture9*>(stock));
     CHECK(RsxrCand_Find(stock)->state == RsxrCandState::Pending);
+    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(stock), Stock(1)));
     g_verdict = 1;
     d.dev->SetTexture(1, stock);
-    CHECK(RsxrCand_Find(stock)->state == RsxrCandState::Active);
-    CHECK(V6On());
+    CHECK(RsxrCand_Find(stock)->state == RsxrCandState::Painted);
     End(d.dev);
-    stock->Release();
+    CHECK_EQ(stock->Release(), 0ul);
 }
 
-TEST(d3d_gone_active_candidate_is_released_on_the_render_thread) {
+TEST(d3d_eager_fault_leaves_the_ramp_as_it_is) {
     Device d;
     if (!rsxrd3d::Have(d)) {
         return;
@@ -378,69 +290,20 @@ TEST(d3d_gone_active_candidate_is_released_on_the_render_thread) {
     IDirect3DTexture9* stock = rsxrd3d::MakeTex(d.dev, Stock(1));
     IDirect3DTexture9* other = rsxrd3d::MakeTex(d.dev, Stock(1));
 
-    Add(stock);
-    RsxrSwap_InstallOn(d.dev);
-    d.dev->SetTexture(1, stock);
-    CHECK(V6On() && Refs(stock) == 2ul);  // ours + the candidate's
-    d.dev->SetTexture(1, other);
-    RsxrTexWalk empty;
-
-    RsxrRamp_Reconcile(empty);  // one miss: kept
-    CHECK(RsxrCand_Find(stock) && RsxrCand_Find(stock)->gone == 1);
-    RsxrTexWalk listed;
-    RsxrTexFound f{};
-
-    f.d3d = reinterpret_cast<uintptr_t>(stock);
-    f.obj = 0x1000;
-    f.family = RsxrFamily::Note;
-    listed.found.push_back(f);
-    RsxrRamp_Reconcile(listed);  // listed again: the count restarts
-    CHECK(RsxrCand_Find(stock)->gone == 0);
-    RsxrRamp_Reconcile(empty);
-    RsxrRamp_Reconcile(empty);  // two misses in a row: released at the next SetTexture
-    CHECK(RsxrCand_Find(stock) != nullptr && Refs(stock) == 2ul);
-    Capturing cap;
-
-    d.dev->SetTexture(2, nullptr);
-    CHECK(RsxrCand_Find(stock) == nullptr);
-    CHECK_EQ(Refs(stock), 1ul);
-    CHECK(Logged("ramp: release note", "gone from the engine list"));
-    CHECK(V6Off());  // no active note any more
-    End(d.dev);
-    other->Release();
-    CHECK_EQ(stock->Release(), 0ul);
-}
-
-TEST(d3d_refused_candidate_gone_from_the_list_unblocks_v6) {
-    Device d;
-    if (!rsxrd3d::Have(d)) {
+    CHECK(stock && other);
+    if (!stock || !other) {
         return;
     }
 
-    Begin();
-    IDirect3DTexture9* note = rsxrd3d::MakeTex(d.dev, Stock(1));
-    IDirect3DTexture9* bad = rsxrd3d::MakeTex(d.dev, Stock(1), D3DFMT_X8R8G8B8, D3DPOOL_DEFAULT);
-
-    Add(note);
-    Add(bad, RsxrFamily::Additive, "stem/gradient_map_additive.dds");
-    RsxrSwap_InstallOn(d.dev);
-    d.dev->SetTexture(0, note);
-    d.dev->SetTexture(1, bad);
-    CHECK(V6Off());  // a refused additive keeps V6 off
-    RsxrTexWalk w;
-    RsxrTexFound f{};
-
-    f.d3d = reinterpret_cast<uintptr_t>(note);
-    f.obj = 0x1000;
-    f.family = RsxrFamily::Note;
-    w.found.push_back(f);
-    Capturing cap;
-
-    RsxrRamp_Reconcile(w);  // the refused one is gone from the engine list
-    CHECK(RsxrCand_Find(bad) == nullptr);
-    CHECK(Logged("ramp: candidate gone: additive", "(refused), slot freed"));
-    CHECK(V6On());
+    Add(stock);
+    CHECK(RsxrSwap_InstallOn(d.dev));
+    RsxrSwap_InjectFaultForTests(true);
+    d.dev->SetTexture(0, other);
+    RsxrSwap_InjectFaultForTests(false);
+    CHECK(Bound(d.dev, 0) == static_cast<IDirect3DBaseTexture9*>(other));
+    CHECK(RsxrCand_Find(stock) && RsxrCand_Find(stock)->state == RsxrCandState::Refused);
+    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(stock), Stock(1)));
     End(d.dev);
-    bad->Release();
-    note->Release();
+    CHECK_EQ(stock->Release(), 0ul);
+    other->Release();
 }

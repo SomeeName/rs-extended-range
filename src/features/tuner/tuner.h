@@ -1,5 +1,5 @@
 #pragma once
-#include "model/instrument.h"
+#include "model/slots.h"
 #include "model/switches.h"
 #include <cstdint>
 #include <string>
@@ -115,6 +115,21 @@ constexpr int kStockWrongThreshold = 34;
 
 // The guitar wrong-instrument threshold for a lowest open MIDI: min(34, lowest - 1).
 int WrongThreshold(int lowestOpen);
+
+// The guitar base MIDI UI_PlayerTuner_GetTolerance uses for `string`: the game's table (E A D G B e) for strings 0..5,
+// the 7th / 8th string's standard open note instead of the bass table behind it for 6 / 7.
+int ToleranceBase(int string);
+
+// One extra-string key of a tuning JSON (RsxrString4..7): present, and its offset.
+struct ExtraKey {
+    bool has = false;
+    int offset = 0;
+};
+
+// The stock "tuner needed" compares (0x5B6DA0, 0x5B68F0) read string0..5 only. The extra strings differ when the
+// target has a key the profile's current tuning lacks or holds with another offset. A key only the profile has
+// does not count (a six-string song after a seven-string one).
+bool ExtrasDiffer(const ExtraKey target[4], const ExtraKey profile[4]);
 
 // Colour slot 4 (a bass's low B, a guitar's B string) for a target read now: string 6's grey for an extended bass,
 // unless a guitar's target was read within the last second (co-op reads both players' targets together).

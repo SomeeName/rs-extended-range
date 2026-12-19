@@ -28,6 +28,8 @@ from pathlib import Path
 import capstone
 
 from rsxrlib.pe import load_text
+from rsxrlib.capacity import CAPACITY as N
+from rsxrlib.capacity import STOCK
 from rsxrlib.gen_common import bytes_sites, run
 from rsxrlib.patterns import hexbytes, unique_pattern
 
@@ -35,27 +37,31 @@ REPO = Path(__file__).resolve().parents[1]
 SITES = REPO / "sites.json"
 INC = REPO / "src" / "features" / "fretgrid" / "sites.generated.inc"
 
-CELL, CELL_N = 0x1CC, 0x264  # cell row stride (4 + 6*4C -> 4 + 8*4C)
-WIRE, WIRE_N = 0x1C0, 0x220  # fret-wire row stride (A0 + 6*30 -> A0 + 8*30)
-BASE, BASE_N = 0x2EC0, 0x72A0  # fret-wire base
-SIZE, SIZE_N = 0x72A0, 0xA9E0  # owner allocation / sized free
-DTOR, DTOR_N = 0x5CE0, 0xAA80  # reverse destructor anchor (end of the wire rows + A0)
+FRETS = 26
+CELL, CELL_N = 4 + STOCK * 0x4C, 4 + N * 0x4C  # cell row stride (4 + strings * 4Ch)
+WIRE, WIRE_N = 0xA0 + STOCK * 0x30, 0xA0 + N * 0x30  # fret-wire row stride (A0h + strings * 30h)
+BASE, BASE_N = 0x2EC0, 0x72A0  # fret-wire base: the native wire rows go behind the stock owner
+SIZE, SIZE_N = 0x72A0, 0x72A0 + FRETS * WIRE_N  # owner allocation / sized free
+DTOR, DTOR_N = BASE + FRETS * WIRE + 0xA0, BASE_N + FRETS * WIRE_N + 0xA0  # reverse destructor anchor
+# The native cell rows grow in place into the stock wire rows (+2EC0h .. +5C40h), which the native layout moves out.
+assert 4 + FRETS * CELL_N <= BASE + FRETS * WIRE, f"capacity {N}: the cell rows overrun the stock wire rows"
+assert (CELL, WIRE, DTOR) == (0x1CC, 0x1C0, 0x5CE0)
 SHIFT = CELL - CELL_N  # ApplyOffset displacements relative to the post-incremented row pointer
 
 # (va, old, new, function, role). The value must be one operand (imm or disp) of the instruction at va.
 EDITS = [
     # Rnd_FretGrid_Ctor 0x58F090
-    (0x58F0B5, 6, 8, "58F090 ctor", "cells per row 6 -> 8"),
+    (0x58F0B5, STOCK, N, "58F090 ctor", f"cells per row 6 -> {N}"),
     (0x58F0C5, CELL, CELL_N, "58F090 ctor", "cell row stride"),
     (0x58F0CE, BASE, BASE_N, "58F090 ctor", "wire base"),
-    (0x58F0E5, 6, 8, "58F090 ctor", "wire records per row 6 -> 8"),
+    (0x58F0E5, STOCK, N, "58F090 ctor", f"wire records per row 6 -> {N}"),
     (0x58F125, WIRE, WIRE_N, "58F090 ctor", "wire row stride"),
     # allocation / release of the owner
     (0x592660, SIZE, SIZE_N, "5925F0 guitar ctor", "FretGrid allocation size"),
     (0x5927E6, SIZE, SIZE_N, "592770 guitar release", "FretGrid sized free"),
     # reverse destructor 0x592900
     (0x59294D, DTOR, DTOR_N, "592900 dtor", "wire rows end anchor"),
-    (0x592958, 6, 8, "592900 dtor", "records destroyed per row 6 -> 8"),
+    (0x592958, STOCK, N, "592900 dtor", f"records destroyed per row 6 -> {N}"),
     (0x59295C, WIRE, WIRE_N, "592900 dtor", "wire row stride"),
     # build 0x58F8A0
     (0x58F93D, CELL, CELL_N, "58F8A0 build", "cell row stride"),
@@ -66,11 +72,11 @@ EDITS = [
     # unload 0x58F5E0 / row unload 0x58E5F0
     (0x58F643, WIRE, WIRE_N, "58F5E0 unload", "wire row stride"),
     (0x58F649, BASE, BASE_N, "58F5E0 unload", "wire base"),
-    (0x58E5FD, 6, 8, "58E5F0 row unload", "records per row 6 -> 8"),
+    (0x58E5FD, STOCK, N, "58E5F0 row unload", f"records per row 6 -> {N}"),
     # flush 0x58FEF0 / row flush 0x58E730
     (0x58FF36, BASE, BASE_N, "58FEF0 flush", "wire base"),
     (0x58FF51, WIRE, WIRE_N, "58FEF0 flush", "wire row stride"),
-    (0x58E746, 6, 8, "58E730 row flush", "records per row 6 -> 8"),
+    (0x58E746, STOCK, N, "58E730 row flush", f"records per row 6 -> {N}"),
     # 0x590460 wrapper
     (0x59048E, BASE, BASE_N, "590460 wrapper", "wire base"),
     (0x5904A3, WIRE, WIRE_N, "590460 wrapper", "wire row stride"),

@@ -35,7 +35,7 @@ FNS = [
         arrays=False,
         edits={
             0x4E58E7: ("bytes", "05 4C 13 00 00", "05 C8 13 00 00"),
-            0x4E58EE: ("bytes", "0F BF 4E 44", "0F BF 4E 58"),
+            0x4E58EE: ("call", "g_rsxr_callin_PUBTOLow", 7),  # ECX = tuning, EAX = open MIDI of the lowest string
         },
     ),
 ]

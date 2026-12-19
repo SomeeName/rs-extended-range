@@ -8,14 +8,13 @@
 #include <cstring>
 
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_native_colours = 0;
-extern "C" __declspec(dllexport) float g_rsxr_v6[2] = {0.0f, 0.0f};
+extern "C" __declspec(dllexport) float g_rsxr_v6[2] = {kRsxrV6[0], kRsxrV6[1]};
 extern "C" __declspec(dllexport) float g_rsxr_fx_rgb[6] = {};
 
 namespace {
 using rsxrcolour::g_colour;
 using rsxrcolour::kStates;
-// The states whose entries are texture rows (UV), not colours (PublishExtraUV).
-constexpr uint32_t kUvStates[] = {15, 17, 21};
+using rsxrcolour::kWidth;
 
 using rsxrmem::UncheckedField;
 
@@ -29,7 +28,7 @@ bool PerString(int state) {
 }
 
 uint32_t NativeUV(uint32_t mode, uint32_t state, uint32_t slot) {
-    return rsxrcolour::kUV + 4 * ((mode * kStates + state) * 8 + slot);
+    return rsxrcolour::kUV + 4 * ((mode * kStates + state) * kWidth + slot);
 }
 
 // CONFIRMED RSMods GetStringColor uses the stock state*6/mode*168 layout.
@@ -119,15 +118,12 @@ void PublishExtraRgb(uint8_t* mgr, uint32_t mode, float dim) {
 }
 
 void PublishExtraUV(uint8_t* mgr, uint32_t mode) {
-    // Authored texture rows, never extrapolate UV or change denominators: string 6 uses the recoloured V6 band,
-    // string 7 the V7 band painted with it (string7_color); without the bands both borrow a stock row.
-    const bool bands = g_rsxr_v6[mode] != 0.0f;
-
-    for (uint32_t state : kUvStates) {
-        UncheckedField<float>(mgr, NativeUV(mode, state, 6)) =
-            bands ? g_rsxr_v6[mode] : UncheckedField<float>(mgr, NativeUV(mode, state, 0));
-        UncheckedField<float>(mgr, NativeUV(mode, state, 7)) =
-            bands ? kRsxrV7[mode] : UncheckedField<float>(mgr, NativeUV(mode, state, 5));
+    // Authored texture rows, never extrapolate UV or change denominators: string 6 always uses its V6 band and
+    // string 7 its V7 band, from the first publication on. Until a ramp's bands are painted they show that ramp's
+    // row 7 / 15 (the bands lie inside it).
+    for (uint32_t state : rsxrcolour::kBandStates) {
+        UncheckedField<float>(mgr, NativeUV(mode, state, 6)) = kRsxrV6[mode];
+        UncheckedField<float>(mgr, NativeUV(mode, state, 7)) = kRsxrV7[mode];
     }
 
     // Wire UV denominator 6; scale-marker state14 is an index, not RGB.
@@ -158,7 +154,7 @@ void SwapBassLowB(uint8_t* mgr) {
                 UncheckedField<float*>(mgr, rsxrcolour::PtrOffset(mode, state, 6));
         }
 
-        for (uint32_t state : kUvStates) {
+        for (uint32_t state : rsxrcolour::kBandStates) {
             if (highC) {
                 rsxrcolour::PutBits(mgr, NativeUV(mode, state, 5), g_colour.savedUV[0][mode][state]);
             }
@@ -203,6 +199,42 @@ void RestoreBassSlots(uint8_t* mgr) {
 
 bool rsxrcolour::BassSongSwap() {
     return *static_cast<volatile bool*>(&g_colour.bassSwapped);
+}
+
+// Each slot only while its entry still holds what the swap wrote (as RestoreBassSlots): an entry the game's table
+// build rewrote since is the stock one already, and the stock push read it.
+bool rsxrcolour::GuitarDiagramColours(const uint8_t* mgr, uint32_t out[2]) {
+    if (!mgr || !BassSongSwap() || mgr != g_colour.swappedMgr) {
+        return false;
+    }
+
+    const uint32_t mode = ModeOf(mgr, 0);
+
+    if (mode >= kModes) {
+        return false;
+    }
+
+    bool any = false;
+
+    for (uint32_t k = 0; k < 2; ++k) {
+        const float* saved = g_colour.savedPtr[k][mode][kStateEnabled];
+
+        if (saved && GetRGB(mgr, mode, kStateEnabled, 4 + k) == g_colour.swappedPtr[k][mode][kStateEnabled]) {
+            out[k] = DiagramRgb(saved);
+            any = true;
+        } else if (const float* now = GetRGB(mgr, mode, kStateEnabled, 4 + k)) {
+            out[k] = DiagramRgb(now);
+        } else {
+            return false;
+        }
+    }
+
+    return any;
+}
+
+bool rsxrcolour::GuitarDiagramColours(uint32_t out[2]) {
+    return g_rsxr_native_colours &&
+           GuitarDiagramColours(static_cast<const uint8_t*>(ExistingManager(g_rsxr_colormgr)), out);
 }
 
 void rsxrcolour::SetBassLowB(bool on) {
@@ -290,4 +322,18 @@ void rsxrcolour::Publish(uint8_t* mgr) {
     if (g_colour.bassLowB) {
         SwapBassLowB(mgr);
     }
+}
+
+uint32_t rsxrcolour::ExtraUVBits(uint32_t row, uint32_t slot, uint32_t slot0Bits) {
+    const uint32_t mode = row / kStates, state = row % kStates;
+    if (mode >= kModes || !IsBandState(state) || (slot != 6 && slot != 7)) {
+        return slot0Bits;
+    }
+
+    const float v = slot == 6 ? kRsxrV6[mode] : kRsxrV7[mode];
+    uint32_t bits;
+
+    std::memcpy(&bits, &v, sizeof bits);
+
+    return bits;
 }

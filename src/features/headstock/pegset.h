@@ -2,6 +2,7 @@
 #include "features/colours/colours.h"
 #include "features/headstock/headstock.h"
 #include "model/instrument.h"
+#include "model/slots.h"
 #include <cstdint>
 
 // The headstock's tuning pegs as a native N-slot PegSet (docs/ARCHITECTURE.md): its layout and the
@@ -52,7 +53,7 @@ constexpr uint32_t kSlotLocator = 0x08;
 constexpr uint32_t kSlotRgb = 0x10;
 constexpr uint32_t kSlotNamed = 0x1C;
 constexpr int kStockSlots = 6;
-constexpr int kCapacity = 8;
+constexpr int kCapacity = int(rsxr::kStringCapacity);
 
 constexpr uint32_t kStockColours = 0xFC;  // pegColor[6] x 10h, where the stock ctor writes it
 constexpr uint32_t kColours = 0x14C;      // pegColor[8] x 10h
@@ -135,6 +136,11 @@ uint32_t LoadCount(uint32_t strings, bool native, bool headOn, uint32_t pegLoad,
 // The active count N5 raises a loaded native PegSet to: the stock six plus every consecutive extra slot up to
 // the loaded count that is taken, has its entity and sits on a locator. 6 = nothing to raise.
 unsigned ReadyCount(uint8_t* pegset);
+// Stock frames have locators only for their stock pegs (6 guitar, 4 bass). On an in-line frame (the `n` locators'
+// world positions `pos` evenly spaced on one line, as on the stock in-line frames) `step` = the step from the
+// second-to-last locator to the last, one more peg past the tip. False for any other layout (3+3 or 2+2 frames, the
+// extra pegs have no natural seat there) and for n < 2.
+bool InLineStep(const float (*pos)[3], int n, float step[3]);
 // What PSL2 does to the counts: loaded = active count after the stock load; a guitar that loaded
 // 7 starts with 6 active. Returns the active count.
 unsigned LoadedCounts(uint8_t* pegset);

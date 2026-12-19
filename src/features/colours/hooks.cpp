@@ -25,8 +25,12 @@ void RsxrColour_Start(RsxrColourConfig& cfg) {
     // Inspect the installed RSMods proxy without depending on its load order; keep saved colours intact.
     rsxrrsmods::Init();
     uint32_t effectiveRgb[2] = {cfg.string6Rgb, cfg.string6RgbCb};
+    uint32_t gemRgb[2] = {cfg.string6Rgb, cfg.string6RgbCb};
 
     rsxrrsmods::Resolve(rsxrrsmods::Cached(), cfg.rsmodsExtendedRange, effectiveRgb);
+    rsxrrsmods::Resolve(rsxrrsmods::CachedGem(), cfg.rsmodsExtendedRange, gemRgb);
+    cfg.gem6Rgb = gemRgb[0];
+    cfg.gem6RgbCb = gemRgb[1];
     cfg.string6Rgb = effectiveRgb[0];
     cfg.string6RgbCb = effectiveRgb[1];
     rsxrcolour::SetPalette(effectiveRgb);
@@ -35,6 +39,9 @@ void RsxrColour_Start(RsxrColourConfig& cfg) {
     rsxrcolour::SetPalette8(rgb8);  // the eighth string ([color] string7_color)
     RsxrLog("colour: RSMods Extended Range automatic=%d available=%d effective=%06X/%06X", cfg.rsmodsExtendedRange,
             rsxrrsmods::Cached().valid, unsigned(cfg.string6Rgb), unsigned(cfg.string6RgbCb));
+    // CachedGem is Cached itself unless RSMods 2.0's custom note colours apply.
+    RsxrLog("colour: RSMods custom note colours available=%d note gems=%06X/%06X",
+            int(&rsxrrsmods::CachedGem() != &rsxrrsmods::Cached()), unsigned(cfg.gem6Rgb), unsigned(cfg.gem6RgbCb));
     // RSMods' custom string colours leave a pure red string's glow outline near black (Rsxr_GlowFixPtr).
     g_rsxr_glow_fix = rsxrrsmods::CustomGlow() ? 1 : 0;
     RsxrLog("colour: RSMods custom glow correction=%u", unsigned(g_rsxr_glow_fix));
@@ -131,21 +138,25 @@ void RsxrColour_LogPatchRefusal() {
 // ---- ColourManager mid-hooks (CMINIT / CMBUILD: hooks_publish.cpp)
 
 void __cdecl RsxrColour_CMUV(RsxrMid::Context& c) {
-    // 518BC0: ST0 equals the bits in [EBP+14h], EAX=(mode*28+state)*8.
-    // Replace first FST via integer store and skip it; preserve the x87 stack.
+    // 518BC0: ST0 equals the bits in [EBP+14h], EAX=(mode*28+state)*8 (the native row width).
+    // Replace first FST via integer store and skip it; preserve the x87 stack. Slots 6/7 get the extra strings' own
+    // bands in the texture-row states from this first write on, slot 0's bits elsewhere (ExtraUVBits).
     auto* mgr = reinterpret_cast<uint8_t*>(c.ecx);
     const uint32_t bits = *reinterpret_cast<const uint32_t*>(c.ebp + 0x14);
+    const uint32_t row = c.eax / rsxrcolour::kWidth;
 
-    for (uint32_t slot : {0u, 6u, 7u}) {
-        rsxrcolour::PutBits(mgr, rsxrcolour::kUV + 4 * (c.eax + slot), bits);
+    rsxrcolour::PutBits(mgr, rsxrcolour::kUV + 4 * c.eax, bits);
+
+    for (uint32_t slot : {6u, 7u}) {
+        rsxrcolour::PutBits(mgr, rsxrcolour::kUV + 4 * (c.eax + slot), rsxrcolour::ExtraUVBits(row, slot, bits));
     }
 
     c.jump = Rsxr_GameVA(0x518BC7);
 }
 
 void __cdecl RsxrColour_CMIX(RsxrMid::Context& c) {
-    // 518CA4: EDX=mode*28+14. Replace LEA *3 / ADD *2 with index*8.
-    c.eax = c.edx * 8;
+    // 518CA4: EDX=mode*28+14. Replace LEA *3 / ADD *2 with index * the native row width.
+    c.eax = c.edx * rsxrcolour::kWidth;
     const uint32_t bits = *reinterpret_cast<const uint32_t*>(c.ebp + 0xC);
     auto* mgr = reinterpret_cast<uint8_t*>(c.ecx);
 

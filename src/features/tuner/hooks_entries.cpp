@@ -2,6 +2,7 @@
 // they run in the tuner only, a few calls per frame (the copy dispatch logs and repairs sessions, AT reads the clock).
 // Converted from naked stubs (refactor step 7 batch 5, frozen at 9c0e44f, tools/tests/test_midhook_features.py).
 //   TU8H TU8C TU8A  entry dispatch of three GuitarStrings readers: the native copy or the original
+//   TU8TD           tuner teardown 0x5AF080: the extra native strings' highlight cleared
 //   TS8*            entry dispatch of the 21 UI_PlayerTuner method copies (ids in tuner8s_ids.generated.h)
 //   TU8INIT         session constructor tail: the capacity-8 storage of a new session
 //   TU8FREE         sized deleting destructor: the session's real size (380h for a native one)
@@ -54,6 +55,12 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_TU8H(Context& c) {
 // TU8C 0x5B0810: session in ESI (`ret`).
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_TU8C(Context& c) {
     ReaderEntry(c, 1, c.esi);
+}
+
+// TU8TD - 0x5AF0D5 in the tuner teardown 0x5AF080, after its highlight loop over the stock count (ESI = session): the
+// extra native strings lose their highlight too. The replay `mov eax,[esi+2Ch]; mov edi,[eax+0Ch]` then runs.
+extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_TU8TD(Context& c) {
+    RsxrTuner8_ClearExtraHighlights(Ptr(c.esi));
 }
 
 // TU8A 0x7E7140: StringAction in ECX (`ret 8`).

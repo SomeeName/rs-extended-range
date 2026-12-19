@@ -14,6 +14,7 @@ RSXR_TU8S_SPECS(RSXR_TS8_DECL)  // hooks_entries.cpp
 void Rsxr_Mid_TU8H(RsxrMid::Context&);
 void Rsxr_Mid_TU8C(RsxrMid::Context&);
 void Rsxr_Mid_TU8A(RsxrMid::Context&);
+void Rsxr_Mid_TU8TD(RsxrMid::Context&);
 void Rsxr_Mid_TU8INIT(RsxrMid::Context&);
 void Rsxr_Mid_TU8FREE(RsxrMid::Context&);
 void Rsxr_Mid_AT(RsxrMid::Context&);
@@ -35,6 +36,7 @@ namespace {
 const RsxrHook kSessionHooks[] = {Rsxr_Mid("TU8H", &Rsxr_Mid_TU8H).Gate(kRsxrGateTuner),
                                   Rsxr_Mid("TU8C", &Rsxr_Mid_TU8C).Gate(kRsxrGateTuner),
                                   Rsxr_Mid("TU8A", &Rsxr_Mid_TU8A).Gate(kRsxrGateTuner),
+                                  Rsxr_Mid("TU8TD", &Rsxr_Mid_TU8TD).Gate(kRsxrGateTuner),
                                   Rsxr_Site("TU8ALLOC").Gate(kRsxrGateTuner),
                                   Rsxr_Mid("TU8INIT", &Rsxr_Mid_TU8INIT).Gate(kRsxrGateTuner),
                                   Rsxr_Mid("TU8FREE", &Rsxr_Mid_TU8FREE, &g_rsxr_resume_TU8FREE).Gate(kRsxrGateTuner),
@@ -51,6 +53,9 @@ const RsxrHook kCoreHooks[] = {
     Rsxr_Mid("TS", &Rsxr_Mid_TS),
     Rsxr_Ref("X_WTHR", &g_rsxr_wrong_const),
     Rsxr_Mid("W", &Rsxr_Mid_W),
+    Rsxr_Mid("GT", &Rsxr_Mid_GT, &g_rsxr_resume_GT).Light(),
+    Rsxr_Mid("TE1", &Rsxr_Mid_TE1, &g_rsxr_resume_TE1, &g_rsxr_target_TE1),
+    Rsxr_Mid("TE2", &Rsxr_Mid_TE2, &g_rsxr_resume_TE2, &g_rsxr_target_TE2),
     Rsxr_Mid("AT", &Rsxr_Mid_AT),
     Rsxr_WrapRow(Rsxr_Site("TJ"), kRsxrWrapTJ, &Rsxr_Mid_TJBefore, &Rsxr_Mid_TJ),
     Rsxr_WrapRow(Rsxr_Site("TU"), kRsxrWrapTU, &Rsxr_Mid_TUBefore, &Rsxr_Mid_TU),
@@ -58,6 +63,10 @@ const RsxrHook kCoreHooks[] = {
     Rsxr_WrapRow(Rsxr_Site("TN"), kRsxrWrapTN, &Rsxr_Mid_TNBefore, &Rsxr_Mid_TN),
     Rsxr_WrapRow(Rsxr_Site("TSUM"), kRsxrWrapTSUM, &Rsxr_Mid_TSUMBefore, &Rsxr_Mid_TSUM),
     Rsxr_Mid("TFLT", &Rsxr_Mid_TFLT, nullptr, &g_rsxr_target_TFLT).After(),
+    Rsxr_Ref("X_VSTRINS", &g_rsxr_fn_vstrins),
+    Rsxr_Ref("X_VINTGROW", &g_rsxr_fn_vintgrow),
+    Rsxr_Mid("TFLL", &Rsxr_Mid_TFLL),
+    Rsxr_Mid("TFLM", &Rsxr_Mid_TFLM, &g_rsxr_resume_TFLM),
     Rsxr_Ref("X_STRCON", &g_rsxr_fn_strcon),
     Rsxr_Ref("X_STRASG", &g_rsxr_fn_strasg),
     Rsxr_Ref("X_LOC", &g_rsxr_fn_loc),

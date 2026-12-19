@@ -161,6 +161,10 @@ int Rsxr_ParseHotkey(const char* text) {
         c = char(std::toupper(static_cast<unsigned char>(c)));
     }
 
+    if (t.size() > 3 && t.compare(0, 3, "VK_") == 0) {
+        t.erase(0, 3);  // RSMods' spelling: VK_F9, VK_OEM_PLUS
+    }
+
     if (t.empty()) {
         return 0;
     }
@@ -190,9 +194,18 @@ int Rsxr_ParseHotkey(const char* text) {
         const char* name;
         int vk;
     } kNames[] = {
-        {"INSERT", VK_INSERT},   {"DELETE", VK_DELETE}, {"HOME", VK_HOME},   {"END", VK_END},
-        {"PGUP", VK_PRIOR},      {"PGDN", VK_NEXT},     {"PAUSE", VK_PAUSE}, {"SCROLL", VK_SCROLL},
-        {"NUMLOCK", VK_NUMLOCK}, {"OEM_3", VK_OEM_3},
+        {"INSERT", VK_INSERT},       {"DELETE", VK_DELETE},
+        {"HOME", VK_HOME},           {"END", VK_END},
+        {"PGUP", VK_PRIOR},          {"PGDN", VK_NEXT},
+        {"PAUSE", VK_PAUSE},         {"SCROLL", VK_SCROLL},
+        {"NUMLOCK", VK_NUMLOCK},     {"PRIOR", VK_PRIOR},
+        {"NEXT", VK_NEXT},           {"OEM_1", VK_OEM_1},
+        {"OEM_2", VK_OEM_2},         {"OEM_3", VK_OEM_3},
+        {"OEM_4", VK_OEM_4},         {"OEM_5", VK_OEM_5},
+        {"OEM_6", VK_OEM_6},         {"OEM_7", VK_OEM_7},
+        {"OEM_8", VK_OEM_8},         {"OEM_102", VK_OEM_102},
+        {"OEM_PLUS", VK_OEM_PLUS},   {"OEM_COMMA", VK_OEM_COMMA},
+        {"OEM_MINUS", VK_OEM_MINUS}, {"OEM_PERIOD", VK_OEM_PERIOD},
     };
 
     for (const auto& k : kNames) {

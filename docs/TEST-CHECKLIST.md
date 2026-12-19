@@ -5,12 +5,14 @@
 [Contributing](../CONTRIBUTING.md) · [Development](DEVELOPMENT.md) · [Architecture](ARCHITECTURE.md) · [Extension block](architecture/extension-block.md) · [Chart tools](release/CHART-TOOLS.md) · [Releasing](RELEASING.md) · **Test checklist** · [Agents](../AGENTS.md)
 
 Run this checklist after the gates in [RELEASING.md](RELEASING.md) pass. Use a copy of the game folder that you can
-restore (see [docs/agents/docs-and-testing.md](agents/docs-and-testing.md#in-game-testing)). Each item says what to do,
-then what to expect. If the docs do not define the expected result, the item says "check that", and you record what you see.
+restore (see [docs/agents/docs-and-testing.md](agents/docs-and-testing.md#in-game-testing)).
+
+Each item says what to do, then what to expect. If the docs don't define the expected result, the item says "check
+that". Then record what you see.
 
 ## Already covered by the smoke test
 
-The maintainer's workspace script `scripts/smoke.py` (not in this repository) does these checks:
+The maintainer's workspace script `scripts/smoke.py` does these checks. It is not in this repository.
 
 - It plays a seven-string and a six-string test song to their natural end.
 - It takes frames of the seven- and six-string visual charts.
@@ -31,15 +33,16 @@ Run it first, and do not repeat those checks here.
    the log has `assetload: self-built left-handed 7-peg model in use`. Later starts load the file.
 4. **Bass**: play a bass arrangement, a seven-string song, then bass again. Check that the guitar
    rebuilds each time, and that bass shows four strings with no seventh string.
-5. **Eight strings**: play an eight-string chart, then a seven-string one. Expect eight string lines and the 8-peg
-   headstock, then seven lines and the 7-peg headstock. The shipped `rsxr.ini` has no `[neck] eight` key.
-   Then **extended bass**: play a five-string bass chart, then a six-string one, then a four-string one. Expect five
-   strings with the low B, then six with the low B and high C. Each has its own in-line headstock, and notes on the
-   extra strings are detected. Then expect the stock four strings with the headstock chosen in the game options.
+5. **Eight strings and extended bass**:
+   - Play an eight-string chart, then a seven-string one. Expect eight string lines and the 8-peg headstock, then
+     seven lines and the 7-peg headstock. The shipped `rsxr.ini` has no `[neck] eight` key.
+   - Play a five-string bass chart, then a six-string one, then a four-string one. Expect five strings with the
+     low B, then six with the low B and high C. Each has its own in-line headstock, and notes on the extra strings
+     are detected. Last, expect the stock four strings with the headstock chosen in the game options.
 6. **Colorblind mode**: turn it on in the game options and play a seven-string song. Expect the seventh
    string in `string6_color_cb` (gems, line, glow, tuner).
-7. **Reversed string order**: turn it on. Expect the highway, fret bars and floor bars to follow it. Known issue:
-   headstock strings 1-6 fade out before the posts.
+7. **Reversed string order**: turn it on. Expect the highway, fret bars and floor bars to follow it. The headstock
+   strings, the 7th and 8th included, reach their posts, and the nut still covers their ends.
 
 ## Headstocks (pegs and glow)
 
@@ -57,9 +60,10 @@ Run it first, and do not repeat those checks here.
 13. **Custom string colors on, mode 2**: set colors in `RSMods.ini`. Expect seventh-string notes in the
     seventh string's color (not grey or white) and the glow in sync with the selected tuner peg.
 14. **Custom string colors off**: expect the stock string colors and `string6_color` for string 7.
-15. **ExtendedRange=on**: with `[color] rsmods_extended_range=1`, expect low B `00C68E` in both color modes (in
-    custom mode: a valid `string0_CB`). Set it to `0` in the overlay. Expect `string6_color` and
-    `string6_color_cb`, with the saved values unchanged. RSMods changes need a game restart.
+15. **ExtendedRange=on**: RSMods changes need a game restart.
+    - With `[color] rsmods_extended_range=1`, expect low B `00C68E` in both color modes. In custom mode this needs
+      a valid `string0_CB`.
+    - Set it to `0` in the overlay. Expect `string6_color` and `string6_color_cb`, with the saved values unchanged.
 16. **Pure red low E** (for example `800000`, custom colors): expect a bright red glow outline when the
     low E is active. The log has `colour: RSMods custom glow correction=1`.
 17. **Rainbow colors**: check that strings, colorblind mode, pegs and fret numbers take the right colors.
@@ -88,7 +92,7 @@ Run it first, and do not repeat those checks here.
 
 ## F9 overlay
 
-26. **Open and close** with F9 (a changed `hotkey` needs a restart). With the overlay open, click, scroll and type
+26. **Open and close** with F9. A changed `hotkey` needs a restart. With the overlay open, click, scroll and type
     in it during a song and in a menu. Expect none of it to reach the game: no menu action, no pause, no note.
 27. **Tabs**: open every player tab, then **Advanced** and its Status, Colour, Neck, Tuner, Debug, Window and Log
     tabs. Check that each opens.

@@ -3,6 +3,7 @@
 #include "features/publish/publish.h"
 #include "features/strings/strings.h"
 #include "model/instrument.h"
+#include "model/slots.h"
 #include "platform/field.h"
 #include "platform/log.h"
 
@@ -27,7 +28,8 @@ void RsxrSong_WidenDetector(void* session, void* detector, const RsxrInt16Vec* v
 
     // Integer range checks avoid undefined pointer subtraction for malformed vectors.
     const uintptr_t begin = reinterpret_cast<uintptr_t>(v->begin), end = reinterpret_cast<uintptr_t>(v->end);
-    if (!begin || end < begin || (end - begin) % sizeof(int16_t) || end - begin > 8 * sizeof(int16_t)) {
+    if (!begin || end < begin || (end - begin) % sizeof(int16_t) ||
+        end - begin > rsxr::kStringCapacity * sizeof(int16_t)) {
         return;
     }
 
@@ -73,7 +75,7 @@ void RsxrSong_WidenDetector(void* session, void* detector, const RsxrInt16Vec* v
         return;
     }
 
-    int16_t tuning[8] = {};
+    int16_t tuning[rsxr::kStringCapacity] = {};
 
     for (size_t i = 0; i < n; ++i) {
         tuning[i] = v->begin[i];

@@ -6,7 +6,7 @@
 #include <cstring>
 
 namespace rsxrpubgrid {
-// The callers pass a string below the count, and a count of 6, 7 or 8.
+// The callers pass a string below the count, and a guitar count from 6 up to the slots.
 unsigned PhysicalRank(unsigned s, unsigned n) {
     if (n <= 6) {
         return s;
@@ -15,12 +15,12 @@ unsigned PhysicalRank(unsigned s, unsigned n) {
     return unsigned(rsxr::NativeIndex(false, int(n), int(s)));
 }
 
+// The slot of the thickest (`first`) or thinnest string of an `n`-string instrument; a count the slot order does not
+// describe keeps slot order (0 / n - 1).
 unsigned PhysicalEdge(unsigned n, bool first, bool bass) {
-    if (bass && n >= 4 && n <= 6) {
-        return first ? (n > 4 ? 4u : 0u) : (n == 6 ? 5u : 3u);
-    }
+    const int slot = rsxr::SlotOrder(bass, int(n), first ? 0 : int(n) - 1);
 
-    return first && n > 6 ? n - 1 : first ? 0 : n > 6 ? 5 : n - 1;
+    return slot >= 0 ? unsigned(slot) : first ? 0u : n - 1;
 }
 
 unsigned FingerRank(unsigned s, unsigned n, bool bass) {
@@ -94,7 +94,7 @@ float BarreEntityScale(int span, float gap, float clipGap) {
 }
 
 int GetCellPos(const uint8_t* grid, unsigned n, unsigned fret, unsigned k, unsigned s, float* out) {
-    if (!grid || !out || n > 8 || !n || fret < 1 || fret > 26 || k > 2 || s >= n) {
+    if (!grid || !out || n > rsxrfg::kCapacity || !n || fret < 1 || fret > 26 || k > 2 || s >= n) {
         return 0;
     }
 

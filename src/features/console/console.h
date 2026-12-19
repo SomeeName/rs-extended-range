@@ -13,6 +13,9 @@ void RsxrConsole_Start(const wchar_t* iniPath);
 
 // Pure helper (exposed for tests): the input mode with QuickEdit off, everything else unchanged.
 DWORD RsxrConsole_QuickEditOffMode(DWORD mode);
+// [window] console_quickedit_off as read at startup: missing or invalid = 1 (QuickEdit off, the safe side, like
+// [debug] log_redact), 0 = console left stock. An invalid value is logged.
+bool RsxrConsole_QuickEditOffSetting(const wchar_t* iniPath);
 
 // [window] console_quickedit_off (overlay and template).
 struct RsxrSetTable;

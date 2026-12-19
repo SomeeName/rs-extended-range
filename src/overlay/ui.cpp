@@ -5,6 +5,7 @@
 #include "imgui.h"
 #include "model/status.h"
 #include "model/tuning.h"
+#include "overlay/hotkey.h"
 #include "platform/log.h"
 #include "platform/settings.h"
 #include "platform/uilayout.h"
@@ -52,16 +53,6 @@ static_assert(kLogTab == kTabCount - 1, "the log tab is the last one");
 constexpr char kRestartNote[] = "Settings marked * apply after you restart the game.";
 const ImVec4 kGreen(0.45f, 0.90f, 0.45f, 1.0f), kYellow(0.95f, 0.80f, 0.30f, 1.0f), kOrange(1.0f, 0.55f, 0.30f, 1.0f),
     kRed(1.0f, 0.35f, 0.35f, 1.0f), kGrey(0.65f, 0.65f, 0.65f, 1.0f);
-
-const char* KeyName(int vk, char* buf, size_t n) {
-    if (vk >= VK_F1 && vk <= VK_F24) {
-        std::snprintf(buf, n, "F%d", vk - VK_F1 + 1);
-    } else {
-        std::snprintf(buf, n, "VK %02X", unsigned(vk));
-    }
-
-    return buf;
-}
 
 // Opens a tooltip with wrapped text; close it with EndWrappedTooltip.
 void BeginWrappedTooltip(const char* text) {
@@ -413,7 +404,7 @@ void TabStatus(const RsxrOverlayUi& ui) {
     Section("overlay");
     char k[16];
 
-    Row("hotkey", "%s", KeyName(ui.hotkey, k, sizeof k));
+    Row("hotkey", "%s", RsxrHotkey_Name(ui.hotkey, k, sizeof k));
     Row("frames", "%lu Present calls, %lu callback faults", RsxrPresent_Frames(), RsxrPresent_Faults());
     Row("window", "%p, window thread %lu, render thread %lu", static_cast<void*>(ui.hwnd), ui.wndTid, ui.renderTid);
     Row("focus", "%s",
@@ -647,7 +638,7 @@ void RsxrOverlayUi_Draw(RsxrOverlayUi& ui, bool* open) {
     char title[64];
 
     std::snprintf(title, sizeof title, "RS Extended Range %s  (%s)###rsxroverlay", RSXR_VERSION,
-                  KeyName(ui.hotkey, k, sizeof k));
+                  RsxrHotkey_Name(ui.hotkey, k, sizeof k));
 
     if (!ImGui::Begin(title, open)) {
         ImGui::End();

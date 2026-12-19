@@ -1,6 +1,6 @@
 // The sse mid-hook mode (RsxrMid::Mode::Sse, ARCHITECTURE.md section 14 "Sse mode") on the hardware, the exact x87
-// compare and ADD flag helpers W / R2 / R6 use, and the relocator's FCOMP m32. Hardware references are emitted
-// machine code (Asm), no inline assembly.
+// compare helper W uses, the ADD flag helper (Context::Add32) and the relocator's FCOMP m32. Hardware references are
+// emitted machine code (Asm), no inline assembly.
 #include "executable.h"
 #include "platform/midhook.h"
 #include "test.h"

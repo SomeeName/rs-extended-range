@@ -6,6 +6,7 @@
 #include "features/strings/strings.h"
 #include "model/instrument.h"
 #include "platform/build.h"
+#include "platform/config.h"
 #include "platform/log.h"
 #include "platform/seh.h"
 #include <windows.h>
@@ -101,17 +102,41 @@ const char* const kWhy[] = {"ready",
                             "string 6/7 model not ready",
                             "fret count > 26",
                             "cells 0/1 of a fret row not valid",
-                            "fault while checking readiness"};
+                            "fault while checking readiness",
+                            "[debug] grid_fail_count (test)"};
+constexpr unsigned kWhyTestFail = 7;
+static_assert(std::size(kWhy) == kWhyTestFail + 1, "kWhy has one text per reason");
+
+// [debug] grid_fail_count (test only): the next N GridBuilds of a guitar built with 7/8 strings report "not ready"
+// until the real 5 s timeout marks the neck failed, so the clite neck retry (#641) can be tested in game. Read once at
+// startup; anything but a whole number from 0 to kMaxGridFailCount is 0 (RsxrConfig_ReadInt), so a typo injects
+// nothing.
+constexpr int kMaxGridFailCount = 9;
+volatile long g_gridFailLeft = 0;
 }  // namespace
+
+void RsxrPublish_ReadGridFailCount(const wchar_t* ini) {
+    const int n = RsxrConfig_ReadInt(L"debug", L"grid_fail_count", 0, ini, kMaxGridFailCount);
+
+    InterlockedExchange(&g_gridFailLeft, n);
+
+    if (n) {
+        RsxrLog("config: [debug] grid_fail_count=%d (test only): the next %d GridBuilds of a 7/8-string guitar time "
+                "out and mark the neck failed",
+                n, n);
+    }
+}
 
 // Not-ready bookkeeping (Win32 clock + log: the emulator replaces it with `xor eax,eax; ret` = keep waiting).
 // Rnd_FretGrid_Load (0x58F260, CONFIRMED caller of BuildCells 0x58F8A0) is polled until it returns 2; a
 // "not ready" that never clears would hold the song load forever. After kWaitMs the grid gets the stock
 // completion with no cells 6/7 staged. A guitar built with 7/8 strings then has no neck geometry for them: its
 // neck is marked FAILED (RsxrPublish_NeckFailed): the song's detector is not widened (the song stays a
-// six-string song for scoring), and the next clite selection rebuilds the guitar (GKT treats a failed guitar as
-// not matching any desired count). A guitar built with 6 strings or the boot guitar, whose stock-size grid is
-// replaced by the native one at its first update, is not affected: the string count the guitar was built with decides.
+// six-string song for scoring). The mark stays until the guitar object is freed, and the guitar is rebuilt only when
+// the wanted string count changes. So GKT (clite) treats a failed neck as "built with 0 strings", and the next song
+// select rebuilds the guitar at the same count (BuiltCountForRebuild, at most kMaxNeckRetries times in a row). A
+// guitar built with 6 strings or the boot guitar, whose stock-size grid is replaced by the native one at its first
+// update, is not affected: the string count the guitar was built with decides.
 static const uint8_t* GuitarOf(const uint8_t* grid) {
     const uint8_t* guitar = nullptr;
 
@@ -157,7 +182,14 @@ extern "C" __declspec(noinline) int __cdecl RsxrPublish_GridWait(uint8_t* grid, 
         const unsigned b = BuiltCount(grid);
 
         if (rsxr::IsExtendedGuitar(b)) {
+            const bool already = rsxrpubgrid::Failed(g_rsxr_publish_wait, kWaitSlots, GuitarOf(grid));
+
             rsxrpubgrid::MarkFailed(g_rsxr_publish_wait, kWaitSlots, grid);
+
+            // One injected failure used up ([debug] grid_fail_count), once per failed neck.
+            if (reason == kWhyTestFail && !already && InterlockedDecrement(&g_gridFailLeft) < 0) {
+                InterlockedExchange(&g_gridFailLeft, 0);
+            }
         }
     }
 
@@ -179,9 +211,9 @@ extern "C" __declspec(noinline) int __cdecl RsxrPublish_GridWait(uint8_t* grid, 
 
             RsxrLog(
                 "native_publish: GridBuild grid %p not ready (%s, detail %u), %u calls%s", grid,
-                reason < 7        ? kWhy[reason]
-                : reason >= 0x100 ? kWhy[2]
-                                  : "?",
+                reason < std::size(kWhy) ? kWhy[reason]
+                : reason >= 0x100        ? kWhy[2]
+                                         : "?",
                 reason & 0xFF, calls,
                 !giveUp ? ""
                 : rsxr::IsExtendedGuitar(built)
@@ -244,6 +276,10 @@ extern "C" int __cdecl RsxrPublish_GridBuild(uint8_t* grid, uint8_t* guitar) {
         if (!g_rsxr_native_fretgrid) {
             return 2;
         }
+        // [debug] grid_fail_count: this 7/8-string build fails like a real timeout (test only).
+        if (g_gridFailLeft > 0 && rsxr::IsExtendedGuitar(info[rsxr::kInfoStrings])) {
+            return NotReady(grid, kWhyTestFail);
+        }
         // The native cell rows exist only once the FretGrid layout is written (deferred, features/fretgrid/fretgrid.h);
         // a stock-size grid is migrated at the next guitar update: not ready yet.
         if (rsxrfg::RowStride() != rsxrfg::kRowNative) {
@@ -255,7 +291,7 @@ extern "C" int __cdecl RsxrPublish_GridBuild(uint8_t* grid, uint8_t* guitar) {
             return NotReady(grid, 0x100 | unsigned(RsxrGs_ExtraWhy(guitar)));
         }
 
-        for (int s = 6; s < 8; ++s) {
+        for (unsigned s = rsxr::kStockGuitarStrings; s < rsxr::kStringCapacity; ++s) {
             if (!ModelReady(rsxrgs::Child(gs, s, false))) {
                 return NotReady(grid, 3);
             }
@@ -275,7 +311,7 @@ extern "C" int __cdecl RsxrPublish_GridBuild(uint8_t* grid, uint8_t* guitar) {
         // Stage real world cells now as well: count publication may precede the next offset pass.
         // Always local+offset, never offset an already transformed world value.
         for (unsigned f = 0; f < frets; ++f) {
-            for (unsigned s = 6; s < 8; ++s) {
+            for (unsigned s = rsxrfg::kStock; s < rsxrfg::kCapacity; ++s) {
                 auto* c = rsxrfg::Cell(grid, f, s);
 
                 for (unsigned k = 0; k < 3; ++k) {
@@ -313,8 +349,8 @@ extern "C" int __cdecl RsxrPublish_FingerSpan(const uint8_t* tpl, unsigned finge
     if (t8) {
         unsigned n = t8[rsxrns::kT8Slots];
 
-        if (n < 6 || n > 8) {
-            n = 6;
+        if (!rsxr::IsExtendedGuitar(n)) {
+            n = rsxr::kStockGuitarStrings;
         }
         return rsxrpubgrid::FingerSpan(t8 + rsxrns::kT8Fingers, n, finger, span, bass);
     }
@@ -343,7 +379,7 @@ extern "C" unsigned __cdecl RsxrPublish_FingerAnchor(const uint8_t* tpl, unsigne
 
     const unsigned n = t8[rsxrns::kT8Slots];
 
-    return n == 7 || n == 8 ? rsxrpubgrid::FingerAnchor(t8 + rsxrns::kT8Fingers, n, string) : string;
+    return rsxr::IsExtendedGuitar(n) ? rsxrpubgrid::FingerAnchor(t8 + rsxrns::kT8Fingers, n, string) : string;
 }
 
 extern "C" unsigned __cdecl RsxrPublish_Edge(uint8_t* info, unsigned first) {

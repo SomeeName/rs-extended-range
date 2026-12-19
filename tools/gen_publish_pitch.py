@@ -13,6 +13,7 @@ import capstone
 from keystone import Ks, KS_ARCH_X86, KS_MODE_32
 import gen_fncopy as fc
 from rsxrlib import codecopy as cc
+from rsxrlib.capacity import CAPACITY
 from rsxrlib.pe import load_text
 
 REPO = Path(__file__).resolve().parents[1]
@@ -26,6 +27,17 @@ SYMS = [
     "0, &g_rsxr_callin_ReverseTail",
 ]
 SYN = 0x70000000
+
+# The pitch detector tail (features/pitch/pitch.h rsxrp::kDet*, the same formulas): int16 tuning[capacity] and
+# openMidi[capacity] after the stock 13B8h bytes, then the active string count. Stock: tuning[6] +1340h, openMidi[6]
+# +134Ch.
+STOCK_DET_TUNING, STOCK_DET_OPEN = 0x1340, 0x134C
+DET_TUNING = 0x13B8
+DET_OPEN = DET_TUNING + 2 * CAPACITY
+DET_COUNT = DET_OPEN + 2 * CAPACITY
+# The relocated stack frames below (the moved array displacements, the frame sizes) and the extra rows that score
+# strings 7 and 8 are written for eight strings. Another capacity needs them laid out again.
+assert CAPACITY == 8, "gen_publish_pitch: the PUBNL / PUBAN / PUBAC frames are laid out for capacity 8"
 
 
 def swap(op, old, new):
@@ -61,9 +73,9 @@ def rewrite_pubnl(i, op, rows):
         if new is not None:
             op = replace_disp(op, d, new)
     if a == 0x4E6F20:
-        op = swap(op, "0x134c", "0x13c8")
+        op = swap(op, f"{STOCK_DET_OPEN:#x}", f"{DET_OPEN:#x}")
     if a == 0x4E6F39:
-        op = "eax, dword ptr [edi + 0x13d8]"
+        op = f"eax, dword ptr [edi + {DET_COUNT:#x}]"
     if a == 0x4E6FE2:
         rows += [
             "mov dword ptr [ebp-0xac8], 0",
@@ -99,15 +111,15 @@ def rewrite_pubnl(i, op, rows):
 def rewrite_puban(i, op):
     a = i.address
     if a in (0x8754A1, 0x875504):
-        op = swap(op, "0x1340", "0x13b8")
+        op = swap(op, f"{STOCK_DET_TUNING:#x}", f"{DET_TUNING:#x}")
     if a == 0x8754AA:
         op = hex(SYN)
     if a == 0x875513:
         op = hex(SYN + 2)
     if a == 0x875545:
-        op = swap(op, "0x134c", "0x13c8")
+        op = swap(op, f"{STOCK_DET_OPEN:#x}", f"{DET_OPEN:#x}")
     if a == 0x87556B:
-        op = "edx, dword ptr [esi + 0x13d8]"
+        op = f"edx, dword ptr [esi + {DET_COUNT:#x}]"
     return op
 
 
@@ -124,11 +136,11 @@ def rewrite_pubac(i, op, rows):
     if a == 0x875630:
         rows += ["call " + hex(SYN + 1)]  # fills input slots6/7, preserves all registers
     if a == 0x875654:
-        op = "eax, 0x20"
+        op = f"eax, {4 * CAPACITY:#x}"  # loop end over int32[capacity] (stock 18h)
     if a in (0x8756BE, 0x8756C8):
-        op = swap(op, "0x134c", "0x13c8")
+        op = swap(op, f"{STOCK_DET_OPEN:#x}", f"{DET_OPEN:#x}")
     if a == 0x8756D5:
-        op = "eax, dword ptr [esi + 0x13d8]"
+        op = f"eax, dword ptr [esi + {DET_COUNT:#x}]"
     return op
 
 

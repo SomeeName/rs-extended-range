@@ -70,6 +70,26 @@ void rsxrscene::SetEntityScale(uint8_t* entity, float k) {
     }
 }
 
+void rsxrscene::SetGemSpan(uint8_t* entity, const float* scale, const float* trans, uintptr_t fn) {
+    if (!fn) {
+        return;
+    }
+
+    __asm {
+        push ebx
+        push esi
+        push edi
+        push trans
+        push scale
+        mov eax, entity
+        call fn
+        add esp, 8
+        pop edi
+        pop esi
+        pop ebx  // ebx / esi / edi are kept across the game's setter
+    }
+}
+
 void rsxrscene::DetachEntity(uint8_t* entity, uint32_t detach) {
     using Fn = uint32_t(__cdecl*)(uint8_t*, uint32_t, uint32_t);
 

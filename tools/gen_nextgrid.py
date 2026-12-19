@@ -37,6 +37,7 @@ import capstone
 
 from rsxrlib.pe import load_text
 from rsxrlib.gen_common import bytes_sites, run
+from rsxrlib.capacity import CAPACITY, STOCK
 from rsxrlib.patterns import WINDOW, hexbytes, unique_pattern
 
 REPO = Path(__file__).resolve().parents[1]
@@ -44,9 +45,11 @@ SITES = REPO / "sites.json"
 INC = REPO / "src" / "features" / "nextgrid" / "sites.generated.inc"
 
 T_STOCK, T_NATIVE = 0xA90, 0xD1C  # time[][] base: stock rows 0-5, native rows 0-7 behind the tree
-ROWS_N = 8
-GRID_STOCK, GRID_NATIVE = 0xD1C, 0xD1C + ROWS_N * 0x68  # owner size: D1Ch -> 105Ch
-SHIFT = 0x340  # frame growth: 8 * 68h
+ROWS_N = CAPACITY
+ROW = 0x68  # 26 cells of 4
+GRID_STOCK, GRID_NATIVE = 0xD1C, 0xD1C + ROWS_N * ROW  # owner size: D1Ch -> D1Ch + rows * 68h
+SHIFT = ROWS_N * ROW  # frame growth
+assert ROWS_N <= 0x7F, "push imm8 row count"
 FRAME_STOCK, FRAME_NATIVE = 0xD34, 0xD34 + SHIFT
 UPDATE = (0x7E4870, 0x7E49F9)  # Rnd_NeckTargets_Update
 # NGP sits after the prologue `push ebp / mov ebp,esp / sub esp,0D34h` (9 bytes) that RSMods' xinput1_3 detours:
@@ -60,14 +63,20 @@ PRUNE_NEW = "8D1C30D9849F1C0D000090909090"
 
 # (va, expect hex, write hex, function, role). Operands inside Update are generated (frame_edits).
 EDITS = [
-    (0x7AA0F5, "70020000", "40030000", "7AA0B0 Init", "clear the time block: 270h -> 340h bytes"),
+    (
+        0x7AA0F5,
+        "70020000",
+        struct.pack("<I", ROWS_N * ROW).hex().upper(),
+        "7AA0B0 Init",
+        f"clear the time block: 270h -> {ROWS_N * ROW:X}h bytes",
+    ),
     (0x7AA0FB, "900A0000", "1C0D0000", "7AA0B0 Init", "time block base +0A90h -> +0D1Ch"),
     (
         0x7AA111,
         "0FB7D7",
-        "6A085A",
+        f"6A{ROWS_N:02X}5A",
         "7AA0B0 Init",
-        "movzx edx,di -> push 8 / pop edx: fill 8 time rows (not the active count)",
+        f"movzx edx,di -> push {ROWS_N} / pop edx: fill {ROWS_N} time rows (not the active count)",
     ),
     (
         0x7AA21E,

@@ -18,8 +18,16 @@ std::wstring RsxrConfig_ResolveIniPath(const wchar_t* iniPath);
 // settings store's Text buffer (kRsxrSetTextMax, platform/settings.h) holds this many plus the terminator.
 constexpr int kRsxrIniValueMax = 259;
 
-// Missing keys use def; malformed/too long/out-of-range values return zero and log.
-int RsxrConfig_ReadInt(const wchar_t* section, const wchar_t* key, int def, const wchar_t* iniPath, int hi = 1);
+// Missing keys use def; malformed/too long/out-of-range values return `invalid` (0 unless the safe state is not off)
+// and log. *wasInvalid, if given, tells a bad value from a good one that happens to equal `invalid`.
+int RsxrConfig_ReadInt(const wchar_t* section, const wchar_t* key, int def, const wchar_t* iniPath, int hi = 1,
+                       int invalid = 0, bool* wasInvalid = nullptr);
+
+// A 0/1 debug switch read outside the settings tables: missing = def, 1 = on, anything else = off (and logged).
+bool RsxrConfig_ReadSwitch(const wchar_t* section, const wchar_t* key, bool def, const wchar_t* iniPath);
+
+// [debug] plain_delay_ms: the longest accepted delay. A larger value is invalid (no delay), not cut to this.
+constexpr int kRsxrPlainDelayMaxMs = 30000;
 
 // The text of a key ("" = missing or empty). A value longer than kRsxrIniValueMax is not cut short (a truncated
 // "C8C8C8   junk" would parse): *tooLong is set and the caller treats the value as invalid.

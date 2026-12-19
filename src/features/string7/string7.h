@@ -84,6 +84,9 @@ struct RsxrGuitarHooks {
 // The table (src/registry.cpp).
 extern const RsxrGuitarHooks kRsxrGuitarHooks;
 void RsxrString7_ResetLog();  // song setup: the string7 log lines may appear again
+// Whether this song's note tails use the extended bass slot layout, where slot 4 is the low B outside the low E (TL1,
+// hooks_taillayer.cpp). Set with the colours' low B (features/bass/hooks.cpp).
+void RsxrString7_SetBassTails(bool on);
 // The guitar's native string 6 (Rsxr_String7DimTarget of its GuitarStrings), else nullptr.
 uint8_t* RsxrString7_ObjectOf(void* guitar);
 
@@ -118,10 +121,3 @@ const RsxrString7Config& RsxrString7_Config();
 void RsxrString7_Configure();
 // The startup log line of [neck] string7_line.
 void RsxrString7_LogConfig();
-
-// R2, R3a-R3c, R4, R6 (hooks_lanes.cpp): one coordinate of string 6's lane cell, extrapolated from strings 0 and 1 (2 *
-// cell0 - cell1), rounded once to float. Equals the old x87 code's float for finite results (both correctly rounded: 53
-// and 64 bits are at least 2 * 24 + 2). Inline: the sse-mode callbacks must not get a float back through ST0.
-inline float RsxrString7_ExtrapolateLane(float cell0, float cell1) {
-    return float(2.0 * cell0 - cell1);
-}

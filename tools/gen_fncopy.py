@@ -3,8 +3,8 @@
 
 The stock GuitarStrings loops (docs/ARCHITECTURE.md) iterate the instrument's string
 count InstrumentInfo +0Bh over GuitarStrings main[6] (+4) / ghost[6] (+1Ch). A native GuitarStrings
-(features/strings/strings.h) has capacity-8 arrays at +40h / +60h and its InstrumentInfo has the counts the loops
-run at +40h (active) / +41h (loaded). Each function below is copied byte for byte from the unpacked
+(features/strings/strings.h) has arrays of the string capacity (rsxrlib.capacity) at +40h / +60h (capacity 8) and its
+InstrumentInfo has the counts the loops run at +40h (active) / +41h (loaded), after one bend mode per string. Each function below is copied byte for byte from the unpacked
 exe (the code the game runs), with only its GuitarStrings array displacements and count bytes moved
 (same instruction lengths) plus a few listed instruction replacements, and its rel32 branches out of the
 function relocated. The DLL builds the copies at startup from live memory (after checking the bytes
@@ -24,6 +24,7 @@ from pathlib import Path
 import capstone
 
 from rsxrlib import game_files
+from rsxrlib.capacity import CAPACITY, STOCK
 from rsxrlib.pe import load_text
 from rsxrlib.patterns import hexbytes
 
@@ -31,8 +32,29 @@ REPO = Path(__file__).resolve().parents[1]
 EXE = game_files.UNPACKED_EXE
 OUT = REPO / "src" / "features" / "strings" / "fncopy_specs.generated.h"  # tracked: the build needs no game exe
 
-GS_MAIN, GS_GHOST = 0x40, 0x60  # GuitarStrings native arrays (stock +4 / +1Ch)
-INFO_ACTIVE, INFO_LOADED = 0x40, 0x41  # InstrumentInfo native count bytes (stock +0Bh)
+# The native GuitarStrings arrays (features/strings/strings.h rsxrgs, the same formulas): main, ghost and glow, one
+# dword per string of the capacity, after the stock 40h bytes.
+GS_MAIN = 0x40
+GS_GHOST = GS_MAIN + 4 * CAPACITY
+GS_GLOW = GS_GHOST + 4 * CAPACITY
+
+
+def b8(v: int) -> str:
+    """A signed disp8 / imm8 as hex."""
+    assert -0x80 <= v < 0x80, v
+    return f"{v & 0xFF:02X}"
+
+
+def imm32(v: int) -> str:
+    return " ".join(f"{(v >> s) & 0xFF:02X}" for s in (0, 8, 16, 24))
+
+
+# InstrumentInfo (strings.h kInfo*, the same formulas): u32 perStringMode[capacity] from +20h, then the native count
+# bytes the loops run (stock +0Bh).
+INFO_STRING_MODE = 0x20
+INFO_ACTIVE = INFO_STRING_MODE + 4 * CAPACITY
+INFO_LOADED = INFO_ACTIVE + 1
+T8_FRETS = 0x48  # nslot.h kT8Frets: the N-slot frets after the 48h-byte stock chord template
 
 
 @dataclass
@@ -56,10 +78,10 @@ FNS = [
         0x599E1A,
         arrays=False,
         edits={
-            0x599D76: ("bytes", "8D 78 1C", "8D 78 60"),  # lea edi,[eax+60h] (ghost[0])
-            0x599D79: ("bytes", "C7 45 FC 06 00 00 00", "C7 45 FC 08 00 00 00"),
-            0x599D80: ("bytes", "8B 77 E8", "8B 77 E0"),  # main = [edi-20h]
-            0x599DC0: ("bytes", "C7 47 E8 00 00 00 00", "C7 47 E0 00 00 00 00"),
+            0x599D76: ("bytes", "8D 78 1C", f"8D 78 {b8(GS_GHOST)}"),  # lea edi,[eax+ghost] (ghost[0])
+            0x599D79: ("bytes", f"C7 45 FC {imm32(STOCK)}", f"C7 45 FC {imm32(CAPACITY)}"),
+            0x599D80: ("bytes", "8B 77 E8", f"8B 77 {b8(GS_MAIN - GS_GHOST)}"),  # main = [edi-(ghost-main)]
+            0x599DC0: ("bytes", "C7 47 E8 00 00 00 00", f"C7 47 {b8(GS_MAIN - GS_GHOST)} 00 00 00 00"),
         },
     ),
     Fn("GSBD", 0x599E20, 0x599EA0, count="loaded"),  # owner bind
@@ -82,7 +104,7 @@ FNS = [
         0x59A920,
         0x59AA53,
         count="loaded",
-        edits={0x59A976: ("bytes", "B8 02 00 00 00", "8B 41 20 90 90")},  # mov eax,[ecx+20h] = perStringMode[0]
+        edits={0x59A976: ("bytes", "B8 02 00 00 00", f"8B 41 {b8(INFO_STRING_MODE)} 90 90")},  # eax = perStringMode[0]
     ),
     Fn("GSWD", 0x59AA60, 0x59AAD7, count="loaded"),  # entity pass 0x7BF8C0
     Fn("GSUP", 0x59AAE0, 0x59AC1D, count="active"),  # Update (per frame)
@@ -99,7 +121,7 @@ FNS = [
         count="active",
         edits={
             0x4608AC: ("call", "g_rsxr_callin_TP2", 6),
-            0x4608E3: ("bytes", "80 7C 38 04 FF", "80 7C 38 48 FF"),
+            0x4608E3: ("bytes", "80 7C 38 04 FF", f"80 7C 38 {b8(T8_FRETS)} FF"),  # template frets -> T8 frets
         },
     ),
     # Rnd_StringRenderer_UpdateGlow: the glow ramp over 8 slots of a glow[8] in the native
@@ -113,9 +135,9 @@ FNS = [
             0x54423C: ("bytes", "BF 54 FF FF FF", "90 90 90 90 90"),  # (EDI set by GlowSetup)
             0x544243: ("call", "g_rsxr_callin_GlowSetup", 6),  # ESI = &glow[0], EDI = -ESI
             0x544249: ("bytes", "2B FB", "90 90"),
-            0x54424B: ("bytes", "C7 45 0C 06 00 00 00", "C7 45 0C 08 00 00 00"),
-            0x544257: ("bytes", "8B 4C 30 04", "8B 4C 30 40"),  # main[k] at +40h
-            0x544366: ("bytes", "83 FA 06", "83 FA 08"),
+            0x54424B: ("bytes", f"C7 45 0C {imm32(STOCK)}", f"C7 45 0C {imm32(CAPACITY)}"),
+            0x544257: ("bytes", "8B 4C 30 04", f"8B 4C 30 {b8(GS_MAIN)}"),  # main[k]
+            0x544366: ("bytes", f"83 FA {b8(STOCK)}", f"83 FA {b8(CAPACITY)}"),
             0x544384: ("call", "g_rsxr_callin_GlowColour", 7),
             0x5443B3: ("call", "g_rsxr_callin_GlowRead", 7),
         },

@@ -4,6 +4,7 @@
 // tools/tests/test_emu_psarc.py.
 #include "features/psarc/psarc.h"
 #include "model/groups.h"
+#include "platform/config.h"
 #include "platform/isolate.h"
 #include "platform/log.h"
 #include "platform/midhook.h"
@@ -345,9 +346,9 @@ void RsxrPlain_StartFromIni(const RsxrPlainHost& host, const wchar_t* ini, const
                             uintptr_t textVa, size_t textSize) {
     // [debug] plain_delay_ms (test only): start later, so a CDLC enabler with its own plain-PSARC patches gets
     // there first (the coexistence path).
-    if (const UINT delay = GetPrivateProfileIntW(L"debug", L"plain_delay_ms", 0, ini)) {
-        RsxrLog("debug: plain_delay_ms=%u -> plain PSARC starts late (test only)", delay < 30000 ? delay : 30000u);
-        Sleep(delay < 30000 ? delay : 30000u);
+    if (const int delay = RsxrConfig_ReadInt(L"debug", L"plain_delay_ms", 0, ini, kRsxrPlainDelayMaxMs)) {
+        RsxrLog("debug: plain_delay_ms=%d -> plain PSARC starts late (test only)", delay);
+        Sleep(DWORD(delay));
     }
 
     RsxrPlain_Start(host, RsxrSet_Bool("psarc.plain"), sites, count, textVa, textSize);

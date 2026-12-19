@@ -17,6 +17,7 @@ const RsxrHook kHooks[] = {
     Rsxr_Mid("FRG2", &Rsxr_Mid_FRG2),
     Rsxr_Mid("FRG2B", &Rsxr_Mid_FRG2),
     Rsxr_Mid("FRG3", &Rsxr_Mid_FRG3),
+    Rsxr_Mid("FRG4", &Rsxr_Mid_FRG4),
 };
 }  // namespace
 

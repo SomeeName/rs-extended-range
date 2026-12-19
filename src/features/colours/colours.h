@@ -1,4 +1,5 @@
 #pragma once
+#include "model/slots.h"
 #include "platform/config.h"  // Rsxr_ParseRgb
 #include "platform/midhook.h"
 #include <cstdint>
@@ -6,11 +7,11 @@
 #include <vector>
 
 // String colours: the native eight-column ColourManager (CM* sites), string 6's own colour band in the gem ramp
-// textures (the texture swap itself is d3d/swap_*.cpp), RSMods compatibility (its Extended Range colour, its
+// textures (painted in place by d3d/swap_*.cpp), RSMods compatibility (its Extended Range colour, its
 // pure red glow, GLW).
 //
 // Files: rgb.cpp (colour text and channels), native.cpp (the eight-column layout and its publication into a
-// manager), ramp.cpp (the ramp copy model), rampstate.cpp (the ramp candidate table and the V6 rule), rsmods.cpp
+// manager), ramp.cpp (the ramp band model), rampstate.cpp (the ramp candidate table), rsmods.cpp
 // (finding RSMods and reading RSMods.ini), glow.cpp (RSMods' glow conversions) are the logic, tests/colours;
 // hooks.cpp (the CM* and GLW mid-hooks, startup), hooks_publish.cpp (which thread may write the manager) are the
 // glue; state.h (the feature's state); registration.cpp (the hook tables src/registry.cpp looks the sites up in);
@@ -19,9 +20,9 @@
 struct RsxrHookTable;
 struct RsxrSetTable;
 
-// String 6's own colour, read by the native colour matrix: V per colour mode, 0 = the stock preview row
-// colorUV[mode][17][0] (set by the ramp swap), and RGB [mode*3 + channel] from [color] string6_color /
-// string6_color_cb, set by Rsxr_Startup before any site is patched.
+// String 6's own ramp row: V per colour mode, the constant kRsxrV6 from load on (never written; kept as an export for
+// the tools). RGB [mode*3 + channel] from [color] string6_color / string6_color_cb, set by Rsxr_Startup before any
+// site is patched.
 extern "C" __declspec(dllexport) float g_rsxr_v6[2];
 extern "C" __declspec(dllexport) float g_rsxr_fx_rgb[6];
 // Data references (ref sites, never written), bound by Rsxr_Startup before any site is patched.
@@ -38,14 +39,17 @@ extern const RsxrHookTable kRsxrColourRefHooks;
 
 // ---- settings (settings.cpp)
 
-// String 6's default colour: light grey (owner's choice), 0xRRGGBB.
-constexpr uint32_t kRsxrDefaultColour = 0xC8C8C8;
+// String 6's default colour: a medium grey (owner's choice), 0xRRGGBB. It was the lighter C8C8C8 up to beta.8, whose
+// vibration glared brighter than the stock strings. It is also a five- or six-string bass's low B.
+constexpr uint32_t kRsxrDefaultColour = 0xA0A0A0;
+// The settings table (settings.cpp) repeats it as ini text, because scripts/package.ps1 reads that text for the
+// generated rsxr.ini; tests/test_settings.cpp checks that the two match.
 // String 7's (the eighth string's) default colours, normal / colourblind: both pink.
 constexpr uint32_t kRsxrDefaultColour7 = 0xFF66CC;  // pink: no stock, colourblind or Extended Range string uses it
 
 // [color]: string6_color, string6_color_cb, string7_color, string7_color_cb, rsmods_extended_range.
 extern const RsxrSetTable kRsxrColourSettings;
-// The Colour tab and the ramp copy status row (platform/uilayout.h).
+// The Colour tab and the gem ramp status rows (platform/uilayout.h).
 struct RsxrUiTable;
 extern const RsxrUiTable kRsxrColourUi;
 // The colour manager's mode for player 0: "normal", "colourblind" or "unknown" (overlay, SEH-guarded read).
@@ -54,14 +58,14 @@ const char* RsxrColour_ModeName();
 uint32_t RsxrColour_Mode();
 
 // [color] as read at startup.
-//   string6_color=RRGGBB     string 6's colour (default C8C8C8; "#" prefix allowed). Invalid text
+//   string6_color=RRGGBB     string 6's colour (default A0A0A0; "#" prefix allowed). Invalid text
 //                            (also any value of 255 or more characters, never truncated):
 //                            the default, logged.
 //   string6_color_cb=RRGGBB  the same in colourblind mode (default: string6_color; invalid text:
 //                            string6_color, logged).
 //   string7_color=RRGGBB     string 7's (the eighth string's) colour (default FF66CC); invalid: the default, logged.
 //   string7_color_cb=RRGGBB  the same in colourblind mode (default FF66CC); invalid: the default, logged.
-// The gem colour copy always runs; DXT1/DXT5 ramps are refused.
+// The gem ramps are always painted; DXT1/DXT5 ramps are refused (left as they are).
 struct RsxrColourConfig {
     bool colorValid = true;                    // string6_color missing, empty or valid
     uint32_t string6Rgb = kRsxrDefaultColour;  // 0xRRGGBB
@@ -75,6 +79,10 @@ struct RsxrColourConfig {
     bool color7CbValid = true;  // string7_color_cb missing, empty or valid
     uint32_t string7RgbCb = kRsxrDefaultColour7;
     bool rsmodsExtendedRange = true;  // [color] rsmods_extended_range: use RSMods ER low B when available
+    // String 6's note gem colours (the gem ramps' V6 band), set by RsxrColour_Start: string6Rgb / string6RgbCb, or
+    // RSMods' custom note colour for the low B (rsxrrsmods::CachedGem).
+    uint32_t gem6Rgb = kRsxrDefaultColour;
+    uint32_t gem6RgbCb = kRsxrDefaultColour;
 };
 
 // Reads [color] from a resolved ini path (nullptr: the defaults).
@@ -92,7 +100,8 @@ void RsxrColour_LogInvalidText();
 // ---- startup (hooks.cpp)
 
 // After d3d9.dll appeared: finds RSMods (rsxrrsmods::Init), resolves string 6's effective colours into
-// cfg.string6Rgb / string6RgbCb ([color] rsmods_extended_range), stores the palette and sets g_rsxr_glow_fix.
+// cfg.string6Rgb / string6RgbCb and its note gem colours into cfg.gem6Rgb / gem6RgbCb ([color]
+// rsmods_extended_range), stores the palette and sets g_rsxr_glow_fix.
 void RsxrColour_Start(RsxrColourConfig& cfg);
 // After the sites are resolved, before any is written: the native layout is valid only for a manager the patched
 // ctor builds, so a manager the game already built turns g_rsxr_native_colours off. d3d9Tick: for the log.
@@ -123,8 +132,33 @@ uint8_t Rsxr_Recolor(uint8_t g, uint8_t anchor, uint8_t c);
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_native_colours;
 
 namespace rsxrcolour {
-constexpr uint32_t kPtr = 0xDD0, kUV = 0x14D0, kSize = 0x1BD0;
-constexpr uint32_t kStates = 28, kWidth = 8;
+// The stock manager ends at DD0h (its [2][28][6] pointers at 350h and UVs at 890h); the native tables are
+// [kModes][kStates][kWidth] dwords each, kWidth = the string capacity.
+constexpr uint32_t kModes = 2, kStates = 28, kWidth = rsxr::kStringCapacity;
+constexpr uint32_t kTable = kModes * kStates * kWidth * 4;
+constexpr uint32_t kPtr = 0xDD0;
+constexpr uint32_t kUV = kPtr + kTable;
+constexpr uint32_t kSize = kUV + kTable;
+static_assert(kWidth != 8 || (kUV == 0x14D0 && kSize == 0x1BD0), "capacity 8 keeps the patched layout");
+// The texture-row (UV) states: their extra slots hold the extra strings' own bands V6 / V7 from the first write on
+// (CMUV, PublishExtraUV). Every other state's extra slots copy a stock slot (11 wire, 14 an index).
+constexpr uint32_t kBandStates[] = {15, 17, 21};
+
+constexpr bool IsBandState(uint32_t state) {
+    for (uint32_t s : kBandStates) {
+        if (s == state) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// The V bits CMUV writes into extra slot `slot` (6 or 7) of UV row `row` = mode * kStates + state, when the game
+// writes `slot0Bits` into slot 0: the string's own band (kRsxrV6 / kRsxrV7 of that mode) in a band state, else
+// slot0Bits. Constant, so whatever reads a V once (tails, markers) can never keep a borrowed row.
+uint32_t ExtraUVBits(uint32_t row, uint32_t slot, uint32_t slot0Bits);
+
 // The colour manager's colorMode[2] per player (0x519680; 0 normal, 1 colour-blind): one uint32 per player,
 // player 0 at kModeOff.
 constexpr uint32_t kModeOff = 0x348;
@@ -201,6 +235,47 @@ constexpr uint32_t BassSlot(uint32_t string, bool shift, bool songSwap, bool hig
 
 // The song-wide swap is in place in the current manager (native.cpp). Any thread, a plain read.
 bool BassSongSwap();
+
+// The colour states the co-op bass sites read (CONFIRMED: UI_GetChordDiagramStringColor 0x758384 reads state 1,
+// Rnd_StringRenderer_UpdateGlow 0x544384 state 3).
+constexpr uint32_t kStateEnabled = 1;
+constexpr uint32_t kStateGlow = 3;
+// An extended bass's added strings: the low B and the high C (string and chord-diagram column index).
+constexpr uint32_t kBassLowB = rsxr::kStockBassStrings;
+constexpr uint32_t kBassHighC = rsxr::kStockBassStrings + 1;
+
+// The colour slot of `string` at a site with no player index (the string glow, the chord-diagram dots, #621) whose
+// instrument is known to be an extended bass (`extendedBass`). With the song-wide swap in place (solo bass, or no
+// guitar player) the slot stays as it is, so those cases read exactly what they read before; without it (co-op with a
+// guitar player) the bass's strings take their per-player slots (BassSlot).
+constexpr uint32_t CoopBassSlot(uint32_t string, bool extendedBass, bool songSwap, bool highCFromB) {
+    return extendedBass && !songSwap ? BassSlot(string, true, false, highCFromB) : string;
+}
+
+// A chord diagram's colour value from an RGB, packed as UI_GetChordDiagramStringColor 0x758320 does (CONFIRMED
+// 0x7583A2..0x7583C3 over 0x511FD0): 0xRRGGBB, each channel the low byte of round(c * 255).
+uint32_t DiagramRgb(const float rgb[3]);
+// The B_Color / HighE_Color values of an extended bass's chord diagram in colour manager `mgr` (player 0's mode, as
+// the stock push reads): out[0] the low B, out[1] the high C (CoopBassSlot). False when the stock push is already
+// right (the song-wide swap is in place) or a colour is missing (no native manager); out is then untouched.
+bool BassDiagramColours(const uint8_t* mgr, uint32_t out[2]);
+// The same for the game's current colour manager (X_CM).
+bool BassDiagramColours(uint32_t out[2]);
+// The LowB_Color / LowFs_Color values of a 7- or 8-string guitar diagram in colour manager `mgr`: out[0] slot 6 (the
+// 7th string), out[1] slot 7 (the 8th string), state 1 of player 0's mode, as the stock push reads slots 0 to 5. These
+// are the colours the highway uses, with RSMods' Extended Range colour and colour-blind mode applied (#Publish).
+// False when a colour is missing (no native manager); out is then untouched.
+bool ExtraDiagramColours(const uint8_t* mgr, uint32_t out[2]);
+// The same for the game's current colour manager (X_CM).
+bool ExtraDiagramColours(uint32_t out[2]);
+// The B_Color / HighE_Color values of a diagram that is not an extended bass's while the song-wide swap is in place in
+// colour manager `mgr` (#626): out[0] the stock slot 4 (a guitar's B string), out[1] the stock slot 5 (the high e),
+// state 1 of player 0's mode, as the stock push reads. The swap stays after an extended-bass song until the next song
+// or tuner sets it up, so without this a guitar diagram drawn in between shows the low B's grey on its B row and the B
+// string's colour on its high e row. False when the swap is not in place in `mgr`; out is then untouched.
+bool GuitarDiagramColours(const uint8_t* mgr, uint32_t out[2]);
+// The same for the game's current colour manager (X_CM).
+bool GuitarDiagramColours(uint32_t out[2]);
 }  // namespace rsxrcolour
 
 void __cdecl RsxrColour_CMINIT(RsxrMid::Context& c);
@@ -209,12 +284,12 @@ void __cdecl RsxrColour_CMUV(RsxrMid::Context& c);
 void __cdecl RsxrColour_CMIX(RsxrMid::Context& c);
 void __cdecl RsxrColour_CMFALL(RsxrMid::Context& c);
 
-// ---- the ramp copy model (ramp.cpp)
+// ---- the ramp band model (ramp.cpp)
 
 // Ramp model for string 6's own colour band. Pure: no D3D, no Windows.
 // The stock colour ramps (note_gradient_map.dds / gradient_map_additive.dds) are 256x128, 16 rows
-// of 8 lines; the game samples row i at V = (2i+1)/32. Our copy has the stock's exact size, format
-// and level count; it repaints only lines that no stock V ever reads, at V6 below.
+// of 8 lines; the game samples row i at V = (2i+1)/32. The ramp is painted in place: only lines that no
+// stock V ever reads change, at V6 below.
 
 struct RsxrImage {
     unsigned w = 0, h = 0;
@@ -255,9 +330,10 @@ struct RsxrRampBuild {
 
 // Copy of `stock` with only the V6 taps (both modes, point + bilinear) repainted, on every level where
 // they avoid all protected lines; content = Rsxr_Recolor of the stock row kRsxrRow6[mode] at that level
-// (its point line; the alpha byte is copied from that line). rgb[mode] = 0xRRGGBB. With rgb8 the V7 taps are
-// repainted the same way in rgb8[mode] (the eighth string).
-// Stops at the first level where they collide (everything below that level stays a pure copy).
+// (its point line; per texel the grey value is the HSL lightness (max + min + 1) / 2 of R, G, B, which is the
+// channel itself on a grey row; the alpha byte is copied from that line). rgb[mode] = 0xRRGGBB. With rgb8 the V7 taps
+// are repainted the same way in rgb8[mode] (the eighth string). Stops at the first level where they collide (everything
+// below that level stays a pure copy).
 RsxrRampBuild RsxrRamp_Build(const std::vector<RsxrImage>& stock, const uint32_t rgb[2],
                              const uint32_t* rgb8 = nullptr);
 
@@ -279,7 +355,7 @@ constexpr uint32_t kRsxrFmtA8R8G8B8 = 21, kRsxrFmtX8R8G8B8 = 22;
 constexpr uint32_t kRsxrFmtDxt1 = 0x31545844, kRsxrFmtDxt5 = 0x35545844;  // MAKEFOURCC('D','X','T','1'/'5')
 constexpr uint32_t kRsxrPoolManaged = 1;
 
-enum class RsxrRampVerdict { Swap, Refuse };
+enum class RsxrRampVerdict { Paint, Refuse };
 
 struct RsxrRampDesc {
     uint32_t format;
@@ -293,10 +369,17 @@ struct RsxrRampPlan {
     const char* why;
 };
 
-// 256x128 level 0, >= 1 level; A8R8G8B8 (21)/X8R8G8B8 (22) -> Swap (exact copy in the stock format);
+// 256x128 level 0, >= 1 level; A8R8G8B8 (21)/X8R8G8B8 (22) -> Paint (in place, lines of the same format);
 // pool != MANAGED (1) -> Refuse; any usage bit (RENDERTARGET, DYNAMIC, AUTOGENMIPMAP, ...) -> Refuse; anything else,
 // DXT1/DXT5 too -> Refuse.
 RsxrRampPlan RsxrRamp_Plan(const RsxrRampDesc& d);
+
+// True when a painted ramp has mip levels below the painted ones (levels customLevels..levels-1), the case the release
+// notes call distant gems blending colours (#634). The bands can only be painted on the top levels: on a level with 32
+// lines or fewer the stock rows read every line, so the lower levels keep the stock blend and a gem drawn small enough
+// to sample them would mix the band with rows 6 / 7. The stock and RSMods ramps have one level, so this is not
+// expected to happen; the log line says so if it ever does. customLevels == 0 (nothing painted) is never a warning.
+bool RsxrRamp_UnpaintedMips(unsigned levels, unsigned customLevels);
 uint64_t RsxrRamp_Hash(const std::vector<RsxrImage>& levels);  // FNV-1a 64 over sizes + texels
 
 // nonUniformRows: rows (h/16 lines each) whose lines are not all identical; grey7/grey15: every texel
@@ -308,33 +391,48 @@ struct RsxrRowStats {
 
 RsxrRowStats RsxrRamp_RowStats(const RsxrImage& level0);  // for the log
 
-// ---- the ramp candidate table and the V6 rule (rampstate.cpp)
+// One row's lines (h/16 of them) per channel R, G, B: the lowest and highest value over the whole row, and the
+// largest difference between its lines in any one column (0: the row is uniform over its lines, so a band inside it
+// that is not painted samples the same colour as the row's own tap).
+struct RsxrRowSpread {
+    uint8_t lo[3], hi[3], spread[3];
+};
 
-// Ramp-swap state: the candidate table (stock ramp textures found in the engine's
-// texture list), the V6 rule that drives g_rsxr_v6, and counters logged at song setup.
+RsxrRowSpread RsxrRamp_RowSpread(const RsxrImage& level0, unsigned row);
+
+// What an RSMods note ramp (256x128 A8R8G8B8 MANAGED, bound on stage 1) holds in rows 7 / 15, the rows the bands sit
+// in, judged on the rows' point lines only (the band lines may hold our colours from an earlier paint). FixedGrey: grey
+// rows 7 and 15 (the stock ramps; RSMods' fixed 909090 / 4C4C4C with custom colours, Extended Range, separate note
+// colours). FollowsString5: rows 7 / 15 equal rows 5 / 13 (rainbow notes: RSMods copies string 5's hue into its extra
+// rows). Other: neither; such a texture is never painted.
+enum class RsxrRampKind : uint8_t { FixedGrey, FollowsString5, Other };
+
+RsxrRampKind RsxrRamp_Kind(const RsxrImage& level0);
+const char* RsxrRamp_KindName(RsxrRampKind k);
+
+// ---- the ramp candidate table (rampstate.cpp)
+
+// The candidate table (stock ramp textures found in the engine's texture list) and counters logged at song setup.
 // Pure bookkeeping: no D3D calls, candidates' texture pointers are compared, never dereferenced.
 
 // Embedded: an unnamed 256x128 texture of a NIF model (the neck targets' outline ramp), a candidate by size only;
-// processing checks its content and refuses what is not a ramp. Its state never counts in the V6 rule.
+// processing checks its content and refuses what is not a ramp. It is painted at its first bind, not eagerly.
 enum class RsxrFamily : uint8_t { Note, Additive, Embedded };
-// Pending: found by the worker, never processed. Busy: the render thread is processing it (Claim).
-// Active: our copy is bound in its place (stock + ours referenced). Refused: never swapped. Retry:
-// processing failed transiently, again at retryAtMs. Retired: free slot (stale entry; d3d = nullptr).
-enum class RsxrCandState : uint8_t { Pending, Active, Refused, Retry, Busy, Retired };
+// Pending: found by the worker, not painted (yet, or again after a colour change). Busy: the render thread is
+// painting it (Claim). Painted: its band lines hold the current colours (no reference is held). Refused: left as it
+// is. Retry: painting failed transiently, again at retryAtMs. Retired: free slot (stale entry; d3d = nullptr).
+enum class RsxrCandState : uint8_t { Pending, Painted, Refused, Retry, Busy, Retired };
 
 struct RsxrCand {        // written by the worker (Pending, Retire) and the render thread (rest)
-    void* volatile d3d;  // stock IDirect3DBaseTexture9* (raw until Active: compare only)
+    void* volatile d3d;  // stock IDirect3DBaseTexture9* (raw: compare only; revalidated before any use)
     RsxrFamily family;
     volatile RsxrCandState state;
-    void* stock;  // Active: IDirect3DTexture9* we hold a reference on
-    void* ours;   // Active: our IDirect3DTexture9* (one reference per candidate)
-    uint64_t hash;
-    uint32_t colourGeneration;  // render thread: last successful build/repaint of ours
+    bool logged;                // render thread: the first-sight line was written
+    uint32_t colourGeneration;  // render thread: the colours of the last successful paint
     unsigned retries;
     uint32_t retryAtMs;
-    uintptr_t obj;       // engine source texture it was found on (revalidation)
-    volatile long gone;  // worker: an Active entry missing from a clean walk (render thread retires it)
-    char path[120];      // platform filename, for the log
+    uintptr_t obj;   // engine source texture it was found on (revalidation)
+    char path[120];  // platform filename, for the log
 };
 
 constexpr int kRsxrMaxCands = 32;
@@ -346,36 +444,38 @@ int RsxrCand_Count();                                                           
 RsxrCand* RsxrCand_At(int i);                                                    // nullptr outside [0, Count)
 // Render thread: Pending/Retry -> Busy iff c still holds d3d. False: leave it alone.
 bool RsxrCand_Claim(RsxrCand* c, const void* d3d);
-// -> Retired (d3d = nullptr, slot reusable) iff c still holds d3d. byOwner = false (the worker): only
-// Pending/Refused/Retry. byOwner = true (the render thread, which owns Busy and Active entries; it
-// releases stock/ours first): any live state. True if retired.
+// -> Retired (d3d = nullptr, slot reusable) iff c still holds d3d. byOwner = false (the worker): any live state but
+// Busy (nothing holds a reference, so a Painted entry can go at once). byOwner = true (the render thread, which owns
+// Busy entries): any live state. True if retired.
 bool RsxrCand_Retire(RsxrCand* c, const void* d3d, bool byOwner);
-// D6: on iff enabled && deviceOk && >= 1 Note Active && no Refused/Retry of either family.
-bool RsxrRamp_V6Rule(bool enabled, bool deviceOk);
-// Applies the rule to g_rsxr_v6 (both modes, atomic dword stores); logs "ramp: V6 ON/OFF (reason)" on change
-// (inside the lock, so lines from concurrent callers keep the order of the stores).
-void RsxrRamp_UpdateV6(bool enabled, bool deviceOk, const char* reason);
-// Counters (Interlocked) and the S4 log line.
-void RsxrRamp_CountSwap();
-void RsxrRamp_CountHidden();
+// The next candidate the render thread paints before the game binds it (#538): a gem ramp family
+// (Note, Additive), Pending, or Retry with retryAtMs reached at nowMs. nullptr: none. Embedded candidates wait for
+// their first bind (they are candidates by size only).
+RsxrCand* RsxrCand_NextEager(uint32_t nowMs);
+// Render thread, after a colour change: every Painted entry back to Pending, so it is painted again with the new
+// colours (eagerly, or at its next bind for Embedded). Returns how many.
+unsigned RsxrCand_RepaintAll();
+// Counters (Interlocked) and the S4 log line. A paint is one in-place paint of a ramp (stock or RSMods), ok or failed.
+void RsxrRamp_CountPaint(bool ok);
 void RsxrRamp_CountFault();
-// "ramp stats: swaps=%u hidden=%u faults=%u candidates %u (active %u, refused %u, retry %u, pending %u) v6=%s";
+// "ramp stats: paints=%u paint-failures=%u faults=%u candidates %u (painted %u, refused %u, retry %u, pending %u)";
 // candidates = live entries (Retired excluded), pending includes Busy.
 void RsxrRamp_LogStats();
-// Tests: empties the table, zeroes the counters and g_rsxr_v6 (no log line).
+// Tests: empties the table and zeroes the counters (no log line).
 void RsxrCand_ResetForTests();
 
-// What the ramp-copy hook (d3d/swap_*.cpp, app layer) provides to the colour settings and the overlay; defined in
+// What the ramp painter (d3d/swap_*.cpp, app layer) provides to the colour settings and the overlay; defined in
 // d3d/swap_ramp.cpp.
 // Overlay ([color] string6_color / _cb live, any thread): the render thread's next SetTexture on the
-// hooked device rebuilds string 6's lines of every live copy with these colours (same build and
-// self-check as the first copy) and drops cached copies no candidate uses. Later copies use them too.
+// hooked device paints the bands of every painted stock ramp again with these colours (same build and
+// self-check as the first paint); RSMods' ramps are painted again at their next bind.
 void RsxrSwap_RequestRecolour(const uint32_t rgb[2]);
 
-// Overlay status (render thread).
+// Overlay status (render thread). rsmodsPainted / rsmodsLeft: RSMods ramps painted / left as they are, since start.
 struct RsxrSwapStats {
-    bool installed, deviceOk;
-    unsigned copies, active, refused, retry, pending;
+    bool installed;
+    unsigned painted, refused, retry, pending;
+    unsigned rsmodsPainted, rsmodsLeft;
     uint32_t rgb[2];
 };
 
@@ -390,18 +490,36 @@ struct Colour {
 };
 
 Colour Read(const wchar_t* iniPath, bool loaded);
+// RSMods 2.0 "Separate Note Colors", [Mod Settings] SeparateNoteColorsMode: the note gems of strings 1-6 use the
+// string colours, the game's own note colours, or RSMods' note palette ([String Colors] noteN_N / noteN_CB).
+enum class NoteMode { SameAsStrings = 0, Default = 1, Custom = 2 };
+// RSMods' default for note0_CB (its defaultStrColorsCB[0]), used when the key is missing.
+constexpr uint32_t kNote0CbDefault = 0xC12A2A;
+// The effective mode: a missing, unreadable or out-of-range value is SameAsStrings (RSMods 1.x has no such key), and
+// Custom needs [Toggle Switches] SeparateNoteColors=on (RSMods ignores the custom palette otherwise).
+NoteMode ReadNoteMode(const wchar_t* iniPath);
+// The low B's note gem colour from RSMods' note palette: valid only when `loaded`, Extended Range is on (as in Read)
+// and the mode is Custom; then note0_CB (the counterpart of the string0_CB that Read takes), kNote0CbDefault when
+// missing, invalid when unreadable. Otherwise invalid: the gems keep the string colour (Read), as before RSMods 2.0.
+Colour ReadNote(const wchar_t* iniPath, bool loaded);
+// The colour for the extra strings' note gems: `note` when valid, else `string`.
+const Colour& Gem(const Colour& string, const Colour& note);
 // Inspect an installed proxy's resources without executing it, then read its adjacent INI.
 Colour ReadProxy(const wchar_t* proxyPath);
 void Resolve(const Colour& colour, bool enabled, uint32_t (&rgb)[2]);
 // Startup only. Overlay changes use the cached policy.
 void Init();
 const Colour& Cached();
+// Gem(Cached(), Init's ReadNote): what the gem ramps' string 6 band follows (Resolve it like Cached()).
+const Colour& CachedGem();
 // The proxy found by Init is RSMods (whatever its settings): RSMods may bind its own note ramps (d3d/swap.h,
-// d3d/swap_foreign.cpp).
+// d3d/swap_foreign.cpp paints them in place).
 bool Present();
 // True if the DLL at proxyPath identifies as RSMods (resource data only, never executed): RSMods' version resource,
 // or the RSMods_BridgeDriverLog export of Rocksmith Audio Bridge (an RSMods build without a version resource).
 bool Identify(const wchar_t* proxyPath);
+// dir + "RSMods.ini" when dir's xinput1_3.dll is RSMods (Identify), else "". dir ends with a backslash.
+std::wstring IniIn(const std::wstring& dir);
 // True if the DLL at path exports name (resource data only, never executed).
 bool ProxyExports(const wchar_t* path, const char* name);
 // True if the DLL at proxyPath is Rocksmith Audio Bridge (its RSMods_BridgeDriverLog export).
@@ -438,3 +556,5 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GLW(RsxrMid::Context& c);
 // CBUV 0x7A8590 (also CBSTR 0x598120) / CBRGB 0x7A8490 (hooks_bass.cpp): the per-player bass low-B slot (SetBassShift).
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_CBUV(RsxrMid::Context& c);
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_CBRGB(RsxrMid::Context& c);
+// CBNFX 0x40CAD9 in Rnd_NoteFx_Init 0x40CAA0 (hooks_bass.cpp): the same remap for the note-hit effects' colour.
+extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_CBNFX(RsxrMid::Context& c);

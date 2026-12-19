@@ -1,6 +1,7 @@
 #pragma once
 #include "features/frets/frets.h"
 #include "model/objtable.h"
+#include <unordered_map>
 
 namespace rsxrfretglue {
 // Per Rnd_Guitar. A full table replaces its entries in turn.
@@ -30,6 +31,12 @@ struct State {
     // glow (box and four bars); a few glows can be pending at once.
     GlowBar glowBars[20] = {};
     int glowNext = 0;
+    // FRG4 records two bars for every single note when the note is set up (Rnd_SingleNote_Build), which can be seconds
+    // before it is hit, so a dense chart keeps many pending; a missed note's bars are never shown. Keyed by the bar
+    // object, so no fixed size can be outrun (#591): FRG2 erases a bar when it scales it, a bar object the game
+    // allocates again at the same address replaces the old entry, and song setup clears the rest.
+    std::unordered_map<const uint8_t*, float> noteBars;
+    volatile long logNoteGlow = 0;
 };
 
 extern State g_state;

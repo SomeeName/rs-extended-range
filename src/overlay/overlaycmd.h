@@ -31,5 +31,6 @@ bool RsxrCmd_Post(const char* line);
 bool RsxrCmd_Pop(RsxrCmd* out);
 
 // "F9", "f9", "INSERT", "0x78", ... -> virtual-key code; 0 for anything else. Names: F1-F24, INSERT,
-// DELETE, HOME, END, PGUP, PGDN, PAUSE, SCROLL, NUMLOCK, OEM_3 (the key left of 1 on US layouts), A-Z, 0-9.
+// DELETE, HOME, END, PGUP (PRIOR), PGDN (NEXT), PAUSE, SCROLL, NUMLOCK, OEM_1-OEM_8, OEM_102, OEM_PLUS, OEM_COMMA,
+// OEM_MINUS, OEM_PERIOD (OEM_3 is the key left of 1 on US layouts), A-Z, 0-9. A "VK_" prefix (RSMods.ini) is allowed.
 int Rsxr_ParseHotkey(const char* text);

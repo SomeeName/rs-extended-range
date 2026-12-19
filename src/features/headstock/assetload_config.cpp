@@ -25,6 +25,8 @@ using rsxrhead::kLeft;
 using rsxrhead::kRight;
 
 namespace {
+constexpr ULONGLONG kRsmodsRecheckMs = 1000;  // RsxrAsset_RsmodsNow: RSMods.ini's write time, at most once a second
+
 // [assets] headstock7_wood: a number in the settings row's range (0.05 .. 1), else the default.
 float WoodFactor(const wchar_t* text) {
     float v = kDefaultWood;
@@ -41,28 +43,27 @@ bool IsGeneratedModel(const std::wstring& path, const wchar_t* defaultFile) {
 }
 
 // The wood factor and the in-line right-hand frame settings, logged at startup.
-void LogMainSettings(int on, bool exists, bool fileKey, bool woodSet) {
+void LogMainSettings(bool exists, bool fileKey, bool woodSet) {
     RsxrLog("config: [assets] headstock7_wood=%.2f%s (brightness of the extended range model's wood colour texture)",
             double(g_head.wood), woodSet ? "" : " (default)");
-    RsxrLog("config: [assets] headstocks=%d %ls=%ls%s dir=%ls suffix=%ls -> %s", on, ModelFilesFor(true).key,
+    RsxrLog("config: [assets] %ls=%ls%s dir=%ls suffix=%ls -> %s", ModelFilesFor(true).key,
             g_config.hands[kRight].fileMain.empty() ? L"(none)" : g_config.hands[kRight].fileMain.c_str(),
             g_config.hands[kRight].fileMain.empty() ? ""
             : exists                                ? (fileKey ? "" : " (default)")
                                                     : " (MISSING: the edited-file rule only)",
             g_config.dir.c_str(), g_config.suffix.c_str(),
-            on ? "extended range guitars get the extended range headstock model (AL1 + N5): the model file above for "
-                 "the in-line right-hand frame, else <dir>\\<base><suffix>.nif"
-               : "off (AL1 replays stock)");
+            "extended range guitars get the extended range headstock model (AL1 + N5): the model file above for "
+            "the in-line right-hand frame, else <dir>\\<base><suffix>.nif");
 }
 
 // Which models are self-built. headstock7_file[_lh]=none/off/0: the owner opted out, so checkDefault[Lh] is false.
 // Left-handed in-line frame (epi_whilshire_cherry_lh.nif): same rules, own key, own self-built file. A default model
 // built from an older package (an update shipped a new one) is rebuilt like a missing one; checkDefault/checkDefaultLh
 // identify defaults to check. A custom headstock7_file is never replaced.
-void PlanSelfBuild(bool on, bool sb, const std::wstring& dllDir, bool checkDefault, bool checkDefaultLh, bool exists,
+void PlanSelfBuild(bool sb, const std::wstring& dllDir, bool checkDefault, bool checkDefaultLh, bool exists,
                    bool existsLh) {
     const auto stale = [&](RsxrHsKit kit) {
-        return on && sb && RsxrAsset_PackageChanged(dllDir.c_str(), g_config.dir.c_str(), kit, g_config.sbProtected);
+        return sb && RsxrAsset_PackageChanged(dllDir.c_str(), g_config.dir.c_str(), kit, g_config.sbProtected);
     };
     const bool sharedStale = stale(RsxrHsKit::Guitar);
     const bool bassStale = stale(RsxrHsKit::Bass);
@@ -70,9 +71,9 @@ void PlanSelfBuild(bool on, bool sb, const std::wstring& dllDir, bool checkDefau
     HandState& right = g_head.hands[kRight];
     HandState& left = g_head.hands[kLeft];
 
-    right.sbWanted = on && sb && checkDefault && (!exists || sharedStale);
-    left.sbWanted = on && sb && checkDefaultLh && (!existsLh || sharedStale || stale(RsxrHsKit::GuitarLh));
-    g_head.sbBass = on && sb;  // the bass models: built when the first bass frame finds none (assetload_load.cpp)
+    right.sbWanted = sb && checkDefault && (!exists || sharedStale);
+    left.sbWanted = sb && checkDefaultLh && (!existsLh || sharedStale || stale(RsxrHsKit::GuitarLh));
+    g_head.sbBass = sb;  // the bass models: built when the first bass frame finds none (assetload_load.cpp)
     right.sbBassStale = sharedStale || bassStale;
     left.sbBassStale = sharedStale || bassStale || stale(RsxrHsKit::BassLh);
 
@@ -82,46 +83,40 @@ void PlanSelfBuild(bool on, bool sb, const std::wstring& dllDir, bool checkDefau
 }
 
 // Whether the model is self-built, logged at startup.
-void LogSelfBuild(int on, bool exists, bool sb) {
+void LogSelfBuild(bool exists, bool sb) {
     if (g_head.hands[kRight].sbWanted) {
         RsxrLog("config: [assets] selfbuild=1 and no usable or an outdated model file -> the extended range model is "
                 "built from the game's own assets at the first guitar load, into %ls",
                 g_config.dir.c_str());
     } else if (sb) {
-        RsxrLog("config: [assets] selfbuild=1 -> not needed (%s)", !on      ? "headstocks=0"
-                                                                   : exists ? "the model file exists"
-                                                                            : "the model file is set to none");
+        RsxrLog("config: [assets] selfbuild=1 -> not needed (%s)",
+                exists ? "the model file exists" : "the model file is set to none");
     }
 }
 
 // The left-handed in-line frame's model file, logged at startup.
-void LogLhSettings(int on, bool existsLh, bool fileKeyLh, const wchar_t* keyLh) {
+void LogLhSettings(bool existsLh, bool fileKeyLh, const wchar_t* keyLh) {
     RsxrLog("config: [assets] %ls=%ls%s -> %s", keyLh,
             g_config.hands[kLeft].fileMain.empty() ? L"(none)" : g_config.hands[kLeft].fileMain.c_str(),
             g_config.hands[kLeft].fileMain.empty() ? ""
             : existsLh                             ? (fileKeyLh ? "" : " (default)")
                                                    : " (missing)",
-            !on                            ? "off"
-            : existsLh                     ? "left-handed in-line frame gets this model"
+            existsLh                       ? "left-handed in-line frame gets this model"
             : g_head.hands[kLeft].sbWanted ? "selfbuild at the first left-handed guitar load"
                                            : "left-handed frame stays stock");
 }
 
-// [assets] follow_rsmods_headstock=1, RSMods is the installed proxy and its Remove Headstock option is on.
-bool RsmodsHidesHeadstock(const wchar_t* iniPath, const std::wstring& gameDir) {
-    if (gameDir.empty() || !RsxrSet_ReadTableInt(kRsxrHeadstockSettings, "assets.follow_rsmods_headstock", iniPath)) {
-        return false;
+// The removed switches: a player who turned the mod's headstock off learns why it is back.
+void LogRemovedSwitches(const wchar_t* iniPath) {
+    for (const wchar_t* key : {L"headstocks", L"headstock7", L"follow_rsmods_headstock"}) {
+        wchar_t value[8] = {};
+
+        if (GetPrivateProfileStringW(L"assets", key, L"", value, 8, iniPath) && value[0]) {
+            RsxrLog("config: [assets] %ls is no longer used: extended instruments always show the mod's headstock, "
+                    "and RSMods' Remove Headstock hides it as it hides the stock one",
+                    key);
+        }
     }
-
-    const bool hides = rsxrrsmods::Identify((gameDir + L"xinput1_3.dll").c_str()) &&
-                       RsxrAsset_RsmodsRemovesHeadstock((gameDir + L"RSMods.ini").c_str());
-
-    if (hides) {
-        RsxrLog("config: RSMods' Remove Headstock is on -> every instrument keeps the stock headstock so RSMods can "
-                "hide it ([assets] follow_rsmods_headstock=0 keeps the mod's headstocks)");
-    }
-
-    return hides;
 }
 }  // namespace
 
@@ -145,29 +140,56 @@ bool rsxrasset::ResolveModel(int hand) {
     return pegs != 0;
 }
 
-int RsxrAsset_ReadSwitch(const wchar_t* iniPath) {
-    wchar_t value[4] = {};
-
-    // Missing key: the fallback text, which no ini line can produce.
-    GetPrivateProfileStringW(L"assets", L"headstocks", L"\x01", value, 4, iniPath);
-
-    if (value[0] == L'\x01' && value[1] == 0) {
-        return RsxrConfig_ReadInt(L"assets", L"headstock7", 1, iniPath, 1);
+RsmodsHead RsxrAsset_RsmodsHeadstock(const wchar_t* rsmodsIni) {
+    if (!rsmodsIni || !*rsmodsIni) {
+        return RsmodsHead::kShown;
     }
 
-    return RsxrSet_ReadTableInt(kRsxrHeadstockSettings, "assets.headstocks", iniPath);
+    wchar_t on[8] = {}, when[16] = {};
+
+    GetPrivateProfileStringW(L"Toggle Switches", L"Headstock", L"", on, 8, rsmodsIni);
+    // RSMods' default is song; manual and anything else keep the headstock (RemoveHeadstockMod::SyncState).
+    GetPrivateProfileStringW(L"Toggle Switches", L"RemoveHeadstockWhen", L"song", when, 16, rsmodsIni);
+
+    if (_wcsicmp(on, L"on") != 0) {
+        return RsmodsHead::kShown;
+    }
+
+    return _wcsicmp(when, L"startup") == 0 ? RsmodsHead::kAlways
+           : _wcsicmp(when, L"song") == 0  ? RsmodsHead::kInSong
+                                           : RsmodsHead::kShown;
 }
 
-bool RsxrAsset_RsmodsRemovesHeadstock(const wchar_t* rsmodsIni) {
-    if (!rsmodsIni || !*rsmodsIni) {
-        return false;
+RsmodsHead RsxrAsset_RsmodsNow() {
+    static RsmodsHead mode = RsmodsHead::kShown;
+    static FILETIME written{};
+    static ULONGLONG checked = 0;
+    const ULONGLONG now = GetTickCount64();
+
+    if (g_config.rsmodsIni.empty() || (checked && now - checked < kRsmodsRecheckMs)) {
+        return mode;
     }
 
-    wchar_t value[8] = {};
+    checked = now;
 
-    GetPrivateProfileStringW(L"Toggle Switches", L"Headstock", L"", value, 8, rsmodsIni);
+    WIN32_FILE_ATTRIBUTE_DATA a{};
 
-    return _wcsicmp(value, L"on") == 0;
+    if (!GetFileAttributesExW(g_config.rsmodsIni.c_str(), GetFileExInfoStandard, &a)) {
+        mode = RsmodsHead::kShown;
+        written = {};
+        return mode;
+    }
+
+    if (CompareFileTime(&a.ftLastWriteTime, &written) != 0) {
+        written = a.ftLastWriteTime;
+        mode = RsxrAsset_RsmodsHeadstock(g_config.rsmodsIni.c_str());
+        RsxrLog("config: RSMods' Remove Headstock: %s", mode == RsmodsHead::kAlways ? "always, the mod's headstock too"
+                                                        : mode == RsmodsHead::kInSong
+                                                            ? "in the song, the mod's headstock too"
+                                                            : "off");
+    }
+
+    return mode;
 }
 
 void RsxrAsset_Configure(const wchar_t* iniPath) {
@@ -175,7 +197,11 @@ void RsxrAsset_Configure(const wchar_t* iniPath) {
     // The built-in defaults are relative to the DLL's folder, which is the folder of rsxr.ini
     // (startup.cpp IniPath). That is the game folder, where RSMods keeps its proxy and RSMods.ini too.
     const std::wstring dllDir = RsxrAsset_FolderOfPath(iniPath ? iniPath : L"");
-    const int on = RsxrAsset_ReadSwitch(iniPath) != 0 && !RsmodsHidesHeadstock(iniPath, dllDir) ? 1 : 0;
+
+    g_config.rsmodsIni = rsxrrsmods::IniIn(dllDir);  // RSMods' Remove Headstock is followed
+    if (iniPath) {
+        LogRemovedSwitches(iniPath);
+    }
     const wchar_t* truncated = nullptr;
     auto readSetting = [&](const wchar_t* key, const wchar_t* fallback, wchar_t* out, DWORD capacity) {
         if (GetPrivateProfileStringW(L"assets", key, fallback, out, capacity, iniPath) >= capacity - 1) {
@@ -245,21 +271,21 @@ void RsxrAsset_Configure(const wchar_t* iniPath) {
 
     g_head.wood = WoodFactor(wood);
 
-    g_rsxr_asset_on = on ? 1 : 0;
+    g_rsxr_asset_on = 1;
     const bool exists = FilePresent(g_config.hands[kRight].fileMain);
     const bool existsLh = FilePresent(g_config.hands[kLeft].fileMain);
 
-    LogMainSettings(on, exists, fileKey, wood[0] != 0);
+    LogMainSettings(exists, fileKey, wood[0] != 0);
     // Issue #28: no usable model file -> build one at the first guitar frame load (the game's VFS is up then).
     const bool sb = RsxrConfig_ReadInt(L"assets", L"selfbuild", 1, iniPath) != 0;
 
-    PlanSelfBuild(on != 0, sb, dllDir, !fileKey, !fileKeyLh, exists, existsLh);
+    PlanSelfBuild(sb, dllDir, !fileKey, !fileKeyLh, exists, existsLh);
 
-    LogSelfBuild(on, exists, sb);
+    LogSelfBuild(exists, sb);
 
     ResolveModel(kRight);
 
-    LogLhSettings(on, existsLh, fileKeyLh, model.keyLh);
+    LogLhSettings(existsLh, fileKeyLh, model.keyLh);
 
     ResolveModel(kLeft);
 }

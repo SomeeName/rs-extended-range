@@ -308,12 +308,32 @@ int Verdict(int active, int found, const Score& r, int tol, int misses) {
 
 }  // namespace
 
+namespace {
+// The note alone, one row per MIDI note.
+struct NoteRows {
+    int32_t row[kMidiNotes][kTableColumns];
+
+    constexpr NoteRows() : row() {
+        for (int note = 0; note < kMidiNotes; ++note) {
+            row[note][0] = note;
+        }
+    }
+};
+
+constexpr NoteRows kNoteRows;
+}  // namespace
+
 const int32_t* TableRow(uintptr_t table, int32_t midi) {
-    if (!table || midi < kTableFirst || midi >= kTableFirst + kTableRows) {
+    if (!table || midi < 0 || midi >= kMidiNotes) {
         return nullptr;
     }
 
-    return reinterpret_cast<const int32_t*>(table + 24 * static_cast<uintptr_t>(midi - kTableFirst));
+    if (midi < kTableFirst || midi >= kTableFirst + kTableRows) {
+        return kNoteRows.row[midi];
+    }
+
+    return reinterpret_cast<const int32_t*>(table + kTableColumns * sizeof(int32_t) *
+                                                        static_cast<uintptr_t>(midi - kTableFirst));
 }
 
 int MatchN(const uint8_t* m, const int32_t* in, int n, int tol, int hist, const Game& g) {

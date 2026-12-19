@@ -20,11 +20,15 @@ import test_midhook_features as feat
 import test_midhook_nslot as ns
 from emu_common import dll_image
 from emu_harness import DLL, SNAPSHOT, site_va
-from game_requirements import requires_emu
+from game_requirements import require, requires_emu
 from midhook_oracle import EBP, ESP, Case, Sym
 import private_features
 from midhook_stock import RET_AT, Ref, W, assert_want, returning_elsewhere, ruled, stock_tests
 from test_midhook_stock import STRING6, dword, h, v, with_mem
+
+# The AL1 reference reads Rsxr_NifHandler from the built DLL while the parameter lists are built, so a checkout
+# without bin/Release/dinput8.dll skips the module here instead of failing collection.
+require("dll")
 
 pytestmark = requires_emu
 
@@ -389,13 +393,6 @@ REFS.update(
         "CP1": record("CP1", ns.C8, C8_SIZE, "eax"),
         "CP2": record("CP2", ns.C8, C8_SIZE, "ebx"),
         "DS1": Ref(variant=ds1_cases),
-        "LU3": Ref(
-            **ruled(
-                lambda c: W("ebp_area", at={"ebp_area": (0xF8, b"\xff" * 8)}),
-                "targets 6/7 = -1 at EBP-8 / EBP-4, where the stock frame keeps its /GS cookie: LU1/LU2 move the "
-                "cookie (a frame change over three sites; this site alone has no stock equivalent)",
-            )
-        ),
         "WC2": Ref(
             **ruled(
                 lambda c: W(

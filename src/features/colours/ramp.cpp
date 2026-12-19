@@ -1,5 +1,7 @@
-// The ramp copy model: which texture lines the game reads, the copy with string 6's band, its check and policy.
+// The ramp band model: which texture lines the game reads, the band lines of the extra strings, their check and
+// policy, and what a ramp's rows hold (for the log and the RSMods ramp test).
 #include "features/colours/colours.h"
+#include <algorithm>
 #include <cstdio>
 #include <utility>
 
@@ -35,11 +37,28 @@ void AddTap(std::vector<RsxrTap>& v, unsigned line, unsigned w4) {
     }
 }
 
+constexpr unsigned kMinPaintedLevels = 1;          // a ramp with fewer painted levels was not painted at all
+constexpr unsigned kChannelShift[3] = {16, 8, 0};  // R, G, B of 0xAARRGGBB
+
+uint8_t Channel(uint32_t px, unsigned ch) {
+    return uint8_t(px >> kChannelShift[ch]);
+}
+
+// The HSL lightness of a texel, rounded half up: a grey texel's own value; on a coloured row (RSMods' rainbow rows)
+// it keeps the black -> colour -> white shape of the gradient.
+uint8_t Lightness(uint32_t px) {
+    const uint8_t r = Channel(px, 0), g = Channel(px, 1), b = Channel(px, 2);
+    const unsigned hi = std::max(r, std::max(g, b)), lo = std::min(r, std::min(g, b));
+
+    return uint8_t((hi + lo + 1) / 2);
+}
+
 uint32_t RecolorPixel(uint32_t src, unsigned mode, uint32_t rgb) {
     uint32_t out = src & 0xFF000000u;
+    const uint8_t g = Lightness(src);
 
     for (int sh = 16; sh >= 0; sh -= 8) {
-        const uint8_t g = uint8_t(src >> sh), c = uint8_t(rgb >> sh);
+        const uint8_t c = uint8_t(rgb >> sh);
 
         out |= uint32_t(Rsxr_Recolor(g, kRsxrAnchor[mode], c)) << sh;
     }
@@ -305,6 +324,10 @@ RsxrRampCheck RsxrRamp_Verify(const std::vector<RsxrImage>& stock, const RsxrRam
     return r;
 }
 
+bool RsxrRamp_UnpaintedMips(unsigned levels, unsigned customLevels) {
+    return customLevels >= kMinPaintedLevels && levels > customLevels;
+}
+
 RsxrRampPlan RsxrRamp_Plan(const RsxrRampDesc& d) {
     if (d.w != 256 || d.h != 128) {
         return {RsxrRampVerdict::Refuse, "level 0 is not 256x128"};
@@ -319,11 +342,11 @@ RsxrRampPlan RsxrRamp_Plan(const RsxrRampDesc& d) {
         return {RsxrRampVerdict::Refuse, "usage flags set"};
     }
     if (d.format == kRsxrFmtA8R8G8B8 || d.format == kRsxrFmtX8R8G8B8) {
-        return {RsxrRampVerdict::Swap, "exact copy, same format"};
+        return {RsxrRampVerdict::Paint, "32-bit, painted in place"};
     }
 
     if (d.format == kRsxrFmtDxt1 || d.format == kRsxrFmtDxt5) {
-        return {RsxrRampVerdict::Refuse, "DXT ramps are not copied"};
+        return {RsxrRampVerdict::Refuse, "DXT ramps are not painted"};
     }
 
     return {RsxrRampVerdict::Refuse, "unsupported format"};
@@ -389,4 +412,71 @@ RsxrRowStats RsxrRamp_RowStats(const RsxrImage& im) {
     }
 
     return s;
+}
+
+RsxrRowSpread RsxrRamp_RowSpread(const RsxrImage& im, unsigned row) {
+    RsxrRowSpread s{{0xFF, 0xFF, 0xFF}, {0, 0, 0}, {0, 0, 0}};
+    if (im.w == 0 || im.h < kRsxrRampRows || row >= kRsxrRampRows || im.px.size() != size_t(im.w) * im.h) {
+        return RsxrRowSpread{};
+    }
+
+    const unsigned y0 = row * im.h / kRsxrRampRows, y1 = (row + 1) * im.h / kRsxrRampRows;
+
+    for (unsigned x = 0; x < im.w; ++x) {
+        for (unsigned ch = 0; ch < 3; ++ch) {
+            uint8_t lo = 0xFF, hi = 0;
+
+            for (unsigned y = y0; y < y1; ++y) {
+                const uint8_t v = Channel(im.px[size_t(y) * im.w + x], ch);
+
+                lo = std::min(lo, v);
+                hi = std::max(hi, v);
+            }
+
+            s.lo[ch] = std::min(s.lo[ch], lo);
+            s.hi[ch] = std::max(s.hi[ch], hi);
+            s.spread[ch] = std::max(s.spread[ch], uint8_t(hi - lo));
+        }
+    }
+
+    return s;
+}
+
+RsxrRampKind RsxrRamp_Kind(const RsxrImage& im) {
+    if (im.w == 0 || im.h < kRsxrRampRows || im.px.size() != size_t(im.w) * im.h) {
+        return RsxrRampKind::Other;
+    }
+
+    // Only the point lines (what the game samples) count: the band lines of a ramp painted before hold our colours.
+    constexpr unsigned kString5Row[2] = {5, 13};
+    auto point = [&im](unsigned row) {
+        return &im.px[size_t(RsxrRamp_Taps(2 * row + 1, 2 * kRsxrRampRows, im.h, false)[0].line) * im.w];
+    };
+    auto grey = [&im, &point](unsigned row) {
+        return std::all_of(point(row), point(row) + im.w,
+                           [](uint32_t p) { return Channel(p, 0) == Channel(p, 1) && Channel(p, 1) == Channel(p, 2); });
+    };
+
+    if (grey(kRsxrRow6[0]) && grey(kRsxrRow6[1])) {
+        return RsxrRampKind::FixedGrey;
+    }
+
+    for (unsigned m = 0; m < 2; ++m) {
+        if (!std::equal(point(kRsxrRow6[m]), point(kRsxrRow6[m]) + im.w, point(kString5Row[m]))) {
+            return RsxrRampKind::Other;
+        }
+    }
+
+    return RsxrRampKind::FollowsString5;
+}
+
+const char* RsxrRamp_KindName(RsxrRampKind k) {
+    switch (k) {
+        case RsxrRampKind::FixedGrey:
+            return "grey rows 7/15";
+        case RsxrRampKind::FollowsString5:
+            return "rows 7/15 follow string 5 (rainbow)";
+        default:
+            return "not a note ramp";
+    }
 }

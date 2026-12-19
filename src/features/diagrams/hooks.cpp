@@ -1,7 +1,10 @@
 // Chord-diagram glue: the DGB / DGM / DGS callbacks (hooks_mid.cpp) write the keys through the game's own
 // dictionary functions (X_D* refs) and bind each SNG song's attribute dictionary to it.
+#include "features/clite/clite.h"
+#include "features/colours/colours.h"
 #include "features/diagrams/diagrams.h"
 #include "features/nslot/nslot.h"
+#include "model/slots.h"
 #include "platform/config.h"
 #include "platform/log.h"
 #include "platform/safecopy.h"
@@ -167,6 +170,102 @@ void GamePut(void* object, const char* text, int value) {
     }
 }
 
+// An extended bass's chord diagram in co-op with a guitar player (#621): the stock push
+// (UI_PushChordDiagramStringColors 0x758100, CONFIRMED: its argument is the diagram object these hooks add keys to)
+// gave the low B column the guitar's B string colour and the high C the high e. Overwrites them with the bass's own
+// (rsxrcolour::BassDiagramColours). Solo bass and every guitar song keep the stock push.
+void BassColours(void* object, const void* song) {
+    if (!object || !song) {
+        return;
+    }
+
+    const auto block = RsxrExt_Find(song);
+    uint32_t rgb[2] = {};
+
+    if (!block || block->instrument != rsxrext::kInstrumentBass ||
+        !rsxr::IsExtendedBass(unsigned(block->stringCount)) || !rsxrcolour::BassDiagramColours(rgb)) {
+        return;
+    }
+
+    GamePut(object, "B_Color", int(rgb[0]));
+    GamePut(object, "HighE_Color", int(rgb[1]));
+}
+
+// The registered song (g_rsxr_ns) whose stock template vector or T8 array holds record `tpl` (DGS's template), or
+// nullptr. Every song the loader reads is registered, with or without an extension block (RsxrNs_OnSngLoaded).
+const void* TplSong(const void* tpl) {
+    using rsxrns::kT8Size;
+    using rsxrns::kTplSize;
+    const uintptr_t p = reinterpret_cast<uintptr_t>(tpl);
+
+    for (int i = 0; i < kRsxrNsEntries; ++i) {
+        RsxrNsEntry e;
+
+        if (!RsxrNs_ReadEntry(i, &e)) {
+            continue;
+        }
+
+        const bool stock =
+            e.tplBegin && p >= e.tplBegin && p < e.tplBegin + e.tplCount * kTplSize && (p - e.tplBegin) % kTplSize == 0;
+        const bool t8 = e.t8 && p >= e.t8 && p < e.t8 + e.tplCount * kT8Size && (p - e.t8) % kT8Size == 0;
+
+        if (e.song && (stock || t8)) {
+            return reinterpret_cast<const void*>(e.song);
+        }
+    }
+
+    return nullptr;
+}
+
+// The song bound to the attribute dictionary of `attributes` (DGB), or nullptr. The song stays alive while its
+// binding exists (RsxrDiagram_Drop runs from the song's destructor).
+const void* BoundSong(void* attributes) {
+    void* dictionary = Dictionary(attributes);
+    const void* song = nullptr;
+
+    if (!dictionary) {
+        return nullptr;
+    }
+
+    AcquireSRWLockShared(&g_bindingLock);
+
+    for (const auto& b : g_bindings) {
+        if (b.dictionary == dictionary) {
+            song = b.song;
+            break;
+        }
+    }
+
+    ReleaseSRWLockShared(&g_bindingLock);
+
+    return song;
+}
+
+// #626: the song-wide bass swap (rsxrcolour::SetBassLowB) stays after an extended-bass song until the next song or
+// tuner sets it up, and the stock push (UI_PushChordDiagramStringColors 0x758100, CONFIRMED called at 0x757693 just
+// before DGM) then gives a guitar diagram the low B's grey on its B row and the B string's colour on its high e row.
+// A diagram with no song (the Chord Book's Common Chords, route 0x757710, CONFIRMED no attributes) or of a bound song
+// that is not an extended bass gets the stock slot 4 and 5 colours back. A song chord whose song is not bound keeps
+// the stock push: it may be the extended bass's own diagram, which the swap colours correctly.
+void GuitarColours(void* object, void* attributes) {
+    if (attributes) {
+        const void* song = BoundSong(attributes);
+        const auto block = song ? RsxrExt_Find(song) : nullptr;
+
+        if (!song || (block && block->instrument == rsxrext::kInstrumentBass &&
+                      rsxr::IsExtendedBass(unsigned(block->stringCount)))) {
+            return;
+        }
+    }
+
+    uint32_t rgb[2] = {};
+
+    if (rsxrcolour::GuitarDiagramColours(rgb)) {
+        GamePut(object, "B_Color", int(rgb[0]));
+        GamePut(object, "HighE_Color", int(rgb[1]));
+    }
+}
+
 int ArrayCount(void* array) {
     uintptr_t a[6] = {};
     if (!array || !Rsxr_SafeCopy(a, array, sizeof a) || a[5] < a[4] || (a[5] - a[4]) % 4) {
@@ -188,11 +287,26 @@ bool ArrayNumber(void* array, int i, int* value) {
 }
 }  // namespace
 
+namespace {
+// The string count of player 1's built guitar (C-lite's build count, the GKL answer): 7/8, else 6 (bass, six-string
+// guitar, no guitar manager yet, C-lite off).
+unsigned BuiltGuitarStrings() {
+    return g_rsxr_clite ? rsxrclite::BuildCountOf(g_rsxr_clite_mgr, 0) : rsxr::kStockGuitarStrings;
+}
+
+unsigned (*g_builtStrings)() = &BuiltGuitarStrings;
+}  // namespace
+
+void rsxrdiagram::SetBuiltStringsForTest(unsigned (*fn)()) {
+    g_builtStrings = fn ? fn : &BuiltGuitarStrings;
+}
+
 extern "C" void __cdecl RsxrDiagram_Loaded(void** holder, const uint8_t* tpl) {
     if (!g_rsxr_diagrams || !holder || !*holder) {
         return;
     }
 
+    BassColours(*holder, TplSong(tpl));
     rsxrdiagram::Shape shape;
     const uint8_t* t8 = RsxrNs_AsT8(tpl);
 
@@ -202,6 +316,7 @@ extern "C" void __cdecl RsxrDiagram_Loaded(void** holder, const uint8_t* tpl) {
     }
 
     if (rsxrdiagram::FromT8(t8, &shape)) {
+        rsxrcolour::ExtraDiagramColours(shape.colours);
         rsxrdiagram::Emit(shape, GamePut, *holder);
     }
 }
@@ -212,6 +327,8 @@ extern "C" void __cdecl RsxrDiagram_Manifest(void* object, void* frets, void* fi
         return;
     }
 
+    BassColours(object, BoundSong(attributes));
+    GuitarColours(object, attributes);
     rsxrdiagram::Shape shape;
 
     shape.count = std::min(ArrayCount(frets), ArrayCount(fingers));
@@ -232,10 +349,16 @@ extern "C" void __cdecl RsxrDiagram_Manifest(void* object, void* frets, void* fi
         }
     }
 
-    if (shape.count == 6 && !LoadedManifest(attributes, chord, &shape)) {
-        return;
+    if (shape.count == int(rsxr::kStockGuitarStrings) && !LoadedManifest(attributes, chord, &shape)) {
+        // No attributes = the content panel's non-song route 0x757710 (CONFIRMED: it pushes 0 at 0x757799; the
+        // song route 0x7583E0 passes the song's attributes), which shows the chord database in the Chord Book's
+        // Common Chords. Song chords without extension data stay six rows: padding them could hide a real note.
+        if (attributes || !rsxrdiagram::PadMuted(&shape, g_builtStrings())) {
+            return;
+        }
     }
 
+    rsxrcolour::ExtraDiagramColours(shape.colours);
     rsxrdiagram::Emit(shape, GamePut, object);
 }
 

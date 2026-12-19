@@ -103,7 +103,7 @@ static_assert(kStockNotesSize == 2376 && kStockSlideTo == 2352 && kStockVibrato 
 
 struct Header {
     int instrument, strings;
-    int slot[8]{};
+    int slot[rsxr::kStringCapacity]{};
 
     bool Extended() const { return strings > static_cast<int>(rsxr::StockStrings(instrument != 0)); }
 
@@ -365,7 +365,7 @@ struct Converter {
         }
 
         const uint8_t* p = r.Take(2 * h.strings);
-        int16_t tuning[8]{};
+        int16_t tuning[rsxr::kStringCapacity]{};
 
         for (int i = 0; i < h.strings; ++i) {
             tuning[h.slot[i]] = Load<int16_t>(p + 2 * i);

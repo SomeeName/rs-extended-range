@@ -41,7 +41,12 @@ std::wstring RsxrConfig_FindIni(const std::wstring& dir) {
     return dir + kRsxrIniName;
 }
 
-int RsxrConfig_ReadInt(const wchar_t* section, const wchar_t* key, int def, const wchar_t* iniPath, int hi) {
+int RsxrConfig_ReadInt(const wchar_t* section, const wchar_t* key, int def, const wchar_t* iniPath, int hi, int invalid,
+                       bool* wasInvalid) {
+    if (wasInvalid) {
+        *wasInvalid = false;
+    }
+
     std::wstring text;
     bool tooLong = false;
     if (!RsxrConfig_ReadPresent(section, key, iniPath, &text, &tooLong)) {
@@ -61,13 +66,21 @@ int RsxrConfig_ReadInt(const wchar_t* section, const wchar_t* key, int def, cons
     const bool number = !tooLong && end != buf && !text.empty() && !*end && errno != ERANGE;
 
     if (!number || v < 0 || v > hi) {
-        RsxrLog("config: [%ls] %ls in rsxr.ini %s (a whole number from 0 to %d); using 0 until fixed "
+        RsxrLog("config: [%ls] %ls in rsxr.ini %s (a whole number from 0 to %d); using %d until fixed "
                 "(invalid integer)",
-                section, key, number ? "is out of range" : "is not a whole number", hi);
-        return 0;
+                section, key, number ? "is out of range" : "is not a whole number", hi, invalid);
+        if (wasInvalid) {
+            *wasInvalid = true;
+        }
+
+        return invalid;
     }
 
     return int(v);
+}
+
+bool RsxrConfig_ReadSwitch(const wchar_t* section, const wchar_t* key, bool def, const wchar_t* iniPath) {
+    return RsxrConfig_ReadInt(section, key, def ? 1 : 0, iniPath) != 0;
 }
 
 std::wstring RsxrConfig_ReadString(const wchar_t* section, const wchar_t* key, const wchar_t* iniPath, bool* tooLong) {

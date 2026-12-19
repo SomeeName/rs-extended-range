@@ -27,6 +27,7 @@ pytestmark = requires_emu
 
 D = DATA + 0x2000  # scratch objects
 PATTERN = bytes((i * 13 + 5) & 255 for i in range(0x1400))
+RENDERER = D + 0x1800  # past PATTERN, below T8
 SPECS: dict[str, tuple[Spec, list[Case]]] = {}
 
 
@@ -90,8 +91,9 @@ register(
     [
         Case(
             f"m{mode}-s{s}-native{native}-fix{fix}",
-            regs={UC_X86_REG_ECX: D, UC_X86_REG_EAX: mode * 0xA8 + s, UC_X86_REG_EDX: s},
-            mem={D: PATTERN},
+            # EBX: a renderer with no GuitarStrings (#621: no extended bass, the slot stays s)
+            regs={UC_X86_REG_ECX: D, UC_X86_REG_EAX: mode * 0xA8 + s, UC_X86_REG_EDX: s, UC_X86_REG_EBX: RENDERER},
+            mem={D: PATTERN, RENDERER: bytes(8)},
             words={"g_rsxr_native_colours": native, "g_rsxr_glow_fix": fix},
             rets={"Rsxr_GlowFixPtr": 0xF1F1F1F1},
             stock=not native and not fix and s < 6,

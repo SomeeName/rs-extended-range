@@ -38,4 +38,32 @@ int SortSum(uint32_t packed, int stockSum);
 // The row's key for a chart whose six offsets printed back to back are stockKey. A stock chart keeps stockKey.
 std::string SortKey(uint32_t packed, const std::string& stockKey);
 
+// The Learn a Song tuning filter (issue #620): extra entries for extended tunings after the stock nine (ANY TUNING and
+// eight six-string tunings, filter ids 0..8). Each entry has a stable filter id, kFilterBase + its row in the table,
+// which the game saves with the profile, so rows are only ever appended. A saved id the game does not list (mod
+// removed, names off) makes the game reset the filter to ANY TUNING (0x67C010).
+constexpr uint32_t kFilterBase = 100;
+// The game side (CONFIRMED, September 2022 exe): the song list menu built by 0x67A630 keeps the filter ids in a
+// vector<int> at +2F0h and the labels in a vector of game strings at +2FCh (begin, end, capacity); the filter state
+// passed to the per-song check 0x4ED5B0 keeps the selected id at +A8h.
+constexpr uint32_t kFilterIdsAt = 0x2F0;
+constexpr uint32_t kFilterLabelsAt = 0x2FC;
+constexpr uint32_t kFilterSelectedAt = 0xA8;
+
+struct FilterEntry {
+    uint32_t kind;  // kSortSeven .. kSortBass6
+    int t[8];       // guitar: string0..5, RsxrString6, RsxrString7; bass: string0..5 (the low B is string 4)
+};
+
+uint32_t FilterCount();
+const FilterEntry* FilterAt(uint32_t index);  // nullptr past the end
+// The entry behind a filter id, or nullptr for the stock ids and unknown ones.
+const FilterEntry* FilterOf(uint32_t id);
+// The entry's string count (7, 8, 5 or 6) and its canonical name (tuningname.h, without the mark).
+int FilterStrings(const FilterEntry& e);
+const char* FilterName(const FilterEntry& e);
+// A song with the classification `kind` and offsets t (same layout as FilterEntry::t) matches the entry when the kind
+// is the same and both tunings have the same canonical name. A tuning without a name never matches.
+bool FilterMatch(const FilterEntry& e, uint32_t kind, const int t[8]);
+
 }  // namespace rsxrtn

@@ -10,29 +10,8 @@ namespace {
 using T = RsxrSetType;
 using W = RsxrSetWhen;
 
-// [assets] headstocks as the startup read found it (the old name headstock7 counts too), for the overlay.
-int g_switchIni = 1;
-
-void ReadSwitch(const wchar_t* iniPath) {
-    g_switchIni = iniPath ? RsxrAsset_ReadSwitch(iniPath) : 1;
-}
-
-void StartupSwitch(RsxrSetValue& v) {
-    v.i = g_switchIni;
-}
-
 const RsxrSetDef kDefs[] = {
     // [assets]
-    // Called headstock7 until 1.0.0-beta.7, which is still read when headstocks is not set (RsxrAsset_ReadSwitch).
-    {"assets.headstocks", L"assets", L"headstocks", T::Bool, W::Restart, "1", 0, 1, "Extended headstock models",
-     "Extended guitars and basses show the mod's headstock: the file below, else the one in dir. "
-     "Applies after a restart.",
-     nullptr, StartupSwitch},
-    {"assets.follow_rsmods_headstock", L"assets", L"follow_rsmods_headstock", T::Bool, W::Restart, "1", 0, 1,
-     "Follow RSMods' Remove Headstock",
-     "When RSMods is installed and its Remove Headstock option is on, every instrument gets the stock headstock, "
-     "which RSMods then hides. Applies after a restart.",
-     nullptr},
     {"assets.headstock7_file", L"assets", L"headstock7_file", T::Text, W::Restart, "rsxr_inline7.nif", 0, 0,
      "7-string model file",
      "The model for the in-line right-hand frame; a relative name is taken from dir (default: our Facet). "
@@ -66,7 +45,7 @@ const RsxrSetDef kDefs[] = {
 };
 }  // namespace
 
-const RsxrSetTable kRsxrHeadstockSettings = {kDefs, int(std::size(kDefs)), ReadSwitch};
+const RsxrSetTable kRsxrHeadstockSettings = {kDefs, int(std::size(kDefs)), nullptr};
 
 namespace {
 bool LivePeg(char* buf, size_t n) {
@@ -84,10 +63,6 @@ using K = RsxrUiKind;
 
 // clang-format off: one item per line, as the tab shows them
 const RsxrUiItem kUi[] = {
-    RsxrUiPlayer("assets.headstocks", "Extended headstock",
-                "One tuning peg per string on 7- and 8-string guitars and 5- and 6-string basses. Needs a restart."),
-    RsxrUiPlayer("assets.follow_rsmods_headstock", "Follow RSMods' Remove Headstock",
-                "When RSMods' Remove Headstock is on, use the stock headstock so RSMods can hide it. Needs a restart."),
     RsxrUiPlayer("assets.headstock7_wood", "Headstock wood brightness",
                 "Brightness of the extended headstock's wood, 1 = brightest. Applies after a restart."),
     {U::Status, K::OnOff, "extra tuning pegs", LivePeg},

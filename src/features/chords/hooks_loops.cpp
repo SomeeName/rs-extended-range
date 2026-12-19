@@ -18,7 +18,8 @@ extern "C" uint8_t* __cdecl RsxrChordLoops_Target(uint8_t* owner, uint32_t s, ui
     if (!Rsxr_SafeCopy(&info, owner + rsxrgs::kInfo, sizeof info) || !info ||
         !Rsxr_SafeCopy(&magic, info + rsxrgs::kInfoMagicOff, sizeof magic) || magic != rsxrgs::kInfoMagic ||
         !Rsxr_SafeCopy(&loaded, info + rsxrgs::kInfoLoaded, 1) ||
-        !Rsxr_SafeCopy(&active, info + rsxrgs::kInfoActive, 1) || loaded > 8 || active > loaded || s >= loaded) {
+        !Rsxr_SafeCopy(&active, info + rsxrgs::kInfoActive, 1) || loaded > rsxr::kStringCapacity || active > loaded ||
+        s >= loaded) {
         return nullptr;
     }
 

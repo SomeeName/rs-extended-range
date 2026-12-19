@@ -18,7 +18,7 @@ extern "C" __declspec(dllexport) int __cdecl RsxrNs_DetectChord(const uint8_t* m
                                                                 int hist, int32_t* out6);
 
 namespace rsxrmatch {
-constexpr int kMaxTargets = 8;
+constexpr int kMaxTargets = rsxrns::kSlots;
 
 // Addresses bound by Rsxr_Startup from sites.json (X_MSORT, X_MINS1, X_MINS2: the std::sort pieces the
 // stock matcher calls; X_MCMP: its comparator; X_MTAB: the subharmonic table 0x119A398).
@@ -45,8 +45,11 @@ bool Compact6(const int32_t* in, int n, int32_t* out6);
 // game's own lookups bound it the same way (0x4DFCF0: midi - 22, unsigned compare with 47h).
 constexpr int kTableFirst = 22;
 constexpr int kTableRows = 72;
-// The table row of `midi`, or null outside the table (the stock matcher indexes it unchecked; a very low extra
-// string fails closed: its target has no row and is never found).
+constexpr int kTableColumns = 6;  // the note, then up to five subharmonics (0 = none)
+constexpr int kMidiNotes = 128;   // MIDI notes 0-127
+// The table row of `midi`: the game's row for 22-93 (read from `table`), the note alone ({midi, 0, 0, 0, 0, 0}) for
+// every other note 0-127, the same rows the game's matcher reads through the mod's own table (subharm.h). Null
+// when `table` is not bound or `midi` is outside 0-127.
 const int32_t* TableRow(uintptr_t table, int32_t midi);
 }  // namespace rsxrmatch
 

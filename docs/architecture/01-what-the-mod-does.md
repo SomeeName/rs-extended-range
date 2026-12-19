@@ -2,10 +2,9 @@
 
 Part of the [RS Extended Range architecture](../ARCHITECTURE.md).
 
-
 RS Extended Range is a `dinput8.dll` proxy. It patches the running game to support seven- and eight-string
-guitars and five- and six-string basses. Ordinary instruments keep their normal behavior, although
-they also run through the shared patched code.
+guitars and five- and six-string basses. Six-string guitars and four-string basses keep their normal behavior.
+They also run through the shared patched code.
 
 ## From chart to gameplay
 

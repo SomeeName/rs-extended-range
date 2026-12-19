@@ -37,6 +37,8 @@ void SetEntityPos(uint8_t* entity, const float* v);
 void SetEntityRot(uint8_t* entity, const float* e);
 // Entity_SetScale 0x7AE2C0: EAX = entity, cdecl(float). Requires the resolved callee and a valid entity.
 void SetEntityScale(uint8_t* entity, float k);
+// Rnd_Gem_SetScaleTranslate 0x7AFC00 (`fn`, EAX = entity, cdecl scale*, translate*): the gem shader span of an entity.
+void SetGemSpan(uint8_t* entity, const float* scale, const float* trans, uintptr_t fn);
 // Entity_SetSceneDetached 0x7BF1D0: cdecl(entity, detach, 1). Does nothing without the resolved callee.
 void DetachEntity(uint8_t* entity, uint32_t detach);
 // X_EULER of a 3x3 rotation, in degrees as Rnd_PegSet_ApplyTransforms 0x59C630 scales it (0x59C67D..0x59C6A5).

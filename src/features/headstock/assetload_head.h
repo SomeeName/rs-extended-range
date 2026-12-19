@@ -39,6 +39,7 @@ struct Head {
     bool onNonInline;  // the frame is not the in-line one (InstrumentInfo +0Ah = 0, 3+3): LT1, pegs
     uint8_t* pegDone[rsxrhead::kCapacity];  // peg entities whose clone shows the merged in-line peg (3+3)
     uint8_t* pegCheckedSet;  // a stock guitar's PegSet whose pegs were checked for a left-over in-line peg
+    bool rsmodsHidden;       // HideForRsmods culled the model and the peg entities
 };
 
 // Segments (assetload_segs.cpp)
@@ -47,8 +48,9 @@ void BindAlt(Head& h);        // our own param holders for the alt's segments, o
 void ReleaseParams(Head& h);  // release all owned holder references before rebind or slot removal
 void PointParams(Head& h, bool toAlt);
 void ColourExtra(Head& h, int e);  // extra segment e follows its string's colour (non-native strings)
-void LayerExtra(Head& h, int e);   // extra segment e gets string_size_6's noteway draw layer
-void LayerBass(Head& h);           // a bass's added segments get string_size_10's
+// Every edited-model segment gets the noteway draw layer of the stock slot-0 segment (string_size_6 on a guitar,
+// string_size_10 on a bass; issues #23 / #623).
+void LayerSegments(Head& h, const uint8_t* info);
 
 // Extra segment e is shown only on a guitar built with more than 6 + e strings (pure).
 inline bool ExtraShown(int e, unsigned strings) {
@@ -63,11 +65,13 @@ inline int BassSegName(int s) {
 }
 
 // Pegs (assetload_pegs.cpp)
+uint8_t* PegSet(const Head& h);  // the guitar's PegSet, nullptr before the head has one
 void FindLocators(Head& h);
 void SwapLocators(Head& h, bool toAlt);
 void KeepExtraLocators(Head& h);  // every shown frame: seated extra slots on the shown model's locators
 void PlacePegs(Head& h);
 void InlinePegs(Head& h);  // 3+3: the in-line peg in an extended range guitar's peg clones
 void RestorePegs(Head& h);
-void StockPegs(Head& h);  // a stock guitar: recycled clones get their own peg back
+void StockPegs(Head& h);     // a stock guitar: recycled clones get their own peg back
+void BassPairPegs(Head& h);  // a 2+2 extended bass: its big pegs drawn smaller on our in-line model
 }  // namespace rsxrasset

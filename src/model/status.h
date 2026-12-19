@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 
+#include "model/slots.h"
+
 // Read-only status for the overlay's status panel: what Rsxr_Startup did and what the last song
 // setup (S4) saw. Written by the startup worker / the game thread, copied out by the render thread
 // (an SRW lock around plain structs; no allocation).
@@ -24,7 +26,7 @@ struct RsxrSongStatus {
     bool bass = false;
     bool active = false;  // 7-string mode on
     int t6 = 0;           // the 7th string's offset (low B = MIDI rsxr::kLowB + t6), 0 when not active
-    int16_t tuning[8] = {};
+    int16_t tuning[rsxr::kStringCapacity] = {};
 };
 
 void RsxrStatus_SetSong(int entries, int strings, bool bass, bool active, const int16_t* tuning);

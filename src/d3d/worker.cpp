@@ -23,8 +23,8 @@ const char* StateName(RsxrCandState s) {
     switch (s) {
         case RsxrCandState::Pending:
             return "pending";
-        case RsxrCandState::Active:
-            return "active";
+        case RsxrCandState::Painted:
+            return "painted";
         case RsxrCandState::Refused:
             return "refused";
         case RsxrCandState::Retry:
@@ -40,8 +40,9 @@ const char* StateName(RsxrCandState s) {
 
 // The game's device from a texture in the list. SEH-guarded; the caller holds the list lock, so the
 // texture cannot be freed meanwhile. Returns the raw pointer (the game keeps the device alive) if its
-// GetTexture/SetTexture slots point into d3d9.dll or to our ramp thunks. (The vtable itself need not:
-// d3d9.dll 10.0.26100 gives every device its own vtable copy in private heap memory - observed by test_d3d_hook.cpp.)
+// GetTexture slot points into d3d9.dll and its SetTexture slot into d3d9.dll or to our ramp thunk. (The vtable itself
+// need not: d3d9.dll 10.0.26100 gives every device its own vtable copy in private heap memory - observed by
+// test_d3d_hook.cpp.)
 IDirect3DDevice9* DeviceOf(uintptr_t tex, uintptr_t lo, uintptr_t hi) {
     __try {
         auto* base = reinterpret_cast<IDirect3DBaseTexture9*>(tex);
@@ -60,9 +61,10 @@ IDirect3DDevice9* DeviceOf(uintptr_t tex, uintptr_t lo, uintptr_t hi) {
 
         dev->Release();
         const uintptr_t* vt = *reinterpret_cast<uintptr_t* const*>(dev);
-        const uintptr_t get = vt[rsxrswap::kSlotGet], set = vt[rsxrswap::kSlotSet];
+        constexpr unsigned kSlotGet = 64;  // GetTexture: never hooked by us, d3d9's own
+        const uintptr_t get = vt[kSlotGet], set = vt[rsxrswap::kSlotSet];
 
-        const bool getOk = (get >= lo && get < hi) || get == reinterpret_cast<uintptr_t>(&Rsxr_Thunk_GetTexture);
+        const bool getOk = get >= lo && get < hi;
         const bool setOk = (set >= lo && set < hi) || set == reinterpret_cast<uintptr_t>(&Rsxr_Thunk_SetTexture);
 
         return getOk && setOk ? dev : nullptr;
@@ -191,7 +193,6 @@ void InstallOnDevice(Ctx& x, IDirect3DDevice9* dev) {
     if (RsxrSwap_InstallOn(dev)) {
         x.hooked = true;
         x.dev = dev;
-        RsxrSwap_UpdateV6("hooked");
 
         if (x.opts.onDevice) {
             ++x.overlayTries;
@@ -258,8 +259,6 @@ void RoundGuarded(Ctx* x) {
 }  // namespace
 
 void RsxrRamp_Reconcile(const RsxrTexWalk& w) {
-    bool request = false, retired = false;
-
     for (int i = 0; i < RsxrCand_Count(); ++i) {
         RsxrCand* c = RsxrCand_At(i);
         void* const d3d = c ? c->d3d : nullptr;
@@ -272,28 +271,15 @@ void RsxrRamp_Reconcile(const RsxrTexWalk& w) {
         });
 
         if (listed) {
-            InterlockedExchange(&c->gone, 0);
             continue;
         }
 
         const RsxrCandState s = c->state;
 
-        if (s == RsxrCandState::Active) {
-            if (InterlockedIncrement(&c->gone) >= 2) {
-                request = true;
-            }
-        } else if (RsxrCand_Retire(c, d3d, false)) {
+        if (RsxrCand_Retire(c, d3d, false)) {
             RsxrLog("ramp: candidate gone: %s d3d=%p '%s' (%s), slot freed", RsxrTex_FamilyName(c->family), d3d,
                     c->path, StateName(s));
-            retired = true;
         }
-    }
-
-    if (request) {
-        RsxrSwap_RequestRetire();
-    }
-    if (retired) {
-        RsxrSwap_UpdateV6("stale candidates retired");
     }
 }
 

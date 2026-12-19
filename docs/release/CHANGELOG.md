@@ -4,6 +4,164 @@
 
 [README](../../README.md) · [Install](INSTALL.md) · [Settings](SETTINGS.md) · [Charting](CHARTING.md) · **Changelog**
 
+## 1.0.0-beta.9
+
+Mostly fixes for seven- and eight-string guitar and five- and six-string bass, such as the tuner, chords, colors and the headstock. Extended instruments now always use the mod's own headstock, the mod works better next to RSMods 2.0, and the guides were rewritten in plain language.
+
+### Changed
+
+- **Headstock:** extended guitars and basses always use the mod's headstock, so every string has its own peg. The settings `headstocks`, `headstock7` and `follow_rsmods_headstock` are gone. RSMods' Remove Headstock now hides the mod's headstock too, at the same times as the stock one.
+- **Default color:** the 7th string and the bass's low B are now a darker gray (`A0A0A0` instead of `C8C8C8`), so they no longer glare when they vibrate. Colors you set yourself stay as they are.
+- **Note colors:** the 7th and 8th strings' notes have their own colors from the start. If the mod can't set them, they show gray and the log says why.
+- **RSMods colors:** with rainbow notes, the 7th and 8th strings keep their own shaded colors. With RSMods 2.0's "Separate Note Colors", the 7th string (and a bass's low B) uses RSMods' `note0_CB` color.
+- **Documentation:** the readme, install guide, settings and charting guides were rewritten to be shorter and easier to read.
+
+### Fixed
+
+**Tuner**
+- The tuner now comes up when a song differs from the last one only on the 7th or 8th string, for example B Standard after A Standard.
+- The tuner uses the right base note for the 7th and 8th strings, so they no longer count as in tune too easily.
+- Leaving the tuner no longer leaves an extra string glowing in the song.
+- When the game's own headstock is shown, the tuner now shows pegs and note letters for every extra string on guitar and bass.
+- The 2+2 bass headstock has smaller pegs, so they no longer overlap or reach the top of the screen.
+
+**Chords**
+- A chord on the 7th and 8th strings only now shows its notes, gets its fret number, and moves the hand position correctly after a slide.
+- Accent highlights, links to the next note or chord, and palm-mute or open-string marks now cover the 7th and 8th strings.
+- Two chords that differ only on the 7th or 8th string no longer share their techniques.
+- `[neck] string7_line=0` now applies to chords as well as single notes.
+- A chord that bends the 7th or 8th string curves its sustain in the right direction.
+
+**Highway**
+- The 7th and 8th strings' tails, and the bass's low B tail, are drawn in front of the low E, so a bent tail no longer disappears behind it.
+- Extra strings' tails show their own color from the first song on, and in Riff Repeater on six-string bass.
+- The glowing bars around your hand on a note hit now reach every string.
+- The small pitch allowance on the lowest string now uses the 7th or 8th string's tuning.
+
+**Chord Book**
+- Common Chords show all strings of a seven- or eight-string guitar. The extra strings show as muted, because the game's chord list only has six-string shapes.
+- After a five- or six-string bass song, the diagrams show the B and high e strings in their normal colors again.
+- The 7th and 8th string rows now use the strings' own colors instead of fixed gray and cyan.
+
+**Co-op**
+- With a guitar and a five- or six-string bass, the bass's low B and high C glow, flash and show chord dots in the bass's own colors instead of the guitar's.
+- With more than eight arrangements, scrolling "Other arrangements" no longer turns the song length into "1:001".
+
+**Other**
+- Very low tunings (a low note at G0, G#0 or A0, for example the open low A of a drop-A bass) no longer make notes played at the same time count as missed.
+- If the neck for a seven- or eight-string song fails to build, the next song you pick rebuilds the guitar.
+- With the game's reversed string order, the headstock strings now reach their posts.
+- Nonstop Play's tuning filter has entries for extended tunings, for example B Standard 7Str and B Standard 5Str.
+- With RSMods 2.0, F9 no longer opens both RSMods' window and the mod's overlay. The overlay moves to F6 (or F7, F8, F11) for that session.
+- A rare crash risk when songs are switched is fixed.
+
+<details>
+<summary>Full technical entries</summary>
+
+**Changed**
+
+- The tuning filter in Nonstop Play has entries for common extended tunings, for example B Standard 7Str and B
+  Standard 5Str. They use the same names as the tuner.
+- The notes of the 7th and 8th strings now have their own colors from the moment the game starts. If the mod
+  cannot set those colors, the notes show gray (or, with RSMods' rainbow notes, the 6th string's color), and the
+  log says why.
+- RSMods rainbow notes: the 7th and 8th strings' notes now keep their own colors (`[color] string6_color` and
+  `string7_color`), shaded like the rainbow. Before, they showed the 6th string's rainbow color.
+- RSMods 2.0 "Separate Note Colors": with the Custom note colors and RSMods' Extended Range on, the notes of the 7th
+  string (and a bass's low B) use `note0_CB`. That is RSMods' colorblind slot for the first note, and the mod uses it
+  whether colorblind mode is on or off, the same way the string itself uses `string0_CB`. The 8th string keeps its own
+  `[color] string7_color`. The other note color modes, and RSMods 1.x, look the same as before. Like the other RSMods
+  colors, the mod reads them when the game starts.
+- Extended guitars and basses always use the mod's headstock, so every string has its own peg. The settings
+  `headstocks`, `headstock7` and `follow_rsmods_headstock` are gone. If RSMods' Remove Headstock is on, the mod now
+  hides its own headstock and pegs at the same times as RSMods hides the stock one: in the song with
+  `RemoveHeadstockWhen = song` (the tuner still shows it), or always with `startup`. A change in RSMods' settings
+  applies within a second.
+- The 7th string, and the low B of a five- or six-string bass, are now a darker gray by default (`A0A0A0` instead
+  of `C8C8C8`), so their vibration no longer glares brighter than the other strings. A color you set yourself in
+  `rsxr.ini` stays as it is, and RSMods' Extended Range color still takes precedence when it is on.
+
+**Fixed**
+
+- Very low tunings: a low note at G0, G#0 or A0 (for example the open low A of a drop-A five-string bass) no
+  longer reads game data that is not meant for it while the game matches notes. Before, it could make D2 or G2
+  played at the same time count as missed.
+- Seven- and eight-string guitar: if the neck for a song rarely fails to build, the next song you pick now rebuilds the
+  guitar. Before, the guitar kept the failed neck until you picked a six-string song.
+- Local co-op, "Other arrangements" with more than eight arrangements: scrolling no longer adds a digit to the song
+  length in the header ("1:001" for "1:00").
+- Chord Book: the Common Chords now show all strings of a seven- or eight-string guitar. The game's chord database
+  only has six-string shapes, so the extra strings show as muted.
+- Local co-op with a guitar and a five- or six-string bass: the bass's low B and high C now glow in the bass's own
+  colors, and its chord diagrams show their dots in those colors too. A note hit on those strings also lights up in
+  the bass's colors, with the flash on the note and the glowing bars and sparks on the frets. Before, they took the
+  guitar's B and high e colors.
+- With the game's reversed string order, the strings on the mod's headstock no longer fade out before they reach
+  their posts. They now use the same draw order the game gives its own headstock strings in that order.
+- Chord Book after a five- or six-string bass song: the diagrams now show the B and high e strings in their own
+  colors. Before, the B string was gray and the high e had the B string's color until the next song.
+- Chord diagrams on seven- and eight-string guitar: the 7th and 8th strings' rows now use the same colors as on the
+  highway, including your own colors, RSMods' Extended Range color and colorblind mode. Before, they were always
+  gray and cyan.
+- Seven- and eight-string guitar and five- and six-string bass: when a slide without pitch ends where the hand
+  position changes, a following chord that is fretted only on the extra strings now counts as fretted. The hand
+  position then moves at the same time as for the same chord on the stock strings.
+- Seven- and eight-string guitar and five- and six-string bass: a chord that is fretted only on the extra strings
+  now gets the fret number on the highway like the same chord on the stock strings. Before, it only got one right
+  after the hand position changed.
+- A chord that bends the 7th or 8th string now curves its bent sustain the same way as a single-note bend on that
+  string. Before, those strings did not count when the game picked the chord's bend direction.
+- The sustain tails of the 7th and 8th strings and of the bass's low B are now drawn in front of the low E's tails,
+  as the strings lie on the highway. Before, a bent 7th-string tail that crossed the low E's tail disappeared
+  behind it.
+- When you hit a single note on a seven- or eight-string guitar or a five- or six-string bass, the two glowing bars
+  on the frets around your hand now reach every string. Before, they kept the six-string (or four-string) size and
+  stopped short of the extra strings.
+- With RSMods 2.0, F9 opened both RSMods' new settings window and the mod's overlay. When RSMods uses the overlay's
+  key, the overlay now takes F6 for that session (or F7, F8 or F11 if RSMods uses F6 too). The overlay's title and
+  the log show the key it uses. Your `[overlay] hotkey` setting is not changed, and you can set it to another key.
+- The extra strings' sustain tails in the first song after the game starts could show the low E string's color.
+  They now show their own string's color from the start. This includes the low B of a five- or six-string bass.
+- Six-string bass in Riff Repeater: a note's tail could sometimes show another string's color until you paused.
+  Each tail now keeps its own string's color.
+- Five- and six-string bass, when the game's own in-line headstock is shown (if the mod's headstock could not be
+  built): the tuner now shows a peg and note letter for
+  the low B (and the 6th string) past the last stock peg. Before, it showed only four. The 2+2 stock headstock
+  still shows four.
+- Seven- and eight-string guitar: the small extra pitch allowance for notes on the lowest string now uses the
+  tuning of the 7th or 8th string. Before, it used the low E string's tuning.
+- Five- and six-string bass with the 2+2 headstock option: the pegs are drawn smaller on the extended range
+  headstock, so they no longer overlap and the low B peg no longer reaches the top of the screen in the tuner.
+- Seven- and eight-string guitar, when the game's own headstock is shown (if the mod's headstock could not be
+  built): the tuner now shows pegs and note letters for the
+  7th and 8th strings, past the last stock peg. Before, it showed only six. Headstocks with three pegs per side
+  still show six.
+- Seven- and eight-string guitar: the highlight of an accented chord now reaches the seventh and eighth strings, also
+  on repeated chords. Before, it stopped at the sixth string.
+- Seven- and eight-string guitar: a chord that uses only the seventh and eighth strings now shows its notes. Before,
+  the game showed only the chord frame, as if the chord were repeated.
+- Seven- and eight-string guitar: the tuner now comes up before a song whose tuning differs from your last one only
+  on the 7th or 8th string, for example a B Standard song after an A Standard one. Before, the game compared only
+  the six standard strings and skipped the tuner.
+- Seven- and eight-string guitar: the tuner now uses the right base note for the 7th and 8th strings. Before, it
+  read values meant for bass, which made those strings easier to count as in tune.
+- Seven- and eight-string guitar: a note on the 7th or 8th string with a link to the next chord could miss that
+  chord.
+- Seven- and eight-string guitar: a chord whose 7th or 8th string links into the next note now links it, so that
+  note continues the chord's sustain. Before, only the six standard strings of a chord were linked.
+- Seven- and eight-string guitar and five- and six-string bass: leaving the tuner while it highlighted an extra string
+  could leave that string glowing in the song. The tuner now clears the highlight on the extra strings too.
+- Seven- and eight-string guitar: two chords that are the same on the six standard strings but differ on the 7th or
+  8th string, for example one with an open 7th string and one with a palm-muted 7th string, no longer share their
+  techniques. Each chord now keeps its own open string and palm mute marks on those strings.
+- Seven- and eight-string guitar: with `[neck] string7_line=0`, chords now follow the setting the same way single
+  notes do. Before, the setting only applied to single notes.
+- Leaving or switching songs: the mod frees the T8/C8 chord data of a song only at a later song free instead of at
+  once. Before, a part of the game that still read that data without a lock, such as the chord diagram code, could
+  read freed memory when songs were switched (issue #642).
+
+</details>
+
 ## 1.0.0-beta.8
 
 A small update with one fix for five- and six-string bass.

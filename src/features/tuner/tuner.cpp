@@ -8,6 +8,20 @@ int rsxrtuner::WrongThreshold(int lowestOpen) {
     return lowestOpen - 1 < kStockWrongThreshold ? lowestOpen - 1 : kStockWrongThreshold;
 }
 
+int rsxrtuner::ToleranceBase(int string) {
+    return rsxr::kGuitarOpenMidi[unsigned(string) & 7];  // the strings are 0..7 (the native session's count)
+}
+
+bool rsxrtuner::ExtrasDiffer(const ExtraKey target[4], const ExtraKey profile[4]) {
+    for (int k = 0; k < 4; ++k) {
+        if (target[k].has && (!profile[k].has || profile[k].offset != target[k].offset)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 void rsxrtu::Order(int n, uint8_t out[8], bool bass) {
     for (int i = 0; i < 8; ++i) {
         out[i] = uint8_t(i);

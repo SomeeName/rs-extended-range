@@ -203,3 +203,131 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_XB1(RsxrMid::Context& c) 
     RsxrExt_OnSngLoaded(reinterpret_cast<void*>(RsxrMid::Dword(c.ebp + 8)),
                         reinterpret_cast<const void*>(c.esp + 0x14));
 }
+
+// FX1 - 0x55D7D2 in SNG_Level_FixupChordNotes 0x55D490 (loader thread, once per chord note and level), before the
+// test of the game's "no string needs ChordNotes" flag [EBP-99Eh]. The game sets it from the six stock strings only, so
+// a chord on extended strings only lost its chord panel bit and ChordNotes link (issue #518). Clear the flag when an
+// extended string needs them (rsxrext::Block::NeedsChordNotes). Must not throw.
+extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_FX1(RsxrMid::Context& c) {
+    using RsxrMid::Dword;
+
+    try {
+        uint8_t* flag = reinterpret_cast<uint8_t*>(c.ebp - 0x99E);
+        if (*flag == 0) {
+            return;
+        }
+
+        const auto block = RsxrExt_Find(reinterpret_cast<const void*>(Dword(c.ebp + 8)));
+        if (!block) {
+            return;
+        }
+
+        const uint32_t chord = Dword(c.ebp - 0x9C0);
+        const int32_t chordNotes = static_cast<int32_t>(Dword(Dword(c.ebp - 0x9C8)));
+        const uint32_t mask = Dword(Dword(c.ebp - 0x9B8) + Dword(c.ebp - 0x9A4));
+
+        if (block->NeedsChordNotes(chord, chordNotes, mask)) {
+            *flag = 0;
+        }
+    } catch (...) {
+        // Never let an exception cross into the loader's frames.
+    }
+}
+
+extern "C" {
+__declspec(dllexport) uintptr_t g_rsxr_resume_LC1 = 0;
+__declspec(dllexport) uintptr_t g_rsxr_fn_linktarget = 0;  // X_LNT: SNG_FindLinkNextTarget 0x55FA20
+}
+
+namespace {
+constexpr uint32_t kNoteStride = 0x1C8;
+constexpr uint32_t kLinkNext = 0x8000000, kSlideUnpitch = 0x400000, kSlide = 0x800, kChild = 0x10000000;
+constexpr uintptr_t kLinkedResume = 0x19;  // `jne` past the unlinked-note call: 0x55C170 - 0x55C157
+
+using FindTarget = bool(__thiscall*)(uint32_t next, uint32_t song, uint32_t a2, uint32_t end, uint32_t string,
+                                     uint32_t fret, uint16_t* target);
+
+// The fret the stock loop looks for on a linked column: the slide target first, then the template fret.
+int LinkFret(const rsxrext::Block& block, const rsxrext::Tech& t, uint32_t chord, int string) {
+    if (t.mask & kSlideUnpitch) {
+        return t.slideUnpitchTo;
+    }
+    if (t.mask & kSlide) {
+        return t.slideTo;
+    }
+
+    int fret = -1, finger = -1;
+
+    return block.TemplateColumn(chord, string, &fret, &finger) ? fret : -1;
+}
+
+// Strings 6 / 7 of a chord note with linkNext: the same target search and parent link the stock loop does for
+// strings 0..5. Returns whether a target was linked.
+bool LinkExtended(const RsxrMid::Context& c, const rsxrext::Block& block) {
+    using RsxrMid::Dword;
+
+    const uint32_t note = c.ebx;
+    const uint32_t chord = Dword(note + 0x14);
+    const int32_t chordNotes = static_cast<int32_t>(Dword(note + 0x18));
+    const int columns = block.Columns();
+
+    if (!block.hasChordNotes || chordNotes < 0 ||
+        static_cast<size_t>(chordNotes + 1) * static_cast<size_t>(columns) > block.tech.size()) {
+        return false;
+    }
+
+    bool linked = false;
+
+    for (int col = 0; col < columns; ++col) {
+        const rsxrext::Tech& t = block.tech[static_cast<size_t>(chordNotes) * columns + col];
+        const int string = block.strings[col];
+        const int fret = (t.mask & kLinkNext) ? LinkFret(block, t, chord, string) : -1;
+
+        if (fret < 1 || fret > 0x1A) {
+            continue;
+        }
+
+        uint16_t target = 0;
+        const auto find = reinterpret_cast<FindTarget>(g_rsxr_fn_linktarget);
+        if (!find(note + kNoteStride, Dword(c.ebp - 0x2C), Dword(c.ebp - 0x14), Dword(c.ebp - 0x30),
+                  static_cast<uint32_t>(string), static_cast<uint32_t>(fret), &target)) {
+            continue;
+        }
+
+        const uint32_t notes = Dword(c.ebp - 0x18);
+        const uint32_t begin = Dword(notes + 0x30), end = Dword(notes + 0x34);
+        if (target >= (end - begin) / kNoteStride) {
+            continue;
+        }
+
+        *reinterpret_cast<uint32_t*>(begin + target * kNoteStride) |= kChild;
+        *reinterpret_cast<uint16_t*>(begin + target * kNoteStride + 0x2E) =
+            static_cast<uint16_t>((note - begin) / kNoteStride);
+        linked = true;
+    }
+
+    return linked;
+}
+}  // namespace
+
+// LC1 - 0x55C151 SNG_Song_PostProcessNotes (loader thread), right after the loop that links a chord note's six
+// ChordNotes columns to their linkNext targets (0x55C052..0x55C14B): `cmp byte [ebp-9],0; jne`. The callback also
+// links the extended columns from the extension block (issue #514), then takes the branch itself: [ebp-9] set means
+// some column was linked. EBX = the note (0x1C8 stride), [ebp-2Ch] the song, [ebp-18h] the notes vector holder.
+extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_LC1(RsxrMid::Context& c) {
+    uint8_t* linked = reinterpret_cast<uint8_t*>(c.ebp - 9);
+
+    try {
+        if (g_rsxr_fn_linktarget) {
+            if (const auto block = RsxrExt_Find(reinterpret_cast<const void*>(RsxrMid::Dword(c.ebp - 0x2C)))) {
+                if (LinkExtended(c, *block)) {
+                    *linked = 1;
+                }
+            }
+        }
+    } catch (...) {
+        // Never let an exception cross into the loader's frames.
+    }
+
+    c.jump = static_cast<uint32_t>(g_rsxr_resume_LC1 + (*linked ? kLinkedResume : 0));
+}

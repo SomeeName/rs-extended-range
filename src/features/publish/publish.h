@@ -45,6 +45,8 @@ __declspec(dllexport) void __cdecl RsxrSong_WidenDetector(void* session, void* d
 
 // Startup (hooks.cpp): [debug] publish_trace, read before any site is patched.
 void RsxrPublish_ReadIni(const wchar_t* ini);
+// [debug] grid_fail_count (test only, hooks_grid.cpp); RsxrPublish_ReadIni calls it.
+void RsxrPublish_ReadGridFailCount(const wchar_t* ini);
 // Startup: `requested` is the C-lite mode (native PegSet and tuner); checks the prerequisites and builds the ports.
 void RsxrPublish_Start(bool requested);
 

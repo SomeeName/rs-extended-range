@@ -3,6 +3,7 @@
 #include "platform/fncopy.h"
 #include "platform/midhook.h"
 
+extern RsxrMid::CallIn g_rsxr_callin_PUBTOLow;
 extern RsxrMid::CallIn g_rsxr_callin_PubBaseB;
 extern RsxrMid::CallIn g_rsxr_callin_PubBaseG;
 extern RsxrMid::CallIn g_rsxr_callin_PubClassify;
@@ -20,7 +21,7 @@ static const RsxrFnRel kRsxrFnRels_PUBCL[] = {
 };
 static const RsxrFnEdit kRsxrFnEdits_PUBTO[] = {
     {0x0007, 5, "05 4C 13 00 00", "05 C8 13 00 00", nullptr},
-    {0x000E, 4, "0F BF 4E 44", "0F BF 4E 58", nullptr},
+    {0x000E, 7, "0F BF 4E 44 0F BF 00", "", nullptr, &g_rsxr_callin_PUBTOLow},
 };
 static const RsxrFnRel kRsxrFnRels_PUBTO[] = {
     {0x0032, 0x0040E570u},

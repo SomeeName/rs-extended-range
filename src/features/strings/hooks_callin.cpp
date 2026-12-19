@@ -7,6 +7,8 @@
 #include "features/colours/colours.h"
 #include "features/nslot/nslot.h"
 #include "features/strings/hooks.h"
+#include "features/strings/strings.h"
+#include "model/instrument.h"
 #include "model/stringcolour.h"
 #include "platform/log.h"
 
@@ -24,12 +26,28 @@ __declspec(dllexport) void __cdecl Rsxr_CallIn_GlowSetup(RsxrMid::Context& c) {
     c.edi = 0 - c.esi;
 }
 
-// GSGL 0x544384 `mov eax,[ecx+eax*4+398h]` (ECX = colour manager, EAX = mode * 0A8h + EDX, EDX = mesh index < 8): the
-// state-3 (glow) colour pointer. Native colours: the native manager's state 3 for every slot (mode * 0E0h + EDX at
-// +0E30h); else strings 6/7 from g_rsxr_ns_rgb. With g_rsxr_glow_fix strings 0-5 then take Rsxr_GlowFixPtr's answer
-// (RSMods' pure red glow, the copy's twin of GLW). Full: Rsxr_GlowFixPtr is float code.
+// The colour slot the glow of mesh index `s` reads for renderer `renderer` (the copy's EBX; +4 = the GuitarStrings,
+// native here since the copy runs only for native ones): CoopBassSlot for a bass built with 5 / 6 strings (its
+// InstrumentInfo at +0A8h: kind, built count +0Bh), else `s`. Exported so the call-in's one local callee stays
+// Rsxr_GlowFixPtr (tools/tests/callin_oracle.py).
+__declspec(dllexport) __declspec(noinline) uint32_t __cdecl RsxrGs_GlowSlot(uint32_t renderer, uint32_t s) {
+    const auto* gs = renderer ? Ptr<const uint8_t>(Dword(renderer + 4)) : nullptr;
+    const uint8_t* info =
+        gs && rsxrgs::IsNative(gs) ? *reinterpret_cast<const uint8_t* const*>(gs + rsxrgs::kInfo) : nullptr;
+    const bool bass = info && rsxr::IsBassKind(info[rsxr::kInfoKind]) && rsxr::IsExtendedBass(info[rsxr::kInfoStrings]);
+
+    return rsxrcolour::CoopBassSlot(s, bass, rsxrcolour::BassSongSwap(), rsxrcolour::HighCFromB());
+}
+
+// GSGL 0x544384 `mov eax,[ecx+eax*4+398h]` (ECX = colour manager, EAX = mode * 0A8h + EDX, EDX = mesh index < 8, EBX =
+// renderer): the state-3 (glow) colour pointer. Native colours: the native manager's state 3 for every slot (mode *
+// 0E0h + EDX at +0E30h); else strings 6/7 from g_rsxr_ns_rgb. With g_rsxr_glow_fix strings 0-5 then take
+// Rsxr_GlowFixPtr's answer (RSMods' pure red glow, the copy's twin of GLW). An extended bass in co-op with a guitar
+// player (no song-wide swap) reads its own slots (CoopBassSlot, #621): the low B string 6's colours, not the guitar's
+// B string. Full: Rsxr_GlowFixPtr is float code.
 __declspec(dllexport) void __cdecl Rsxr_CallIn_GlowColour(RsxrMid::Context& c) {
-    const uint32_t s = c.edx, modeA8 = c.eax - s;
+    const uint32_t modeA8 = c.eax - c.edx;
+    const uint32_t s = RsxrGs_GlowSlot(c.ebx, c.edx);
 
     if (g_rsxr_native_colours) {
         c.eax = Dword(c.ecx + ((modeA8 ? 0xE0u : 0u) + s) * 4 + 0xE30);
@@ -39,7 +57,7 @@ __declspec(dllexport) void __cdecl Rsxr_CallIn_GlowColour(RsxrMid::Context& c) {
         c.eax = reinterpret_cast<uintptr_t>(RsxrGs_NsRgb(mode, s, 2));
         return;
     } else {
-        c.eax = Dword(c.ecx + c.eax * 4 + 0x398);
+        c.eax = Dword(c.ecx + (modeA8 + s) * 4 + 0x398);
     }
 
     if (g_rsxr_glow_fix && s < 6) {

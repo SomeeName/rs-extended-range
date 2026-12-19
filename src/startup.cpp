@@ -9,6 +9,7 @@
 #include "features/fretgrid/fretgrid.h"
 #include "features/headstock/headstock.h"
 #include "features/nextgrid/nextgrid.h"
+#include "features/nslot/nslot.h"
 #include "features/pitch/pitch.h"
 #include "features/psarc/psarc.h"
 #include "features/publish/publish.h"
@@ -115,20 +116,19 @@ struct GameText {
 void StartDebugProbes() {
     RsxrMid_SetFaultLog(&RsxrHookFault_Log);
 
-    if (GetPrivateProfileIntW(L"debug", L"veh_log", 0, Rsxr_IniPath().c_str())) {
+    if (RsxrConfig_ReadSwitch(L"debug", L"veh_log", false, Rsxr_IniPath().c_str())) {
         const HMODULE exe = GetModuleHandleW(nullptr);
 
         RsxrVehLog_Start(reinterpret_cast<uintptr_t>(exe), RsxrPe_ImageEnd(exe));
         RsxrLog("debug: veh_log=1 -> the first 40 exceptions (plus 40 in the game image) are logged (diagnostic)");
     }
 
-    if (GetPrivateProfileIntW(L"debug", L"spin_probe", 0, Rsxr_IniPath().c_str())) {
+    if (RsxrConfig_ReadSwitch(L"debug", L"spin_probe", false, Rsxr_IniPath().c_str())) {
         RsxrSpinProbe_Start();
     }
 }
 
-// Every setting, before any site is patched: the stubs read g_rsxr_diag and g_rsxr_fx_rgb (g_rsxr_v6 stays 0 = the
-// stock preview row until the device worker runs).
+// Every setting, before any site is patched: the stubs read g_rsxr_diag and g_rsxr_fx_rgb.
 RsxrColourConfig LoadStartupConfig() {
     const std::wstring ini = Rsxr_IniPath();
     // Every key, read once: the features' startup reads and the overlay's view (nothing is applied here).
@@ -273,6 +273,7 @@ std::string ReadSkipSites() {
 // The native 7-string unit's startup checks, from the live (still unpatched) code. Returns [debug] skip_sites.
 std::string ConfigureNativeUnit(DWORD d3d9Tick) {
     RsxrColour_CheckManager(d3d9Tick);  // a manager the game already built keeps the stock layout
+    RsxrSubharm_Prepare();              // the readers' own subharmonic table, from the bound X_MTAB
     // The native strings: the function copies are built from the live code; if any differs from the generated one,
     // native strings are off (and with them the 7-string unit: nothing patched).
     RsxrGs_Prepare();
@@ -319,10 +320,22 @@ bool SevenUnitComplete() {
     return false;
 }
 
+// The subharmonic readers in the skip list's format (",ID,ID,"); see ApplyPatchRounds.
+constexpr const char* kSubharmSites = ",SB1,SB2,SB3,SB4,";
+
 // The main batch (startup_sites.h); false (after Fail) unless every round succeeded.
 bool ApplyPatchRounds(const RsxrResolveResult& res, const std::vector<const RsxrHook*>& hooks, const std::string& skip,
                       std::vector<size_t>& written) {
-    const RsxrPatchResult pr = RsxrStartup_WriteSites(res, hooks, skip, written);
+    // X_MTAB lies inside SB4's overwritten bytes, so the subharmonic table must be prepared before they are written
+    // (a later lookup of X_MTAB fails and the readers' bug #640 comes back unnoticed). Out of order: leave them stock.
+    std::string effectiveSkip = skip;
+
+    if (!RsxrSubharm_Prepared()) {
+        RsxrLog("subharmonic table: ORDER ERROR - not prepared before the sites are written; SB1-SB4 are skipped");
+        effectiveSkip += kSubharmSites;
+    }
+
+    const RsxrPatchResult pr = RsxrStartup_WriteSites(res, hooks, effectiveSkip, written);
 
     if (pr == RsxrPatchResult::FreezeTimeout) {
         Fail("patching failed (a game thread stayed inside a site; nothing written)");
@@ -380,11 +393,11 @@ void InstallVariantFrame(void* device) {
     }
 }
 
-// The ramp copy (D3D hooks). The sites written before stay in force whatever happens here.
+// The ramp painter (D3D hooks). The sites written before stay in force whatever happens here.
 // The same worker finds the device for the overlay ([overlay] enabled=1), or for the Present hook of
-// force_colourblind when the overlay is off. DXT ramps are never copied.
+// force_colourblind when the overlay is off. DXT ramps are never painted.
 void RunDeviceWorker(const RsxrColourConfig& cfg, DWORD d3d9Tick) {
-    const RsxrSwapCfg sc{{cfg.string6Rgb, cfg.string6RgbCb}, rsxrrsmods::Present()};
+    const RsxrSwapCfg sc{{cfg.gem6Rgb, cfg.gem6RgbCb}, rsxrrsmods::Present()};
 
     RsxrSwap_Configure(sc);
     RsxrWorkerOpts opts;

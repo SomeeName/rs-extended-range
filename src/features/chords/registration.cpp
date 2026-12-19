@@ -8,7 +8,12 @@
 #include <iterator>
 
 extern "C" void Rsxr_Mid_B1(RsxrMid::Context&);  // hooks_frames.cpp
-extern "C" void Rsxr_Stub_B2();                  // hooks_stubs.cpp
+extern "C" void Rsxr_Mid_BA1(RsxrMid::Context&);
+extern "C" void Rsxr_Mid_BA2(RsxrMid::Context&);
+extern "C" void Rsxr_Mid_BA3(RsxrMid::Context&);
+extern "C" void Rsxr_Mid_BA4(RsxrMid::Context&);
+extern "C" uintptr_t g_rsxr_target_BA1, g_rsxr_target_BA2, g_rsxr_target_BA3, g_rsxr_target_BA4;
+extern "C" void Rsxr_Stub_B2();  // hooks_stubs.cpp
 extern "C" uintptr_t g_rsxr_target_B2, g_rsxr_fn_sst;
 
 extern "C" {
@@ -49,6 +54,10 @@ const RsxrHook kFrameHooks[] = {
     Rsxr_Mid("B1", &Rsxr_Mid_B1),
     Rsxr_Ref("X_SST", &g_rsxr_fn_sst),
     Rsxr_Stub("B2", reinterpret_cast<void*>(&Rsxr_Stub_B2), nullptr, &g_rsxr_target_B2),
+    Rsxr_Mid("BA1", &Rsxr_Mid_BA1, nullptr, &g_rsxr_target_BA1).After(),
+    Rsxr_Mid("BA2", &Rsxr_Mid_BA2, nullptr, &g_rsxr_target_BA2).After(),
+    Rsxr_Mid("BA3", &Rsxr_Mid_BA3, nullptr, &g_rsxr_target_BA3).After(),
+    Rsxr_Mid("BA4", &Rsxr_Mid_BA4, nullptr, &g_rsxr_target_BA4).After(),
 };
 }  // namespace
 

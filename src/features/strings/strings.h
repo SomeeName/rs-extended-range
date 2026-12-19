@@ -105,10 +105,14 @@ enum RsxrGsKind : uint32_t {
 
 namespace rsxrgs {
 constexpr uint32_t kStockGsSize = 0x40;
-constexpr uint32_t kMain = 0x40;
-constexpr uint32_t kGhost = 0x60;
-constexpr uint32_t kGlow = 0x80;
-constexpr uint32_t kTail = 0xA0;  // four u8 fields, named below
+// Three [kStringCapacity] dword arrays after the stock 40h bytes (tools/gen_fncopy.py, the same formulas).
+constexpr uint32_t kMain = kStockGsSize;
+constexpr uint32_t kGhost = kMain + 4 * rsxr::kStringCapacity;
+constexpr uint32_t kGlow = kGhost + 4 * rsxr::kStringCapacity;
+constexpr uint32_t kTail = kGlow + 4 * rsxr::kStringCapacity;  // four u8 fields, named below
+static_assert(rsxr::kStringCapacity != 8 || (kGhost == 0x60 && kGlow == 0x80 && kTail == 0xA0),
+              "capacity 8 keeps the patched layout");
+static_assert(kGhost - kMain <= 0x80, "GSFR reads main at a disp8 below ghost");
 // Byte 0 has two uses, so it has two names. With the native publication FrameBuildCount keeps the number of strings
 // shown in it, and without it FrameWithoutPublication counts the frames since the publication was lost in it.
 constexpr uint32_t kTailUnwanted = kTail + 0;
@@ -125,18 +129,24 @@ constexpr uint32_t kGsFadedIn = 0x39;    // u8, non-zero once the stock strings 
 constexpr uint32_t kMarkerOff = 0x3A;    // u16, stock padding between +39h and +3Ch
 constexpr uint16_t kMarker = 0x5852;     // "RX"
 constexpr uint32_t kMagic = 0x47585352;  // "RSXG"
-constexpr int kCapacity = 8;
+constexpr int kCapacity = int(rsxr::kStringCapacity);
 constexpr int kStock = 6;
 constexpr int kLowerFrames = 45;  // frames without the 7th string before it is lowered (as the PegSet)
 constexpr uint32_t kStockInfoSize = 0x38;
 // InstrumentInfo perStringMode: u32 per string at +20h + 4 * string (the bend direction). The native tail continues
-// it with mode[6] at +38h and mode[7] at +3Ch.
+// it to the capacity (mode[6] at +38h and mode[7] at +3Ch), then the counts and the magic (tools/gen_fncopy.py, the
+// same formulas).
 constexpr uint32_t kInfoStringMode = 0x20;
-constexpr uint32_t kInfoActive = 0x40;
-constexpr uint32_t kInfoLoaded = 0x41;
-constexpr uint32_t kInfoMagicOff = 0x44;
-constexpr uint32_t kInfoSize = 0x48;
+constexpr uint32_t kInfoActive = kInfoStringMode + 4 * rsxr::kStringCapacity;
+constexpr uint32_t kInfoLoaded = kInfoActive + 1;
+constexpr uint32_t kInfoMagicOff = kInfoActive + 4;
+constexpr uint32_t kInfoSize = kInfoMagicOff + 4;
+static_assert(rsxr::kStringCapacity != 8 || (kInfoActive == 0x40 && kInfoLoaded == 0x41 && kInfoSize == 0x48),
+              "InstrumentInfo tail the byte patches use at capacity 8");
+static_assert(kInfoLoaded < 0x80, "the relocated loops read the counts at a disp8");
 constexpr uint32_t kInfoMagic = 0x49585352;  // "RSXI"
+constexpr uint32_t kObjEntity = 0x04;        // string object: its scene entity, null while unloaded
+constexpr uint32_t kObjHighlight = 0x6D;     // string object: u8, the tuner's highlight (read by UpdateGlow 0x544261)
 constexpr uint32_t kObjLoaded = 0x50;        // string object: u8, non-zero once the string is loaded
 
 using rsxrmem::UncheckedField;

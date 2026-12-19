@@ -275,9 +275,10 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_ALTL(Context& c) {
 
     rsxrarr::LabelTag(g_alt.building, g_alt.offset, g_alt.alternates, tag, sizeof tag);
     // The movie skips an entry whose text equals the one it drew on page entry (CONFIRMED in game: back at offset 0
-    // nothing redrew), so a rebuild's labels end in a space.
+    // nothing redrew), so a rebuild's labels end in a space. RSMods 2.0 reads the edge marker before it (see
+    // kMarkerFormat in arrangements.h).
     if (g_alt.shown) {
-        lstrcatA(tag, " ");
+        lstrcatA(tag, rsxrarr::kRedrawPad);
     }
     if (!tag[0]) {
         return;

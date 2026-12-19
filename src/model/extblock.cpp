@@ -42,6 +42,31 @@ bool Block::TemplateColumn(uint32_t t, int string, int* fretOut, int* fingerOut)
     return true;
 }
 
+bool Block::NeedsChordNotes(uint32_t t, int32_t chordNotes, uint32_t noteMask) const {
+    // The technique bits the game tests per string (0x200, 0x20, 0x40, 0x400, 0x2000, 0x4000) and its string-mask
+    // tests (0x10, 0x10000).
+    constexpr uint32_t kTechniques = 0x200 | 0x20 | 0x40 | 0x400 | 0x2000 | 0x4000 | 0x10 | 0x10000;
+    const size_t n = strings.size();
+
+    for (size_t c = 0; c < n; ++c) {
+        int fretValue = -1, fingerValue = -1;
+        if (!TemplateColumn(t, strings[c], &fretValue, &fingerValue)) {
+            continue;
+        }
+
+        if ((noteMask & 8) == 0) {
+            return true;
+        }
+
+        const size_t i = static_cast<size_t>(chordNotes) * n + c;
+        if (chordNotes >= 0 && hasChordNotes && i < tech.size() && (tech[i].mask & kTechniques) != 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 const char* StatusName(Status s) {
     switch (s) {
         case Status::None:

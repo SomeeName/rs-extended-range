@@ -12,12 +12,16 @@ extern "C" {
 uintptr_t g_rsxr_profile_apply = 0;  // pitch.h: TS8PA / TS8PZ (native tuner)
 uintptr_t g_rsxr_native_pitch = 0;
 uintptr_t g_rsxr_fn_msize = 0;
-const int32_t g_rsxr_pitch_gbase[8] = {rsxr::kGuitarOpenMidi[0], rsxr::kGuitarOpenMidi[1], rsxr::kGuitarOpenMidi[2],
-                                       rsxr::kGuitarOpenMidi[3], rsxr::kGuitarOpenMidi[4], rsxr::kGuitarOpenMidi[5],
-                                       rsxr::kGuitarOpenMidi[6], rsxr::kGuitarOpenMidi[7]};
-// Every bass string, the extended low B / high C included (rsxrbass::ExtraBase gates those to an extended-bass song).
-const int32_t g_rsxr_pitch_bbase[6] = {rsxr::kBassOpenMidi[0], rsxr::kBassOpenMidi[1], rsxr::kBassOpenMidi[2],
-                                       rsxr::kBassOpenMidi[3], rsxr::kBassOpenMidi[4], rsxr::kBassOpenMidi[5]};
+// Every slot of the tuning tables (model/tuning.h); the readers index the strings the song has.
+static_assert(rsxr::kGuitarTuningSlots == 10 && rsxr::kBassTuningSlots == 8, "list every slot of the tuning tables");
+const int32_t g_rsxr_pitch_gbase[rsxr::kGuitarTuningSlots] = {
+    rsxr::kGuitarOpenMidi[0], rsxr::kGuitarOpenMidi[1], rsxr::kGuitarOpenMidi[2], rsxr::kGuitarOpenMidi[3],
+    rsxr::kGuitarOpenMidi[4], rsxr::kGuitarOpenMidi[5], rsxr::kGuitarOpenMidi[6], rsxr::kGuitarOpenMidi[7],
+    rsxr::kGuitarOpenMidi[8], rsxr::kGuitarOpenMidi[9]};
+// Every bass string, the extended ones included (rsxrbass::ExtraBase gates those to an extended-bass song).
+const int32_t g_rsxr_pitch_bbase[rsxr::kBassTuningSlots] = {
+    rsxr::kBassOpenMidi[0], rsxr::kBassOpenMidi[1], rsxr::kBassOpenMidi[2], rsxr::kBassOpenMidi[3],
+    rsxr::kBassOpenMidi[4], rsxr::kBassOpenMidi[5], rsxr::kBassOpenMidi[6], rsxr::kBassOpenMidi[7]};
 }
 
 rsxrp::State rsxrp::g_state;
@@ -139,15 +143,15 @@ bool Remembered(const uint8_t* obj, uint32_t kind) {
     return false;
 }
 
-void Put8(uint8_t* dst, const int16_t t[8]) {  // plain stores: no CRT call (emulator tests)
-    for (int i = 0; i < 8; ++i) {
+void Put8(uint8_t* dst, const int16_t t[rsxrp::kSlots]) {  // plain stores: no CRT call (emulator tests)
+    for (size_t i = 0; i < rsxrp::kSlots; ++i) {
         reinterpret_cast<int16_t*>(dst)[i] = t[i];
     }
 }
 
-void WriteDet(uint8_t* det, const int16_t t[8]) {
+void WriteDet(uint8_t* det, const int16_t t[rsxrp::kSlots]) {
     const bool bass = Bass(det);
-    int16_t open[8];
+    int16_t open[rsxrp::kSlots];
 
     rsxrp::FillOpen(t, bass, open);
     Put8(det + rsxrp::kDetTuning8, t);
@@ -166,11 +170,11 @@ namespace {
 // through a six-entry profile re-apply (Play_Tuning_ApplyToDetection, g_rsxr_profile_apply).
 // Value: the entry count kept (7 or 8). A full table replaces its entries in turn.
 // t = the new vector's tuning8 (n entries). Returns the entry count the tail keeps.
-size_t KeepSong(const uint8_t* obj, const int16_t* tail, int16_t t[8], size_t n) {
+size_t KeepSong(const uint8_t* obj, const int16_t* tail, int16_t t[rsxrp::kSlots], size_t n) {
     const size_t* kept = g_state.song.Find(obj);
 
-    if (n > 6) {  // a song with extra strings: remembered (the tail holds at most eight)
-        const size_t keep = n > 8 ? 8 : n;
+    if (n > rsxr::kStockGuitarStrings) {  // a song with extra strings: remembered (the tail holds the capacity)
+        const size_t keep = n > rsxrp::kSlots ? rsxrp::kSlots : n;
 
         g_state.song.Put(obj, keep);
         return keep;
@@ -178,7 +182,7 @@ size_t KeepSong(const uint8_t* obj, const int16_t* tail, int16_t t[8], size_t n)
 
     // The profile's six strings: the song's extra strings stay while the native tuner is on.
     if (g_rsxr_profile_apply && kept && g_rsxr_native_tuner) {
-        for (size_t s = 6; s < *kept; ++s) {
+        for (size_t s = rsxr::kStockGuitarStrings; s < *kept; ++s) {
             t[s] = tail[s];
         }
 
@@ -204,7 +208,7 @@ bool HoldsTail(uint8_t* obj, const rsxrp::TailLayout& tail) {
 
 // KeepSong for the new tuning t: the song's extra strings come from the tail the object already carries, or from t
 // itself while it has none.
-size_t KeepTail(uint8_t* obj, const rsxrp::TailLayout& tail, int16_t t[8], size_t n) {
+size_t KeepTail(uint8_t* obj, const rsxrp::TailLayout& tail, int16_t t[rsxrp::kSlots], size_t n) {
     const bool tailed = UncheckedField<uint32_t>(obj, tail.magic) == rsxrp::kMagic;
 
     return KeepSong(obj, tailed ? reinterpret_cast<const int16_t*>(obj + tail.tuning8) : t, t, n);
@@ -287,7 +291,7 @@ extern "C" void __cdecl RsxrPitch_DetReset(uint8_t* det) {
         return;
     }
 
-    const int16_t zero[8] = {};
+    const int16_t zero[rsxrp::kSlots] = {};
 
     WriteDet(det, zero);  // the stock reset zeroes tuning[6] first and derives openMidi from it
 }
@@ -298,7 +302,7 @@ extern "C" void __cdecl RsxrPitch_DetTuned(uint8_t* det, const RsxrInt16Vec* v) 
     }
 
     size_t n = static_cast<size_t>(v->end - v->begin);
-    int16_t t[8];
+    int16_t t[rsxrp::kSlots];
 
     rsxrp::FillTuning(v->begin, n, t);
     n = KeepTail(det, rsxrp::kDetTail, t, n);
@@ -333,7 +337,7 @@ extern "C" void __cdecl RsxrPitch_MatNew(uint8_t* m) {
         return;
     }
 
-    const int16_t zero[8] = {};
+    const int16_t zero[rsxrp::kSlots] = {};
 
     Put8(m + rsxrp::kMatTuning8, zero);  // the stock ctor zeroes tuning[6] (+44h)
     MarkTailed(m, rsxrp::kTailMatcher);
@@ -344,7 +348,7 @@ extern "C" void __cdecl RsxrPitch_MatTuned(uint8_t* m, const RsxrInt16Vec* v) {
         return;
     }
 
-    int16_t t[8];
+    int16_t t[rsxrp::kSlots];
     const size_t n = static_cast<size_t>(v->end - v->begin);
 
     rsxrp::FillTuning(v->begin, n, t);

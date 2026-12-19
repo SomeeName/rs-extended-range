@@ -9,6 +9,7 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <vector>
 
 extern "C" __declspec(dllexport) RsxrNsEntry g_rsxr_ns[kRsxrNsEntries] = {};
 
@@ -16,36 +17,9 @@ namespace {
 
 using namespace rsxrns;
 
-// Redirected pointers can be retained by render objects. Keep the failure records immutable, process-lived and
-// constant-initialized: even allocation failure / registry exhaustion must leave every widened reader in bounds.
-struct EmptyRecords {
-    alignas(4) uint8_t t8[kT8Size] = {}, c8[kC8Size] = {};
+SRWLOCK g_lock = SRWLOCK_INIT;  // writers only (loader thread, song destructor); readers are lock-free (see Retire)
 
-    constexpr EmptyRecords() {
-        for (uint32_t i = kTplFrets; i < kTplName; ++i) {
-            t8[i] = 0xFF;  // stock frets, fingers and MIDI: no chord notes
-        }
-
-        for (uint32_t i = kT8Frets; i < kT8Slots; ++i) {
-            t8[i] = 0xFF;
-        }
-
-        t8[kT8Slots] = 6;
-
-        for (uint32_t i = kCnSlideTo; i < kCnVib; ++i) {
-            c8[i] = 0xFF;
-        }
-
-        for (uint32_t i = kC8SlideTo; i < kC8Vib; ++i) {
-            c8[i] = 0xFF;
-        }
-    }
-};
-
-constexpr EmptyRecords kEmptyRecords;
-
-SRWLOCK g_lock = SRWLOCK_INIT;  // writers only (loader thread, song destructor); readers are lock-free
-volatile long g_logLines = 0;   // lines written by Log, for the whole process (never reset)
+volatile long g_logLines = 0;  // lines written by Log, for the whole process (never reset)
 
 using namespace rsxrnslot;
 
@@ -57,15 +31,6 @@ uint8_t* Alloc(RsxrAllocKind kind, size_t n) {
     }
 
     return p;
-}
-
-void Free(RsxrAllocKind kind, uintptr_t p) {
-    if (!p) {
-        return;
-    }
-
-    HeapFree(GetProcessHeap(), 0, reinterpret_cast<void*>(p));
-    RsxrAlloc_Dec(kind);
 }
 
 RsxrNsEntry* FindLocked(uintptr_t song) {
@@ -80,17 +45,21 @@ RsxrNsEntry* FindLocked(uintptr_t song) {
 
 // Writer lock held. Preserve song/origCn so a failed post-process can retry.
 void DropArraysLocked(RsxrNsEntry* e) {
-    // Unpublish first (readers compare the begin pointers), then free.
+    RsxrNsWriteGuard w(e);
+
+    // Unpublish first (readers compare the begin pointers), then retire: a lock-free reader may still hold a record.
     InterlockedExchange(reinterpret_cast<volatile LONG*>(&e->tplBegin), 0);
     InterlockedExchange(reinterpret_cast<volatile LONG*>(&e->cnBegin), 0);
     MemoryBarrier();
-    Free(kAkNsT8, e->t8);
-    Free(kAkNsC8, e->c8);
+    RsxrNs_Retire(kAkNsT8, e->t8);
+    RsxrNs_Retire(kAkNsC8, e->c8);
     e->t8 = e->c8 = 0;
     e->tplCount = e->cnCount = 0;
 }
 
 void ClearLocked(RsxrNsEntry* e) {
+    RsxrNsWriteGuard w(e);
+
     DropArraysLocked(e);
     e->origCn = 0;
     e->song = 0;
@@ -157,17 +126,11 @@ int BuildTemplates(RsxrNsEntry* e, const SongView& v, const rsxrext::Block* b) {
         return -1;
     }
 
-    // Unpublish before any write. A rebuild with the same count rewrites the records in place, and the lock-free
-    // readers must not see them half written.
-    InterlockedExchange(reinterpret_cast<volatile LONG*>(&e->tplBegin), 0);
+    // Every build fills a new array and retires the old one, so a record a reader already holds never changes.
+    uint8_t* const t8 = Alloc(kAkNsT8, static_cast<size_t>(count) * kT8Size);
 
-    if (!e->t8 || e->tplCount != count) {
-        Free(kAkNsT8, e->t8);
-        e->t8 = reinterpret_cast<uintptr_t>(Alloc(kAkNsT8, static_cast<size_t>(count) * kT8Size));
-        e->tplCount = count;
-        if (count && !e->t8) {
-            return -1;
-        }
+    if (count && !t8) {
+        return -1;
     }
 
     int ext = 0;
@@ -177,7 +140,7 @@ int BuildTemplates(RsxrNsEntry* e, const SongView& v, const rsxrext::Block* b) {
         Col c[2];
 
         ExtCols(b, t, c);
-        uint8_t* out = reinterpret_cast<uint8_t*>(e->t8) + t * kT8Size;
+        uint8_t* out = t8 + t * kT8Size;
 
         BuildT8(tpl, c, v.tun, v.n, v.capo, out);
         if (out[kT8Used] & kT8UsedExtra) {
@@ -185,6 +148,12 @@ int BuildTemplates(RsxrNsEntry* e, const SongView& v, const rsxrext::Block* b) {
         }
     }
 
+    RsxrNsWriteGuard w(e);
+
+    InterlockedExchange(reinterpret_cast<volatile LONG*>(&e->tplBegin), 0);
+    RsxrNs_Retire(kAkNsT8, e->t8);
+    e->t8 = reinterpret_cast<uintptr_t>(t8);
+    e->tplCount = count;
     MemoryBarrier();
     InterlockedExchange(reinterpret_cast<volatile LONG*>(&e->tplBegin), static_cast<LONG>(v.tpl.begin));
 
@@ -288,6 +257,47 @@ int SynthTech(const RsxrNsEntry& e, const User& u, uint8_t capo, Tech* t, const 
     return synth;
 }
 
+// The users of the records Fixup appended to the song that is loading, for FX2 (loader thread only). Filled by a
+// FindUsers pass when a candidate record has no known user yet. `scanned` is the record count of the last pass, so a
+// record whose user is still missing does not start a new pass until Fixup has appended more.
+struct FixupUsers {
+    uintptr_t song = 0;
+    uint32_t scanned = 0;
+    std::vector<User> users;  // [record - origCn]
+};
+
+FixupUsers g_fixupUsers;
+SRWLOCK g_fixupLock = SRWLOCK_INIT;
+
+void ResetFixupUsers(uintptr_t song) {
+    AcquireSRWLockExclusive(&g_fixupLock);
+    if (g_fixupUsers.song == song) {
+        g_fixupUsers = FixupUsers();
+    }
+    ReleaseSRWLockExclusive(&g_fixupLock);
+}
+
+// The first user of appended record r (r >= origCn), chord -1 when none is found. Caller holds g_fixupLock.
+User FixupUserLocked(const SongView& v, uintptr_t song, uint32_t origCn, uint32_t r) {
+    const uint32_t count = static_cast<uint32_t>((v.cn.end - v.cn.begin) / kCnSize);
+
+    if (g_fixupUsers.song != song) {
+        g_fixupUsers = FixupUsers();
+        g_fixupUsers.song = song;
+    }
+
+    auto& users = g_fixupUsers.users;
+    const uint32_t i = r - origCn;
+
+    if ((i >= users.size() || users[i].chord < 0) && count > g_fixupUsers.scanned) {
+        users.resize(count - origCn);
+        FindUsers(v, origCn, count, users.data());
+        g_fixupUsers.scanned = count;
+    }
+
+    return i < users.size() ? users[i] : User();
+}
+
 // The outcome of FillC8Locked: on failure the scratch buffers were not allocated or record `bad` was unreadable.
 struct C8Fill {
     bool ok = true, noScratch = false;
@@ -346,8 +356,10 @@ C8Fill FillC8Locked(RsxrNsEntry* e, const SongView& v, const rsxrext::Block* blo
 // it writes the reason into `why` and returns false, and the caller then drops both arrays.
 bool BuildC8Locked(RsxrNsEntry* e, const SongView& v, const rsxrext::Block* block, uint32_t count, C8Fill* fill,
                    char (&why)[64]) {
+    RsxrNsWriteGuard w(e);
+
     InterlockedExchange(reinterpret_cast<volatile LONG*>(&e->cnBegin), 0);
-    Free(kAkNsC8, e->c8);
+    RsxrNs_Retire(kAkNsC8, e->c8);
     e->c8 = reinterpret_cast<uintptr_t>(Alloc(kAkNsC8, static_cast<size_t>(count) * kC8Size));
     e->cnCount = count;
 
@@ -380,54 +392,88 @@ bool BuildC8Locked(RsxrNsEntry* e, const SongView& v, const rsxrext::Block* bloc
     return true;
 }
 
-// The fields of one record kind in a registry entry: the stock vector begin, the superset array, its record count and
-// the size of one superset record.
-struct RecordKind {
-    uintptr_t RsxrNsEntry::* begin;
-    uintptr_t RsxrNsEntry::* array;
-    uint32_t RsxrNsEntry::* count;
-    uint32_t size;
-};
-
-constexpr RecordKind kTplKind{&RsxrNsEntry::tplBegin, &RsxrNsEntry::t8, &RsxrNsEntry::tplCount, kT8Size};
-constexpr RecordKind kCnKind{&RsxrNsEntry::cnBegin, &RsxrNsEntry::c8, &RsxrNsEntry::cnCount, kC8Size};
-
-// The superset record that `ptr` points at inside a registered array of kind `k`, or nullptr.
-const uint8_t* AsRecord(const RecordKind& k, const void* ptr) {
-    const uintptr_t p = reinterpret_cast<uintptr_t>(ptr);
-
-    for (const auto& e : g_rsxr_ns) {
-        const uintptr_t array = e.*k.array;
-
-        if (!(e.*k.begin) || !array) {
-            continue;
-        }
-        if (p >= array && p < array + static_cast<uintptr_t>(e.*k.count) * k.size && (p - array) % k.size == 0) {
-            return reinterpret_cast<const uint8_t*>(p);
-        }
-    }
-
-    return nullptr;
-}
-
-// The superset record `id` of the registered stock vector `begin` of kind `k`, or 0 on a miss.
-uint32_t FindRecord(const RecordKind& k, uint32_t begin, uint32_t id) {
-    for (const auto& e : g_rsxr_ns) {
-        if (begin && e.*k.begin == begin && e.*k.array && id < e.*k.count) {
-            return static_cast<uint32_t>(e.*k.array) + id * k.size;
-        }
-    }
-
-    return 0;
-}
-
 }  // namespace
+
+bool RsxrNs_FixupKeepsMatch(const void* song, uint32_t record, uint32_t noteMask, uint32_t chord) {
+    const auto block = RsxrExt_Find(song);
+    if (!block) {
+        return true;  // a stock song: the stock compare decides
+    }
+
+    SongView v;
+    if (!ReadSong(song, &v)) {
+        return true;
+    }
+
+    const uintptr_t key = reinterpret_cast<uintptr_t>(song);
+    int8_t ext[2] = {-1, -1};
+    uint32_t origCn = 0;
+    bool known = false;
+
+    AcquireSRWLockShared(&g_lock);
+
+    if (const RsxrNsEntry* e = FindLocked(key)) {
+        if (e->t8 && chord < e->tplCount) {
+            std::memcpy(ext, reinterpret_cast<const int8_t*>(e->t8 + chord * kT8Size + kT8Frets + kExtraSlot), 2);
+            origCn = e->origCn;
+            known = true;
+        }
+    }
+
+    ReleaseSRWLockShared(&g_lock);
+
+    if (!known) {
+        return true;
+    }
+
+    // The record Fixup would build for this note: strings 6/7 the way SynthTech derives them.
+    Tech cur[2], cand[2];
+    const Tech* curp[2] = {nullptr, nullptr};
+    const Tech* candp[2] = {nullptr, nullptr};
+
+    for (int i = 0; i < 2; ++i) {
+        cur[i].mask = SynthMask(noteMask, ext[i], v.capo);
+        curp[i] = &cur[i];
+    }
+
+    if (record < origCn) {
+        if (block->hasChordNotes) {
+            BlockTech(*block, record, cand, candp);
+        }
+    } else {
+        AcquireSRWLockExclusive(&g_fixupLock);
+        const User u = FixupUserLocked(v, key, origCn, record);
+
+        ReleaseSRWLockExclusive(&g_fixupLock);
+
+        if (u.chord < 0) {
+            return false;  // unknown technique: a new record is always correct
+        }
+
+        AcquireSRWLockShared(&g_lock);
+        const RsxrNsEntry* e = FindLocked(key);
+        const bool ok = e && e->t8;
+
+        if (ok) {
+            SynthTech(*e, u, v.capo, cand, candp);
+        }
+        ReleaseSRWLockShared(&g_lock);
+
+        if (!ok) {
+            return false;
+        }
+    }
+
+    return SameExtendedTech(curp, candp);
+}
 
 void RsxrNs_OnSngLoaded(void* song) {
     try {
         if (!song) {
             return;
         }
+
+        ResetFixupUsers(reinterpret_cast<uintptr_t>(song));
 
         SongView v;
 
@@ -458,8 +504,13 @@ void RsxrNs_OnSngLoaded(void* song) {
             return;
         }
 
-        e->song = reinterpret_cast<uintptr_t>(song);
-        e->origCn = static_cast<uint32_t>((v.cn.end - v.cn.begin) / kCnSize);
+        {
+            RsxrNsWriteGuard w(e);
+
+            e->song = reinterpret_cast<uintptr_t>(song);
+            e->origCn = static_cast<uint32_t>((v.cn.end - v.cn.begin) / kCnSize);
+        }
+
         const int ext = BuildTemplates(e, v, block.get());
 
         if (ext < 0) {
@@ -548,63 +599,18 @@ extern "C" void __cdecl RsxrNs_OnSongFree(void* song) {
         }
 
         AcquireSRWLockExclusive(&g_lock);
+        RsxrNs_RetireSongFree();  // the safe point: frees arrays retired before this free
         RsxrNsEntry* e = FindLocked(reinterpret_cast<uintptr_t>(song));
 
         if (e) {
             ClearLocked(e);
         }
         ReleaseSRWLockExclusive(&g_lock);
+        ResetFixupUsers(reinterpret_cast<uintptr_t>(song));
         // The thread that runs the SNG_Song destructor (SF1) - main (closed) or a loader (real).
         Log("nslot: SNG %p freed tid %lu%s", song, GetCurrentThreadId(), e ? " (had T8/C8)" : "");
     } catch (...) {
     }
-}
-
-const uint8_t* RsxrNs_AsT8(const void* tpl) {
-    return tpl == kEmptyRecords.t8 ? kEmptyRecords.t8 : AsRecord(kTplKind, tpl);
-}
-
-const uint8_t* RsxrNs_AsC8(const void* cn) {
-    return cn == kEmptyRecords.c8 ? kEmptyRecords.c8 : AsRecord(kCnKind, cn);
-}
-
-uint32_t RsxrNs_FindTplRecord(uint32_t begin, uint32_t id) {
-    return FindRecord(kTplKind, begin, id);
-}
-
-const uint8_t* RsxrNs_T8ForStockTpl(const void* tpl) {
-    const uintptr_t p = reinterpret_cast<uintptr_t>(tpl);
-
-    for (const auto& e : g_rsxr_ns) {
-        if (e.tplBegin && e.t8 && p >= e.tplBegin && p < e.tplBegin + e.tplCount * kTplSize &&
-            (p - e.tplBegin) % kTplSize == 0) {
-            return reinterpret_cast<const uint8_t*>(e.t8 + (p - e.tplBegin) / kTplSize * kT8Size);
-        }
-    }
-
-    return nullptr;
-}
-
-const uint8_t* RsxrNs_T8ForSong(const void* song, uint32_t id) {
-    for (const auto& e : g_rsxr_ns) {
-        if (e.song == reinterpret_cast<uintptr_t>(song) && e.tplBegin && e.t8 && id < e.tplCount) {
-            return reinterpret_cast<const uint8_t*>(e.t8 + id * kT8Size);
-        }
-    }
-
-    return nullptr;
-}
-
-uint32_t RsxrNs_TplRecord(uint32_t begin, uint32_t id) {
-    const uint32_t record = RsxrNs_FindTplRecord(begin, id);
-
-    return record ? record : static_cast<uint32_t>(reinterpret_cast<uintptr_t>(kEmptyRecords.t8));
-}
-
-uint32_t RsxrNs_CnRecord(uint32_t begin, uint32_t id) {
-    const uint32_t record = FindRecord(kCnKind, begin, id);
-
-    return record ? record : static_cast<uint32_t>(reinterpret_cast<uintptr_t>(kEmptyRecords.c8));
 }
 
 int RsxrNs_LiveSongs() {
@@ -638,5 +644,40 @@ extern "C" void __cdecl RsxrNs_Shift8(int32_t* out8, const int32_t* arr6, const 
             std::memcpy(&m, t8 + rsxrns::kT8Midi + 4 * s, 4);
         }
         out8[s] = m < 0 ? -1 : m + shift;
+    }
+}
+
+extern "C" __declspec(dllexport) uintptr_t g_rsxr_resume_FX2 = 0;
+
+namespace {
+constexpr uint32_t kFixupNote = 0x9A4;      // [EBP-9A4h]: the note being fixed (chord id at +14h)
+constexpr uint32_t kFixupNoteMask = 0x9A8;  // [EBP-9A8h]: pointer to the note's mask
+constexpr uint32_t kNoteChord = 0x14;
+constexpr uint32_t kNextCandidate = 0x16;  // `add esi,948h` 0x55DB4B, 16h before the resume 0x55DB61
+}  // namespace
+
+// FX2 - 0x55DB5B in SNG_Level_FixupChordNotes 0x55D490 (loader thread, once per record found equal), where the stock
+// code turns the equal candidate ESI into the note's ChordNotes id. SNG_ChordNotes_Equals 0x552D90 compares the six
+// stock strings only, so two chords that differ only on strings 6/7 shared one record and one of them showed the
+// other's technique there (issue #582). When strings 6/7 differ, the callback continues the search with the next
+// record instead; with no equal record left the stock code appends a new one. Must not throw.
+extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_FX2(RsxrMid::Context& c) {
+    using RsxrMid::Dword;
+
+    try {
+        const uint32_t cnBegin = Dword(c.ebx + rsxrnslot::kSongChordNotes);
+        if (c.esi < cnBegin) {
+            return;
+        }
+
+        const uint32_t record = (c.esi - cnBegin) / rsxrns::kCnSize;
+        const uint32_t noteMask = Dword(Dword(c.ebp - kFixupNoteMask));
+        const uint32_t chord = Dword(Dword(c.ebp - kFixupNote) + kNoteChord);
+
+        if (!RsxrNs_FixupKeepsMatch(reinterpret_cast<const void*>(c.ebx), record, noteMask, chord)) {
+            c.jump = static_cast<uint32_t>(g_rsxr_resume_FX2 - kNextCandidate);
+        }
+    } catch (...) {
+        // Never let an exception cross into the loader's frames.
     }
 }

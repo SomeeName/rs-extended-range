@@ -2,14 +2,17 @@
 
 Part of the [RS Extended Range architecture](../ARCHITECTURE.md).
 
+This chapter shows where the code lives and how to add a feature. Each feature keeps its own hooks, logic,
+settings and tests in one folder. The features share a small core: the platform services and the
+string-count model.
 
 The layout rules are in [Code structure](../agents/code-structure.md#code-structure), and
 `tools/check_layout.py` checks them.
 
 ## Map of the layers
 
-Features own their hooks, logic, settings and tests (in `tests/<name>/`). Instead of reaching into each
-other, they share the string-count model and the platform services. Startup connects the layers.
+Features own their hooks, logic, settings and tests (in `tests/<name>/`). They do not reach into each other.
+They share the string-count model and the platform services. Startup connects the layers.
 
 ```mermaid
 flowchart TD
@@ -29,15 +32,15 @@ flowchart TD
 
 ## Why features share a core
 
-Most features patch different game code. Each of them can live in its own folder with its sites, hooks,
-logic, settings and tests, as a vertical slice. The seven-string features are not independent, though. They
-share one model of the instrument with the string count, the tunings and the 7-string unit that fails as a
-whole ([chapter 3](03-the-string-count-model.md)). That model is a layer of its own (`src/model/`), next to
-the platform (`src/platform/`: patching, resolve, mid-hook, protection, log, config), so no feature
-duplicates it.
+Most features patch different game code, so each one can be a vertical slice in its own folder. The
+extended-string features are not independent, though. They share one model of the instrument: the string
+count, the tunings and the 7-string unit that fails as a whole ([chapter 3](03-the-string-count-model.md)).
 
-The name "7-string unit" is older than eight-string and bass support. The unit covers every extended instrument:
-seven- and eight-string guitar and five- and six-string bass.
+That model is a layer of its own (`src/model/`), next to the platform (`src/platform/`: patching, resolve,
+mid-hook, protection, log, config). So no feature duplicates it.
+
+The name "7-string unit" is older than eight-string and bass support. The unit covers every extended
+instrument: seven- and eight-string guitar and five- and six-string bass.
 
 A feature may include another feature's public header (`features/<name>/<name>.h`), but never its internal
 headers. `tools/check_layout.py` checks this.
@@ -54,36 +57,33 @@ src/
   startup_sites.cpp   the main batch: site writers, isolated patch rounds, deferred FretGrid sites, per-site log
 ```
 
-Inside a feature, the logic is plain C++ over values, and it is unit-tested natively. The hooks are thin glue
-between the game's registers or memory and that logic. The site list stays in one file (`sites.json`,
-`tools/gen_sites.py`). Each feature's hook rows form its own table (`registration.cpp`), and
-`src/registry.cpp` lists the tables once.
+Inside a feature:
+
+- The logic is plain C++ over values, and it is unit-tested natively.
+- The hooks are thin glue between the game's registers or memory and that logic.
+- The site list stays in one file (`sites.json`, `tools/gen_sites.py`).
+- Each feature's hook rows form its own table (`registration.cpp`). `src/registry.cpp` lists the tables once.
 
 ## Where each part lives
 
-- `platform/`: patch, pattern, resolve, protect, sites, midhook (+ `midhook_wrap`, the MASM thunks), fncopy,
-  log, retry, safecopy, config (ini helpers), settings (the store, no keys), uilayout, freeze, spinprobe,
-  hooktable (`RsxrHook` / `RsxrHookTable` and the lookup), isolate (the patch rounds; groups are plain
-  integers, `RsxrGroup`). The few remaining naked stubs live in their features ("Remaining stubs",
-  [chapter 14](14-mid-hook-contract-and-cold-site-conversion.md#remaining-stubs)).
-- `model/`: instrument (the game's instrument record and the extended-count checks), slots (string counts
-  and slot ranges), tuning, stringcolour, extblock (extension block), nativesng and nativemanifest (the
-  converters of the [native format](../NATIVE-FORMAT.md)), status (overlay status board), groups
-  (`RsxrFeature`, `Rsxr_Group`, the 7-string unit).
-- `features/`: arrangements, bass, chords, clite, colours, console, diagrams, extras, fretgrid,
-  frets, headstock, menuload, native, nextgrid, nslot, pitch, psarc, publish, scene, spacing,
-  string7, strings, tuner. Each feature has its hook table(s) and settings table where
-  it needs them. Its tests are in `tests/<name>/`. The maintainer's test aids are a few more feature folders
-  that exist only in the private repository. `extras` holds the no-op hooks that the public build uses in
-  their place. Every hook row lives in its feature, and a row's group is its
-  table's group (data references are Core). So `Rsxr_FeatureOf` has no id or flag rules.
-- App layer: `startup.cpp` / `startup_sites.cpp`, `registry.cpp` (table list, `Rsxr_FindHook`,
-  `kRsxrGroups`), `hook_rules.cpp` (`Rsxr_DisableFeature` cascade as a table, `Rsxr_ShouldPatch`),
-  `settings_tables.cpp`, `settings_removed.cpp`, `dinput_wrap`, `d3d/`, `overlay/`. The plain-PSARC unit
-  gets the lookup and the groups from startup (`RsxrPlainHost`), so no feature includes the app layer.
-  `api.cpp` is the host interface (`include/rsxr_api.h`) that starts all of this.
-- Proxy shell: `dllmain.cpp`, `proxy.cpp` and `proxy.def` build `dinput8.dll` (`rsxr.vcxproj`). Everything else
-  is the static library `rsxr_core.vcxproj`, which another DLL can host
+| Folder | Contents |
+|---|---|
+| `platform/` | patch, pattern, resolve, protect, sites, midhook (+ `midhook_wrap`, the MASM thunks), fncopy, log, retry, safecopy, config (ini helpers), settings (the store, no keys), uilayout, freeze, spinprobe, hooktable (`RsxrHook` / `RsxrHookTable` and the lookup), isolate (the patch rounds; groups are plain integers, `RsxrGroup`). The few remaining naked stubs live in their features ("Remaining stubs", [chapter 14](14-mid-hook-contract-and-cold-site-conversion.md#remaining-stubs)). |
+| `model/` | instrument (the game's instrument record and the extended-count checks), slots (string counts and slot ranges), tuning, stringcolour, extblock (extension block), nativesng and nativemanifest (the converters of the [native format](../NATIVE-FORMAT.md)), status (overlay status board), groups (`RsxrFeature`, `Rsxr_Group`, the 7-string unit). |
+| `features/` | arrangements, bass, chords, clite, colours, console, diagrams, extras, fretgrid, frets, headstock, menuload, native, nextgrid, nslot, pitch, psarc, publish, scene, spacing, string7, strings, tuner. |
+| App layer | `startup.cpp` / `startup_sites.cpp`, `registry.cpp` (table list, `Rsxr_FindHook`, `kRsxrGroups`), `hook_rules.cpp` (`Rsxr_DisableFeature` cascade as a table, `Rsxr_ShouldPatch`), `settings_tables.cpp`, `settings_removed.cpp`, `dinput_wrap`, `d3d/`, `overlay/`. `api.cpp` is the host interface (`include/rsxr_api.h`) that starts all of this. |
+| Proxy shell | `dllmain.cpp`, `proxy.cpp` and `proxy.def` build `dinput8.dll` (`rsxr.vcxproj`). |
+
+More about features and the app layer:
+
+- Each feature has its hook table(s) and settings table where it needs them. Its tests are in `tests/<name>/`.
+- The maintainer's test aids are a few more feature folders that exist only in the private repository.
+  `extras` holds the no-op hooks that the public build uses in their place.
+- Every hook row lives in its feature, and a row's group is its table's group (data references are Core).
+  So `Rsxr_FeatureOf` has no id or flag rules.
+- The plain-PSARC unit gets the lookup and the groups from startup (`RsxrPlainHost`). So no feature includes
+  the app layer.
+- Everything outside the proxy shell is the static library `rsxr_core.vcxproj`, which another DLL can host
   ([embedding in RSMods](../PORTING-RSMODS.md)).
 
 ## Adding a feature
@@ -113,6 +113,8 @@ Use `src/features/psarc/` as the template:
 
 </details>
 
+Steps:
+
 1. Put the feature's rows into `registration.cpp`, and add its table to `kTables` in `src/registry.cpp`
    (one line). `Rsxr_FindHook` searches every table, and `Rsxr_FeatureOf` returns the table's group. The
    write conditions are in `Rsxr_ShouldPatch` (`src/hook_rules.cpp`).
@@ -129,44 +131,51 @@ Use `src/features/psarc/` as the template:
 
 ## Settings
 
-Each feature owns its settings table. `src/settings_tables.cpp` collects those tables, and `platform/settings` provides the shared store.
+Each feature owns its settings table. `src/settings_tables.cpp` collects those tables, and `platform/settings`
+provides the shared store.
 
 <details markdown="1">
 <summary><b>Settings order and startup reads</b></summary>
 
 `platform/settings` is the settings store that the overlay and the pipe commands edit. It knows no key.
-Every feature owns an `RsxrSetTable` (above). `src/settings_tables.cpp` lists every table once
-(`kRsxrSettingTables`, like `kTables` for the hooks). That list is the only central order.
 
-The list order is the order of the keys (`RsxrSet_Def`, `RsxrSet_Save`) and of the startup reads. The
-release template (`scripts\package.ps1 -TemplateOnly`, and with it `docs/release/SETTINGS.md`) orders the
-ini sections itself, and keeps the list order inside a section. The comment in `settings_tables.cpp`
-explains how the list is ordered.
+- Every feature owns an `RsxrSetTable` (above).
+- `src/settings_tables.cpp` lists every table once (`kRsxrSettingTables`, like `kTables` for the hooks).
+  That list is the only central order.
+- The list order is the order of the keys (`RsxrSet_Def`, `RsxrSet_Save`) and of the startup reads.
+- The release template (`scripts\package.ps1 -TemplateOnly`, and with it `docs/release/SETTINGS.md`) orders
+  the ini sections itself. Inside a section it keeps the list order. The comment in `settings_tables.cpp`
+  explains how the list is ordered.
 
 `RsxrSet_ReadIni` runs every table's `read`, at startup and again in `RsxrSet_InitFromIni`. A row's
 `startup` hands the feature's own validated value to the store. Examples are string 6's colorblind
 color (which follows string 6's color), the string spacing values and the autotune clamp.
 
-The keys removed in 1.0 are in `src/settings_removed.cpp`. This is a table without rows, and its read
-logs each removed key that is present. The overlay's own keys are in `overlay/overlay_settings.cpp`. Keys
-that only their feature reads at startup (`[chords] diagrams7`, ...) have no row. `scripts/package.ps1`
-lists them for the template.
+Special cases:
+
+- The keys removed in 1.0 are in `src/settings_removed.cpp`. This is a table without rows. Its read logs
+  each removed key that is present.
+- The overlay's own keys are in `overlay/overlay_settings.cpp`.
+- Keys that only their feature reads at startup (`[chords] diagrams7`, ...) have no row.
+  `scripts/package.ps1` lists them for the template.
 
 </details>
 
 ## Overlay tabs
 
-Features declare their own overlay items in `RsxrUiTable`, and the shared overlay renders them. Player-facing items appear in the default view. The remaining controls are under Advanced.
+Features declare their own overlay items in `RsxrUiTable`, and the shared overlay renders them. Player-facing
+items appear in the default view. The remaining controls are under Advanced.
 
 <details markdown="1">
 <summary><b>Overlay data and layout details</b></summary>
 
-Each feature also owns its part of the F9 overlay, as data. This is an `RsxrUiTable`
-(`platform/uilayout.h`) next to its settings table in `settings.cpp`, exported as `kRsxr<Name>Ui`. Its
-items say which of its settings show, in which tab, in which order and under which section titles. They
-also define its live rows. A live row is a `Row` or an `OnOff` with a small reader that formats the feature's counters.
-`src/settings_tables.cpp` lists every table once (`kRsxrUiTables`), and a tab shows its items in list
-order.
+Each feature owns its part of the F9 overlay, as data. This is an `RsxrUiTable` (`platform/uilayout.h`) next
+to its settings table in `settings.cpp`, exported as `kRsxr<Name>Ui`.
+
+Its items say which of its settings show, in which tab, in which order and under which section titles. They
+also define its live rows. A live row is a `Row` or an `OnOff` with a small reader that formats the
+feature's counters. `src/settings_tables.cpp` lists every table once (`kRsxrUiTables`), and a tab shows its
+items in list order.
 
 `overlay/ui.cpp` keeps the generic part:
 
@@ -179,12 +188,14 @@ The layout is data, not per-feature ImGui functions. So features do not include 
 native tests (`tests/test_uilayout.cpp` pins every tab's items). A setting without an item
 (`[window] console_quickedit_off`, ...) has no control.
 
-The item's tab also decides the player/advanced split. `RsxrUiTab::Player` items form the default view.
-They are created with `RsxrUiPlayer(id, label, hint)`, which takes a plain label and a one-line hint. The
-test checks the hint for key names and developer terms. Everything in the technical tabs is under the "Advanced" tab.
-The split is data in the feature's table, not a list in `ui.cpp`. Each `RsxrUiPlayerSection(title, tabLabel)`
-in the Player items is one tab of the overlay's single tab bar (`RsxrUi_PlayerTabs`). Advanced is the last
-tab, and a hint is a `(?)` tooltip.
+The item's tab also decides the player/advanced split:
+
+- `RsxrUiTab::Player` items form the default view. They are created with `RsxrUiPlayer(id, label, hint)`,
+  which takes a plain label and a one-line hint. The test checks the hint for key names and developer terms.
+- Everything in the technical tabs is under the "Advanced" tab.
+- The split is data in the feature's table, not a list in `ui.cpp`.
+- Each `RsxrUiPlayerSection(title, tabLabel)` in the Player items is one tab of the overlay's single tab bar
+  (`RsxrUi_PlayerTabs`). Advanced is the last tab, and a hint is a `(?)` tooltip.
 
 Both projects compile `src/features/**` into one object folder per source folder (`ObjectFileName`),
 because every feature has a `hooks.cpp` and a `registration.cpp`.
@@ -194,17 +205,21 @@ because every feature has a `hooks.cpp` and a `registration.cpp`.
 ## Inline assembly
 
 A patch site needs a few instructions that save the game's registers and enter C++. MSVC x86 C++ cannot
-express that. So that code exists only once (the mid-hook thunks, MASM in
-`src/platform/midhook_thunks.asm`, [chapter 14](14-mid-hook-contract-and-cold-site-conversion.md)) or
-comes from a generator. It is not written per site. The mid-hook covers:
+express that. So that code exists only once, or comes from a generator. It is not written per site. The
+shared code is the mid-hook thunks (MASM in `src/platform/midhook_thunks.asm`,
+[chapter 14](14-mid-hook-contract-and-cold-site-conversion.md)).
+
+The mid-hook covers:
 
 - plain sites, with a relocator that also accepts the operand-size prefix `66` and the `INC` / `DEC r/m8`
-  forms;
-- call sites, with the callback before or after the callee (`RsxrMid::Call::Before` / `After`);
-- wrappers that see the callee's arguments (`RsxrMid::Call::Wrap`, `src/platform/midhook_wrap.cpp`);
-- hot sites, through the light mode and the sse mode. The light mode costs about 50 ns instead of 240 ns
-  per hit with the fault guard. It has no floating-point save and keeps all GPRs, so the `Context` stays
-  identical. Measure one hot site in game before you convert hot sites.
+  forms
+- call sites, with the callback before or after the callee (`RsxrMid::Call::Before` / `After`)
+- wrappers that see the callee's arguments (`RsxrMid::Call::Wrap`, `src/platform/midhook_wrap.cpp`)
+- hot sites, through the light mode and the sse mode
+
+The light mode costs about 50 ns instead of 240 ns per hit with the fault guard. It has no floating-point
+save and keeps all GPRs, so the `Context` stays identical. Measure one hot site in game before you convert
+hot sites.
 
 The naked stubs that remain need a custom calling convention or call the game with register arguments.
 
