@@ -1153,10 +1153,10 @@
     {
       "id": "X_VINTGROW",
       "kind": "callref",
-      "pattern": "8D 4D A0 51 8B FE E8 ?? ?? ?? ?? 43 83 FB 08 72 D8",
-      "offset": "0x6",
+      "pattern": "8B 46 04 89 5D A0 3B 46 08 74 0C 85 C0 74 02 89 18 83 46 04 04 EB 0B 8D 4D A0 51 8B FE E8 ?? ?? ?? ??",
+      "offset": "0x1D",
       "expect": "E8 99 B3 F4 FF",
-      "note": "0x67A6B2 in the song list menu builder 0x67A630: int vector grow and append 0x5C5A50 (EDI = vector, EAX = position, push int*; ret 4)"
+      "note": "0x67A6B2 in the song list menu builder 0x67A630: int vector grow and append 0x5C5A50 (EDI = vector, EAX = position, push int*; ret 4). The pattern ends at the call: RSMods 2.0 (Non-Stop Play song lists) writes a jmp at 0x67A6B7"
     },
     {
       "id": "X_VSTRINS",
@@ -5692,11 +5692,11 @@
     {
       "id": "CM518B1E",
       "kind": "bytes",
-      "pattern": "8D 0C 40 BE B8 8B 2E 01 8D BC CA 50",
+      "pattern": "8D 0C 40 BE ?? ?? ?? ?? 8D BC CA 50",
       "offset": "0x0",
       "expect": "8D 0C 40",
       "write": "6B C8 04",
-      "note": "CONFIRMED 00518B1E in 00518AF0: synthesized state index *6 -> *8; section 4 evidence"
+      "note": "CONFIRMED 00518B1E in 00518AF0: synthesized state index *6 -> *8; section 4 evidence. The table address 0x012E8BB8 is a wildcard: RSMods (develop builds after 2.0) moves the index key table and rewrites every reference to it"
     },
     {
       "id": "CM518B26",

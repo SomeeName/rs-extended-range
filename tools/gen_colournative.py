@@ -224,6 +224,15 @@ def ports():
     return sorted(result.values(), key=lambda p: p.va)
 
 
+# The index key string table 0x012E8BB8: RSMods (develop builds after 2.0) moves it and rewrites every reference to it,
+# so a pattern that holds its address is a wildcard there (CM518B1E's mov esi).
+INDEX_KEY_TABLE = (0x012E8BB8).to_bytes(4, "little")
+INDEX_KEY_TABLE_NOTE = (
+    ". The table address 0x012E8BB8 is a wildcard: RSMods (develop builds after 2.0) moves the index key table and"
+    " rewrites every reference to it"
+)
+
+
 def sites():
     text, base = load_text()
     out = []
@@ -234,15 +243,26 @@ def sites():
         while text.count(text[off : off + n]) != 1:
             n += 1
             assert n < 100
+        pattern, note = (
+            hexbytes(text[off : off + n]),
+            f"CONFIRMED {p.va:08X} in {p.function:08X}: {p.reason}; section 4 evidence",
+        )
+        at = text.find(INDEX_KEY_TABLE, off, off + n)
+        if at != -1:  # RSMods' develop builds move this table and rewrite every reference to it
+            assert at - off >= len(p.old), "the table address must stay outside the written bytes"
+            cut = pattern.split()
+            cut[at - off : at - off + 4] = ["??"] * 4
+            pattern = " ".join(cut)
+            note += INDEX_KEY_TABLE_NOTE
         out.append(
             dict(
                 id=f"CM{p.va:06X}",
                 kind="bytes",
-                pattern=hexbytes(text[off : off + n]),
+                pattern=pattern,
                 offset="0x0",
                 expect=hexbytes(p.old),
                 write=hexbytes(p.new),
-                note=f"CONFIRMED {p.va:08X} in {p.function:08X}: {p.reason}; section 4 evidence",
+                note=note,
             )
         )
     # Extra scalar entries and palette publication; all callbacks are integer-only.

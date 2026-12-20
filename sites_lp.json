@@ -1040,8 +1040,8 @@
     },
     {
       "id": "X_VINTGROW",
-      "pattern": "8D 4D A0 51 8B FE E8 ?? ?? ?? ?? 43 83 FB 08 72 D8",
-      "offset": 6,
+      "pattern": "8B 46 04 89 5D A0 3B 46 08 74 0C 85 C0 74 02 89 18 83 46 04 04 EB 0B 8D 4D A0 51 8B FE E8 ?? ?? ?? ??",
+      "offset": 29,
       "expect": "E8 A9 A9 E8 FF",
       "write": "",
       "relocs": []

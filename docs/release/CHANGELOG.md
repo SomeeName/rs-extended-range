@@ -4,6 +4,14 @@
 
 [README](../../README.md) · [Install](INSTALL.md) · [Settings](SETTINGS.md) · [Charting](CHARTING.md) · **Changelog**
 
+## 1.0.0-beta.9.2
+
+A hotfix for starting the mod next to RSMods 2.0 and its newer test builds.
+
+### Fixed
+
+- With RSMods 2.0 the mod sometimes found nothing to patch at start on some PCs (RSMods changes some of the same game code, and its newer test builds change more); fixed.
+
 ## 1.0.0-beta.9.1
 
 A small update that helps the mod start next to RSMods 2.0.
