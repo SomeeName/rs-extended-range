@@ -131,13 +131,40 @@ TEST(two_matches_fail) {
 TEST(resolve_settles_on_the_same_few_failures) {
     RsxrSite sites[40] = {};
     RsxrResolveResult r{false, {}, {}, {}, {&sites[3]}};
+    RsxrResolveWatch first;
 
-    CHECK(!Rsxr_ResolveSettled(r, {}, 40));           // the first failing attempt: retry
-    CHECK(Rsxr_ResolveSettled(r, {&sites[3]}, 40));   // the same site again: a foreign hook, not unpacking
-    CHECK(!Rsxr_ResolveSettled(r, {&sites[4]}, 40));  // another site: still changing
+    CHECK(Rsxr_ResolveSettled(r, first, 40));  // a few failures on the first attempt: not unpacking, no retry
     r.failed = {&sites[1], &sites[2], &sites[3]};
-    CHECK(!Rsxr_ResolveSettled(r, r.failed, 40));  // more than 1 in 20 failing: .text may still be unpacking
+
+    RsxrResolveWatch unpacking;
+
+    CHECK(!Rsxr_ResolveSettled(r, unpacking, 40));  // more than 1 in 20 failing: .text may still be unpacking
+    CHECK(!Rsxr_ResolveSettled(r, unpacking, 40));  // still many: keep waiting even when nothing changed
+    r.failed = {&sites[3]};
+    CHECK(!Rsxr_ResolveSettled(r, unpacking, 40));  // shrank to a few: unpacking may just be finishing
+    CHECK(Rsxr_ResolveSettled(r, unpacking, 40));   // did not shrink: done
     r.ok = true;
     r.failed.clear();
-    CHECK(Rsxr_ResolveSettled(r, {}, 40));
+
+    RsxrResolveWatch fine;
+
+    CHECK(Rsxr_ResolveSettled(r, fine, 40));
+}
+
+TEST(resolve_does_not_count_sites_that_resolved_before) {
+    // Another mod (RSMods) hooks sites while RSXR waits: a site that resolved in an earlier attempt and fails now
+    // is not a new failure and must not extend the wait.
+    RsxrSite sites[40] = {};
+    RsxrResolveResult r{false, {}, {}, {}, {&sites[1], &sites[2], &sites[3]}};
+    RsxrResolveWatch watch;
+
+    r.resolved = {RsxrResolved{&sites[5], 0, 0, {}}, RsxrResolved{&sites[6], 0, 0, {}}};
+    CHECK(!Rsxr_ResolveSettled(r, watch, 40));  // many failures: wait
+    r.failed = {&sites[3]};
+    r.resolved = {RsxrResolved{&sites[1], 0, 0, {}}, RsxrResolved{&sites[2], 0, 0, {}},
+                  RsxrResolved{&sites[5], 0, 0, {}}, RsxrResolved{&sites[6], 0, 0, {}}};
+    CHECK(!Rsxr_ResolveSettled(r, watch, 40));     // shrank: one more look
+    r.failed = {&sites[3], &sites[5], &sites[6]};  // 5 and 6 resolved before: hooked by someone else meanwhile
+    r.resolved = {RsxrResolved{&sites[1], 0, 0, {}}, RsxrResolved{&sites[2], 0, 0, {}}};
+    CHECK(Rsxr_ResolveSettled(r, watch, 40));
 }

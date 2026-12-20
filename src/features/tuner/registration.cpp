@@ -63,16 +63,23 @@ const RsxrHook kCoreHooks[] = {
     Rsxr_WrapRow(Rsxr_Site("TN"), kRsxrWrapTN, &Rsxr_Mid_TNBefore, &Rsxr_Mid_TN),
     Rsxr_WrapRow(Rsxr_Site("TSUM"), kRsxrWrapTSUM, &Rsxr_Mid_TSUMBefore, &Rsxr_Mid_TSUM),
     Rsxr_Mid("TFLT", &Rsxr_Mid_TFLT, nullptr, &g_rsxr_target_TFLT).After(),
-    Rsxr_Ref("X_VSTRINS", &g_rsxr_fn_vstrins),
-    Rsxr_Ref("X_VINTGROW", &g_rsxr_fn_vintgrow),
-    Rsxr_Mid("TFLL", &Rsxr_Mid_TFLL),
-    Rsxr_Mid("TFLM", &Rsxr_Mid_TFLM, &g_rsxr_resume_TFLM),
     Rsxr_Ref("X_STRCON", &g_rsxr_fn_strcon),
     Rsxr_Ref("X_STRASG", &g_rsxr_fn_strasg),
     Rsxr_Ref("X_LOC", &g_rsxr_fn_loc),
     Rsxr_Ref("X_STRDTOR", &g_rsxr_fn_strdtor),
     Rsxr_Mid("TF1", &Rsxr_Mid_TF1, &g_rsxr_resume_TF1).Light(),
     Rsxr_Mid("TF2", &Rsxr_Mid_TF2),
+};
+
+// The tuning filter's extended entries (group TuningFilter, issue #620): TFLL appends them with the game's own vector
+// calls X_VSTRINS / X_VINTGROW, TFLM answers the per-song check for their ids. The refs are gated so that they belong
+// to this group and not to the core: when another program has changed one of these places, only the extra filter
+// entries are lost (the stock entries stay).
+const RsxrHook kFilterHooks[] = {
+    Rsxr_Ref("X_VSTRINS", &g_rsxr_fn_vstrins).Gate(kRsxrGateTuningFilter),
+    Rsxr_Ref("X_VINTGROW", &g_rsxr_fn_vintgrow).Gate(kRsxrGateTuningFilter),
+    Rsxr_Mid("TFLL", &Rsxr_Mid_TFLL).Gate(kRsxrGateTuningFilter),
+    Rsxr_Mid("TFLM", &Rsxr_Mid_TFLM, &g_rsxr_resume_TFLM).Gate(kRsxrGateTuningFilter),
 };
 }  // namespace
 
@@ -81,3 +88,5 @@ const RsxrHook kCoreHooks[] = {
 
 extern const RsxrHookTable kRsxrTunerHooks = {Rsxr_Group(RsxrFeature::Tuner), kSessionHooks, std::size(kSessionHooks)};
 extern const RsxrHookTable kRsxrTunerCoreHooks = {Rsxr_Group(RsxrFeature::Core), kCoreHooks, std::size(kCoreHooks)};
+extern const RsxrHookTable kRsxrTunerFilterHooks = {Rsxr_Group(RsxrFeature::TuningFilter), kFilterHooks,
+                                                    std::size(kFilterHooks)};

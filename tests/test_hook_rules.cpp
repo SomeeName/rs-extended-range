@@ -22,11 +22,11 @@ namespace {
 using F = RsxrFeature;
 
 // The runtime switches the cascade reads or clears, in this order.
-uintptr_t* const kSwitches[] = {&g_rsxr_native_colours,    &g_rsxr_native_pegset, &g_rsxr_native_strings,
-                                &g_rsxr_native_fretgrid,   &g_rsxr_native_pitch,  &g_rsxr_native_nextgrid,
-                                &g_rsxr_diagrams,          &g_rsxr_publish_ports, &g_rsxr_native_publish,
-                                &g_rsxr_native_chordloops, &g_rsxr_native_tuner,  &g_rsxr_clite,
-                                &g_rsxr_glow_fix,          &g_rsxr_menu_retry,    &g_rsxr_tones};
+uintptr_t* const kSwitches[] = {
+    &g_rsxr_native_colours, &g_rsxr_native_pegset,     &g_rsxr_native_strings, &g_rsxr_native_fretgrid,
+    &g_rsxr_native_pitch,   &g_rsxr_native_nextgrid,   &g_rsxr_diagrams,       &g_rsxr_publish_ports,
+    &g_rsxr_native_publish, &g_rsxr_native_chordloops, &g_rsxr_native_tuner,   &g_rsxr_clite,
+    &g_rsxr_glow_fix,       &g_rsxr_menu_retry,        &g_rsxr_tones,          &g_rsxr_tn_filter};
 constexpr size_t kSwitchCount = std::size(kSwitches);
 
 // Bit i: kSwitches[i] cleared.
@@ -46,6 +46,7 @@ enum : unsigned {
     sGlow = 1u << 12,
     sMenu = 1u << 13,
     sTones = 1u << 14,
+    sFilter = 1u << 15,
 };
 
 constexpr unsigned G(F f) {
@@ -81,6 +82,7 @@ const Expect kCascade[] = {
     {F::Glow, true, G(F::Glow), sGlow},
     {F::MenuLoad, true, G(F::MenuLoad), sMenu},
     {F::Tones, true, G(F::Tones), sTones},
+    {F::TuningFilter, true, G(F::TuningFilter), sFilter},
     {F::Count, false, 0, 0},
 };
 

@@ -30,8 +30,19 @@ bool Rsxr_LocateSite(const RsxrSite& s, const uint8_t* text, size_t size, const 
 // Resolves every site in [text, text + size); textVa is the runtime address of text[0].
 RsxrResolveResult Rsxr_ResolveAll(const RsxrSite* sites, int count, const uint8_t* text, size_t size, uintptr_t textVa);
 
-// Whether another resolve attempt can still help. Retrying waits for VMProtect to unpack .text, when most sites fail.
-// Once at most 1 in 20 sites fails and an attempt fails exactly the sites the previous one failed (`previous`), the
-// failures are not unpacking (a site another mod hooked first, e.g. RSMods): retrying only delays the patch past the
-// game's start-up (its ColourManager), so the caller stops and isolates them.
-bool Rsxr_ResolveSettled(const RsxrResolveResult& res, const std::vector<const RsxrSite*>& previous, int count);
+// What the earlier resolve attempts of one start saw, for Rsxr_ResolveSettled. Start each resolve with a fresh one.
+struct RsxrResolveWatch {
+    std::vector<const RsxrSite*> everResolved;  // sites that resolved in any attempt so far
+    size_t lastFailures = 0;                    // new failures of the previous attempt, 0 before the first
+};
+
+// Whether to stop retrying the resolve. Retrying only waits for VMProtect to finish unpacking .text, which makes
+// most sites fail at once. The rule:
+// - every site resolved: stop.
+// - more than 1 in 20 sites fail: .text may still be unpacking, so retry (the caller's try limit ends it).
+// - a few fail: stop, unless the count shrank since the previous attempt (unpacking was finishing just then). So a
+//   start with a few failures on the first attempt stops at once, because unpacking does not look like that.
+// A site that resolved in an earlier attempt and fails now does not count as a failure here. Another mod (RSMods)
+// hooks such sites while RSXR waits, and counting them would extend the wait and let it hook even more.
+// `watch` carries the earlier attempts and is updated.
+bool Rsxr_ResolveSettled(const RsxrResolveResult& res, RsxrResolveWatch& watch, int count);

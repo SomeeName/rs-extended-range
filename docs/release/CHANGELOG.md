@@ -4,6 +4,15 @@
 
 [README](../../README.md) · [Install](INSTALL.md) · [Settings](SETTINGS.md) · [Charting](CHARTING.md) · **Changelog**
 
+## 1.0.0-beta.9.1
+
+A small update that helps the mod start next to RSMods 2.0.
+
+### Fixed
+
+- With RSMods' Fast Load on, the mod sometimes switched itself off completely when the game started. Now at most the mod's menu loading retry is off.
+- If the mod can't find the game code for the extended tuning filter entries, only those entries are missing. Before, the mod patched nothing at all.
+
 ## 1.0.0-beta.9
 
 Mostly fixes for seven- and eight-string guitar and five- and six-string bass, such as the tuner, chords, colors and the headstock. Extended instruments now always use the mod's own headstock, the mod works better next to RSMods 2.0, and the guides were rewritten in plain language.

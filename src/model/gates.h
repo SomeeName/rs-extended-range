@@ -25,3 +25,4 @@ constexpr uint32_t kRsxrGateMenuLoad = 1u << 16;
 // top of kRsxrGateFretgrid and switches nothing by itself.
 constexpr uint32_t kRsxrGateFgDeferred = 1u << 17;
 constexpr uint32_t kRsxrGateTones = 1u << 18;
+constexpr uint32_t kRsxrGateTuningFilter = 1u << 19;  // the tuning filter's extended entries (tuner/tuner.h)

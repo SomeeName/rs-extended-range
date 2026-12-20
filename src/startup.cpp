@@ -203,16 +203,12 @@ void StartIsolatedFeatures(const GameText& text) {
 // fatal (false, after Fail).
 bool ResolveSites(const GameText& text, RsxrResolveResult& res) {
     const DWORD resolveTick = GetTickCount();
-    std::vector<const RsxrSite*> previous;
+    RsxrResolveWatch watch;
     const RsxrSite* sites = RsxrBuild_Current() == RsxrBuild::LearnAndPlay ? kRsxrSitesLp : kRsxrSites;
-    const int attempts = Rsxr_Retry(20, 500, [&] {  // .text may still be unpacking
+    const int attempts = Rsxr_Retry(20, 500, [&] {  // .text may still be unpacking (Rsxr_ResolveSettled)
         res = Rsxr_ResolveAll(sites, kRsxrSiteCount, reinterpret_cast<const uint8_t*>(text.va), text.size, text.va);
 
-        const bool settled = Rsxr_ResolveSettled(res, previous, kRsxrSiteCount);
-
-        previous = res.failed;
-
-        return settled;
+        return Rsxr_ResolveSettled(res, watch, kRsxrSiteCount);
     });
 
     RsxrLog("resolve: %d sites in %lu ms (%d attempt%s)", kRsxrSiteCount, GetTickCount() - resolveTick, attempts,

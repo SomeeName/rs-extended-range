@@ -106,6 +106,10 @@ void RsxrTuner_Stats(RsxrTunerStats* out);
 struct RsxrHookTable;
 extern const RsxrHookTable kRsxrTunerHooks;
 extern const RsxrHookTable kRsxrTunerCoreHooks;
+// The tuning filter's extended entries (TFLL, TFLM, X_VSTRINS, X_VINTGROW; group TuningFilter, optional).
+extern const RsxrHookTable kRsxrTunerFilterHooks;
+// 1 until the TuningFilter group fails (src/hook_rules.cpp clears it); gates the group's rows (kRsxrGateTuningFilter).
+extern uintptr_t g_rsxr_tn_filter;
 
 // ---- logic (tuner.cpp): values in, values out, no Win32, no game state
 

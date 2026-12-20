@@ -23,6 +23,7 @@ enum class RsxrFeature {
     Glow,
     MenuLoad,
     Tones,
+    TuningFilter,  // the tuning filter's extended entries in the song list (TFLL, TFLM and the two calls they use)
     Count
 };
 

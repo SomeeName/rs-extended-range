@@ -27,6 +27,8 @@ __declspec(dllexport) uintptr_t g_rsxr_fn_vstrins = 0;
 __declspec(dllexport) uintptr_t g_rsxr_fn_vintgrow = 0;
 }
 
+uintptr_t g_rsxr_tn_filter = 1;  // tuner.h
+
 thread_local rsxrtuner::NameCalls rsxrtuner::g_nameCalls{};
 
 namespace {

@@ -36,6 +36,7 @@ const RsxrHookTable* const kTables[] = {
     &kRsxrPsarcHooks,
     &kRsxrTunerHooks,
     &kRsxrTunerCoreHooks,
+    &kRsxrTunerFilterHooks,
     &kRsxrColourHooks,
     &kRsxrGlowHooks,
     &kRsxrChordHooks,

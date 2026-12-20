@@ -7,6 +7,8 @@
 #include <utility>
 
 namespace {
+constexpr size_t kRsxrUnpackingFailShare = 20;  // more than 1 in this many sites failing looks like unpacking
+
 std::string Err(const RsxrSite& s, const char* what) {
     return std::string(s.id) + ": " + what;
 }
@@ -132,6 +134,29 @@ RsxrResolveResult Rsxr_ResolveAll(const RsxrSite* sites, int count, const uint8_
     return r;
 }
 
-bool Rsxr_ResolveSettled(const RsxrResolveResult& res, const std::vector<const RsxrSite*>& previous, int count) {
-    return res.ok || (!res.failed.empty() && res.failed.size() * 20 <= size_t(count) && res.failed == previous);
+bool Rsxr_ResolveSettled(const RsxrResolveResult& res, RsxrResolveWatch& watch, int count) {
+    if (res.ok) {
+        return true;
+    }
+
+    size_t failures = 0;
+
+    for (const RsxrSite* f : res.failed) {
+        if (std::find(watch.everResolved.begin(), watch.everResolved.end(), f) == watch.everResolved.end()) {
+            ++failures;
+        }
+    }
+
+    for (const auto& r : res.resolved) {
+        if (std::find(watch.everResolved.begin(), watch.everResolved.end(), r.site) == watch.everResolved.end()) {
+            watch.everResolved.push_back(r.site);
+        }
+    }
+
+    const bool few = failures * kRsxrUnpackingFailShare <= size_t(count);
+    const bool shrank = failures < watch.lastFailures;
+
+    watch.lastFailures = failures;
+
+    return few && !shrank;
 }

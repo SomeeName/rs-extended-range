@@ -63,6 +63,7 @@ const GroupSwitches kGroupSwitches[] = {
     {RsxrFeature::Glow, &g_rsxr_glow_fix, nullptr, nullptr, 0},
     {RsxrFeature::MenuLoad, &g_rsxr_menu_retry, nullptr, nullptr, 0},
     {RsxrFeature::Tones, &g_rsxr_tones, nullptr, nullptr, 0},
+    {RsxrFeature::TuningFilter, &g_rsxr_tn_filter, nullptr, nullptr, 0},
 };
 
 bool SwitchesOn(const GroupSwitches& g) {
@@ -201,6 +202,9 @@ bool Rsxr_ShouldPatch(const RsxrHook& h, bool diagnostics, bool privateOn, bool 
         return false;
     }
     if ((h.gates & kRsxrGateMenuLoad) && !g_rsxr_menu_retry) {
+        return false;
+    }
+    if ((h.gates & kRsxrGateTuningFilter) && !g_rsxr_tn_filter) {
         return false;
     }
     if ((h.gates & kRsxrGateTuner) && (!g_rsxr_native_tuner || !NeedsOn(RsxrFeature::Tuner, nativeStrings))) {
