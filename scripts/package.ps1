@@ -215,21 +215,32 @@ function Get-ChordDiagramFiles {
 # small program that unpacks and starts the Python code) is compiled here with the installed MSVC instead of using the
 # prebuilt one that ships in the wheel. The prebuilt bootloader is shared by countless programs, some of them malware,
 # and a few antivirus engines flag every program that contains it. --no-cache makes uv build it again every time
-# (about 20 seconds) instead of reusing a cached wheel that may hold the prebuilt one.
+# (about 20 seconds) instead of reusing a cached wheel that may hold the prebuilt one. It builds in a temp folder in
+# obj\convert, because GitHub's own temp path has a short name (RUNNER~1) and the bootloader's build can't find its files there.
 function Build-Converter {
     $work = Join-Path $root 'obj\convert'
     $exe = Join-Path $work 'dist\rsxr-convert.exe'
     if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
     $log = Join-Path $work 'pyinstaller.log'
     New-Item -ItemType Directory -Force -Path $work | Out-Null
+    $temp = Join-Path $work 'temp'
+    New-Item -ItemType Directory -Force -Path $temp | Out-Null
+    $oldTemp, $oldTmp = $env:TEMP, $env:TMP
+    $env:TEMP = $env:TMP = $temp
     $env:PYINSTALLER_COMPILE_BOOTLOADER = '1'
     try {
         & uv run --quiet --with 'pyinstaller==6.22.3' --no-binary-package pyinstaller --no-cache `
             pyinstaller --onefile --console --noupx --clean --log-level WARN `
             --name rsxr-convert --distpath (Join-Path $work 'dist') --workpath (Join-Path $work 'work') --specpath $work `
             (Join-Path $root 'tools\rsxr_convert.py') *> $log
-    } finally { Remove-Item Env:PYINSTALLER_COMPILE_BOOTLOADER -ErrorAction SilentlyContinue }
-    if ($LASTEXITCODE -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "building rsxr-convert.exe failed, see $log" }
+    } finally {
+        Remove-Item Env:PYINSTALLER_COMPILE_BOOTLOADER -ErrorAction SilentlyContinue
+        $env:TEMP, $env:TMP = $oldTemp, $oldTmp
+    }
+    if ($LASTEXITCODE -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+        Get-Content -LiteralPath $log -Tail 80 | Out-Host  # on GitHub the file is gone after the run
+        throw "building rsxr-convert.exe failed, see $log"
+    }
     # It must start on its own: without arguments it explains itself and reports that nothing was converted.
     $said = & $exe --no-pause 2>&1 | Out-String
     if ($LASTEXITCODE -ne 1 -or $said -notmatch 'rsxr-convert') { throw "rsxr-convert.exe does not start: $said" }
