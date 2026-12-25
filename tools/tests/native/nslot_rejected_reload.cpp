@@ -157,11 +157,6 @@ bool EmptyConsumers(uintptr_t begin, uintptr_t cnBegin, uint32_t id = 0) {
         }
     }
 
-    const FretSpan span =
-        DoubleStopSpan(static_cast<uint32_t>(begin), id, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(t8)));
-    if (span.frets != reinterpret_cast<uintptr_t>(t8 + kT8Frets) || span.count != 8) {
-        return false;
-    }
     if (t8[kT8Slots] != 6 || t8[kT8Used]) {
         return false;
     }

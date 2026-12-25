@@ -13,7 +13,7 @@ except ModuleNotFoundError as e:  # absent in the public tree; a broken private_
 
 
 def get(name: str, default):
-    """A value the private extras add (site ids, exports, fixtures), else `default`."""
+    """A value the private extras add (site ids), else `default`."""
     return getattr(private_extras, name, default) if private_extras else default
 
 

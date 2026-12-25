@@ -13,16 +13,20 @@ void RsxrDinput_MaskMouseState(void* state, DWORD cb) {
     }
 }
 
-bool RsxrDinput_IsMouseClickOrWheel(DWORD ofs) {
-    return ofs >= DIMOFS_Z;
+bool RsxrDinput_PassesOverlay(bool mouse, const DIDEVICEOBJECTDATA& event) {
+    constexpr DWORD kDown = 0x80;
+
+    if (mouse && event.dwOfs <= DIMOFS_Z) {
+        return event.dwOfs != DIMOFS_Z;
+    }
+
+    return !(event.dwData & kDown);
 }
 
 namespace {
-// The game's mouse and keyboard: their input is masked while the overlay uses it.
 void* volatile g_mouse;
 void* volatile g_keyboard;
 
-// The overlay uses the mouse / the keyboard right now, so the game must not see `dev`'s input.
 bool OverlayOwns(void* dev, bool* mouse) {
     *mouse = dev == g_mouse;
 
@@ -64,7 +68,7 @@ DWORD RsxrDinputMask_Events(void* dev, DIDEVICEOBJECTDATA* out, DWORD n) {
     DWORD kept = 0;
 
     for (DWORD i = 0; i < n; ++i) {
-        if (mouse && !RsxrDinput_IsMouseClickOrWheel(out[i].dwOfs)) {
+        if (RsxrDinput_PassesOverlay(mouse, out[i])) {
             out[kept++] = out[i];
         }
     }

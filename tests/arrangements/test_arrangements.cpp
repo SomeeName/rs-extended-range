@@ -12,7 +12,7 @@ TEST(arrangements_alt_slots_stop_at_the_four_authored_buttons) {
 }
 
 TEST(arrangements_window_at_offset_0_is_the_stock_first_four) {
-    // 8 records, selected 2: alternates 0 1 3 4 shown, 5 6 7 hidden.
+    // 8 records with 2 selected show alternates 0 1 3 4 and hide 5 6 7.
     CHECK(rsxrarr::AltInWindow(0, 2, 0));
     CHECK(rsxrarr::AltInWindow(1, 2, 0));
     CHECK(!rsxrarr::AltInWindow(2, 2, 0));
@@ -22,7 +22,7 @@ TEST(arrangements_window_at_offset_0_is_the_stock_first_four) {
 }
 
 TEST(arrangements_window_scrolls_by_alternate_rank) {
-    // selected 2, offset 3: ranks 3-6 = records 4 5 6 7.
+    // With 2 selected and offset 3, ranks 3-6 are records 4 5 6 7.
     CHECK(!rsxrarr::AltInWindow(3, 2, 3));
     CHECK(rsxrarr::AltInWindow(4, 2, 3));
     CHECK(rsxrarr::AltInWindow(7, 2, 3));
@@ -30,13 +30,31 @@ TEST(arrangements_window_scrolls_by_alternate_rank) {
 }
 
 TEST(arrangements_scroll_stays_inside_the_alternates) {
-    // 7 alternates: offsets 0-3.
+    // 7 alternates allow offsets 0-3.
     CHECK_EQ(rsxrarr::Scroll(0, 7, true, false), 1u);
     CHECK_EQ(rsxrarr::Scroll(3, 7, true, false), 3u);
     CHECK_EQ(rsxrarr::Scroll(2, 7, false, true), 1u);
     CHECK_EQ(rsxrarr::Scroll(0, 7, false, true), 0u);
     CHECK_EQ(rsxrarr::Scroll(0, 4, true, false), 0u);  // four alternates fit
     CHECK_EQ(rsxrarr::Scroll(1, 7, false, false), 1u);
+}
+
+TEST(arrangements_next_page_starts_at_the_top) {
+    rsxrarr::AltWindow window;
+
+    window.alternates = 7;
+    window.offset = 3;
+    window.BeginBuild(true);  // a scroll keeps the position
+    CHECK_EQ(window.offset, 3u);
+    CHECK_EQ(window.alternates, 7u);
+
+    window.BeginBuild(false);  // the game opens a song with 4 arrangements, 0 is selected
+    CHECK_EQ(window.offset, 0u);
+    CHECK_EQ(window.alternates, 0u);
+
+    for (uint32_t index = 1; index < 4; ++index) {
+        CHECK(rsxrarr::AltInWindow(index, 0, window.offset));
+    }
 }
 
 TEST(arrangements_label_tags_count_the_hidden_alternates) {
@@ -58,8 +76,8 @@ TEST(arrangements_label_tags_count_the_hidden_alternates) {
     CHECK(t[0] == 0);
 }
 
-// The edge markers are read by RSMods 2.0's "More than five arrangements" movie (arrangements.h). These strings are an
-// interface: leading space, parentheses, sign, decimal count, nothing else.
+// RSMods 2.0's "More than five arrangements" movie reads the edge markers, so these strings are an interface.
+// Leading space, parentheses, sign and decimal count, nothing else.
 TEST(arrangements_edge_marker_format_is_pinned_for_rsmods) {
     char t[16];
 
@@ -75,8 +93,8 @@ TEST(arrangements_edge_marker_format_is_pinned_for_rsmods) {
 }
 
 namespace {
-// A port of RSMods 2.0's RsmArrReadLabel (las_songoptions.gfx, commit 02c7a74a): skip trailing spaces, then a final
-// ')', the last " (" after a non-empty name, a sign and a number. Returns the marker value (0 = none) and the name.
+// A port of RSMods 2.0's RsmArrReadLabel (las_songoptions.gfx, commit 02c7a74a). It skips trailing spaces, a final
+// ')', the last " (" after a non-empty name, a sign and a number, and returns the marker value (0 = none) and name.
 int RsmodsReadLabel(const std::string& text, std::string& name) {
     size_t end = text.size();
 
@@ -120,7 +138,7 @@ std::string Labelled(const char* name, uint32_t slot, uint32_t offset, uint32_t 
 TEST(arrangements_edge_markers_parse_as_rsmods_reads_them) {
     std::string name;
 
-    // 10 alternates at offset 3: three above, three below. Page entry and a rebuild (trailing space) read the same.
+    // 10 alternates at offset 3 have three above and three below. Page entry and a rebuild read the same.
     for (bool rebuild : {false, true}) {
         CHECK_EQ(RsmodsReadLabel(Labelled("Alt. Lead", 1, 3, 10, rebuild), name), -3);
         CHECK(name == "Alt. Lead");
@@ -143,7 +161,7 @@ TEST(arrangements_coop_window_shows_the_selected_record) {
     CHECK_EQ(rsxrarr::CoopWindowFor(0, 12, 11), 4u);
     CHECK_EQ(rsxrarr::CoopWindowFor(4, 12, 1), 1u);
     CHECK_EQ(rsxrarr::CoopWindowFor(9, 12, 5), 4u);   // kept inside the records, then the selection still fits
-    CHECK_EQ(rsxrarr::CoopWindowFor(2, 12, 99), 2u);  // no valid selection: offset kept
+    CHECK_EQ(rsxrarr::CoopWindowFor(2, 12, 99), 2u);  // no valid selection keeps the offset
 }
 
 TEST(arrangements_coop_window_and_step) {
@@ -153,7 +171,7 @@ TEST(arrangements_coop_window_and_step) {
     CHECK(!rsxrarr::CoopInWindow(10, 12, 2));
     CHECK_EQ(rsxrarr::CoopStep(7, 12, 1), 8u);
     CHECK_EQ(rsxrarr::CoopWindowFor(0, 12, 8), 1u);  // Down below the window scrolls one record
-    CHECK_EQ(rsxrarr::CoopStep(11, 12, 1), 11u);     // stops at the ends
+    CHECK_EQ(rsxrarr::CoopStep(11, 12, 1), 11u);
     CHECK_EQ(rsxrarr::CoopStep(0, 12, -1), 0u);
     CHECK_EQ(rsxrarr::CoopStep(4, 12, -1), 3u);
     CHECK_EQ(rsxrarr::CoopWindowFor(4, 12, 3), 3u);

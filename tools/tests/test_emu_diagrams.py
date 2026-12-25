@@ -9,7 +9,10 @@ from contextlib import contextmanager
 import pytest
 from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import *
-from emu_harness import ALL_REGS, DATA, RET_MAGIC, STACK, Emu, ns_set, site_va
+from emu_harness import ALL_REGS, DATA, STACK, ns_set, site_va
+from game_requirements import requires_emu
+
+pytestmark = requires_emu
 
 BASE = DATA + 0x70000
 FAKE = BASE + 0x1000
@@ -142,6 +145,7 @@ def test_manifest_serializer_tail_real_output_and_capo(emus, count):
         else:
             assert values["StartFret"] == 12 and values["LowEFret"] == 0
             assert values["LowBFret"] == 1 and values["LowB_Finger"] == 1
+            assert ("LowFsFret" in values) == (count == 8)
             if count == 8:
                 assert values["LowFsFret"] == -1 and "LowFs_Finger" not in values
 

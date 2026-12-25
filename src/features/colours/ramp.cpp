@@ -1,5 +1,5 @@
-// The ramp band model: which texture lines the game reads, the band lines of the extra strings, their check and
-// policy, and what a ramp's rows hold (for the log and the RSMods ramp test).
+// The ramp band model. It finds the lines the game reads, paints and checks the extra strings' bands, and describes
+// a ramp's rows for the log and the RSMods ramp test.
 #include "features/colours/colours.h"
 #include <algorithm>
 #include <cstdio>
@@ -44,8 +44,8 @@ uint8_t Channel(uint32_t px, unsigned ch) {
     return uint8_t(px >> kChannelShift[ch]);
 }
 
-// The HSL lightness of a texel, rounded half up: a grey texel's own value; on a coloured row (RSMods' rainbow rows)
-// it keeps the black -> colour -> white shape of the gradient.
+// The HSL lightness of a texel, rounded half up. For grey it is the value itself, and on RSMods' rainbow rows it
+// keeps the black to color to white shape of the gradient.
 uint8_t Lightness(uint32_t px) {
     const uint8_t r = Channel(px, 0), g = Channel(px, 1), b = Channel(px, 2);
     const unsigned hi = std::max(r, std::max(g, b)), lo = std::min(r, std::min(g, b));
@@ -66,13 +66,13 @@ uint32_t RecolorPixel(uint32_t src, unsigned mode, uint32_t rgb) {
     return out;
 }
 
-// Stock line the band of `mode` is recoloured from: the point tap of row kRsxrRow6[mode].
+// The stock line a band is recolored from, the point tap of row kRsxrRow6[mode].
 unsigned SourceLine(unsigned mode, unsigned h) {
     return RsxrRamp_Taps(2 * kRsxrRow6[mode] + 1, 2 * kRsxrRampRows, h, false)[0].line;
 }
 
-// Stamps band `band` (0 = V6, 1 = V7) into stamp as 1 + 2 * band + mode; false (stamp unchanged) if one of its taps is
-// protected or already stamped by another band.
+// Stamps a band, 0 for V6 and 1 for V7, as 1 + 2 * band + mode. Returns false and leaves stamp alone if a tap is
+// protected or already stamped.
 bool StampBand(unsigned h, const std::vector<bool>& prot, unsigned band, std::vector<uint8_t>& stamp) {
     std::vector<uint8_t> next = stamp;
     const unsigned* num = band ? kRsxrV7Num : kRsxrV6Num;
@@ -96,8 +96,8 @@ bool StampBand(unsigned h, const std::vector<bool>& prot, unsigned band, std::ve
     return true;
 }
 
-// stamp[y] = 0 (not stamped), 1 + mode (V6) or 3 + mode (V7). False if the V6 taps do not fit (the level gets no
-// custom band); with `eight` the V7 taps are added only where they fit too (a smaller level may lack them).
+// stamp[y] is 0, 1 + mode for V6 or 3 + mode for V7. False if the V6 taps do not fit. With eight, the V7 taps are
+// added only where they fit too.
 bool BandLines(unsigned h, const std::vector<bool>& prot, bool eight, std::vector<uint8_t>& stamp) {
     stamp.assign(h, 0);
     if (!StampBand(h, prot, 0, stamp)) {
@@ -111,12 +111,12 @@ bool BandLines(unsigned h, const std::vector<bool>& prot, bool eight, std::vecto
     return true;
 }
 
-// The mode of a stamped line (stamp = 1 + 2 * band + mode, StampBand).
+// The mode of a stamped line.
 unsigned StampMode(uint8_t stamp) {
     return (stamp - 1u) & 1u;
 }
 
-// The band colour of a stamped line (BandLines).
+// The band color of a stamped line.
 uint32_t StampRgb(uint8_t stamp, const uint32_t rgb[2], const uint32_t* rgb8) {
     const unsigned m = StampMode(stamp);
 
@@ -137,7 +137,7 @@ std::string Fmt(const char* f, unsigned a, unsigned b) {
 
 struct LineCheck {
     bool differs;  // line y of the copy differs from stock
-    bool pure;     // stamp != 0: it holds the recoloured source line of mode stamp - 1
+    bool pure;     // stamp != 0: it holds the recoloured source line of StampMode(stamp)
 };
 
 LineCheck CheckLine(const RsxrImage& s, const RsxrImage& d, unsigned y, uint8_t stamp, const unsigned src[2],
@@ -352,62 +352,24 @@ RsxrRampPlan RsxrRamp_Plan(const RsxrRampDesc& d) {
     return {RsxrRampVerdict::Refuse, "unsupported format"};
 }
 
-uint64_t RsxrRamp_Hash(const std::vector<RsxrImage>& levels) {
-    uint64_t h = 0xCBF29CE484222325ull;
-    auto feed = [&h](uint32_t v) {
-        for (int i = 0; i < 4; ++i) {
-            h ^= uint8_t(v >> (8 * i));
-            h *= 0x100000001B3ull;
-        }
-    };
-
-    for (const auto& im : levels) {
-        feed(im.w);
-        feed(im.h);
-
-        for (uint32_t p : im.px) {
-            feed(p);
-        }
-    }
-
-    return h;
-}
-
 RsxrRowStats RsxrRamp_RowStats(const RsxrImage& im) {
-    RsxrRowStats s{0, false, false};
     if (im.w == 0 || im.h == 0 || im.px.size() != size_t(im.w) * im.h) {
-        return s;
+        return {0};
     }
 
-    auto grey = [](uint32_t p) {
-        return ((p >> 16) & 0xFF) == ((p >> 8) & 0xFF) && ((p >> 8) & 0xFF) == (p & 0xFF);
-    };
+    RsxrRowStats s{0};
 
     for (unsigned r = 0; r < kRsxrRampRows; ++r) {
         const unsigned y0 = r * im.h / kRsxrRampRows, y1 = (r + 1) * im.h / kRsxrRampRows;
-        bool uniform = true, allGrey = y1 > y0;
+        const auto first = im.px.begin() + ptrdiff_t(size_t(y0) * im.w);
+        bool uniform = true;
 
-        for (unsigned y = y0; y < y1; ++y) {
-            for (unsigned x = 0; x < im.w; ++x) {
-                const uint32_t p = im.px[size_t(y) * im.w + x];
-
-                if (p != im.px[size_t(y0) * im.w + x]) {
-                    uniform = false;
-                }
-                if (!grey(p)) {
-                    allGrey = false;
-                }
-            }
+        for (unsigned y = y0 + 1; y < y1; ++y) {
+            uniform = uniform && std::equal(first, first + im.w, im.px.begin() + ptrdiff_t(size_t(y) * im.w));
         }
 
         if (!uniform) {
             ++s.nonUniformRows;
-        }
-        if (r == 7) {
-            s.grey7 = allGrey;
-        }
-        if (r == 15) {
-            s.grey15 = allGrey;
         }
     }
 
@@ -447,7 +409,7 @@ RsxrRampKind RsxrRamp_Kind(const RsxrImage& im) {
         return RsxrRampKind::Other;
     }
 
-    // Only the point lines (what the game samples) count: the band lines of a ramp painted before hold our colours.
+    // Only the point lines count, since the band lines of a painted ramp hold our colors.
     constexpr unsigned kString5Row[2] = {5, 13};
     auto point = [&im](unsigned row) {
         return &im.px[size_t(RsxrRamp_Taps(2 * row + 1, 2 * kRsxrRampRows, im.h, false)[0].line) * im.w];

@@ -4,7 +4,6 @@ import struct
 import pytest
 import capstone
 
-pytest.importorskip("keystone", reason="generator QA needs uv run --with keystone-engine")
 from keystone import Ks, KS_ARCH_X86, KS_MODE_32
 from unicorn import Uc, UC_ARCH_X86, UC_MODE_32
 from unicorn import UC_HOOK_CODE

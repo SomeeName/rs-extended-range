@@ -24,9 +24,11 @@ SOFTWARE.
 
 ## Scope
 
-This licence covers rsxr_headstock.bin's authored geometry, node edits,
-copy/insert instructions and the six procedural rsxrhs_*.dds textures, including
-their copies in the package. It does not license the user's input templates.
+This licence covers the four headstock packages `rsxr_headstock.bin`,
+`rsxr_headstock_lh.bin`, `rsxr_headstock_bass.bin` and
+`rsxr_headstock_bass_lh.bin`: their authored geometry, node edits, copy/insert
+instructions and the six procedural rsxrhs_*.dds textures, including their
+copies in the packages. It does not license the user's input templates.
 
 ## Not covered: the built `.nif` files
 

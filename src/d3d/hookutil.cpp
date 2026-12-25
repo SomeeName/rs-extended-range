@@ -1,4 +1,5 @@
 #include "d3d/hookutil.h"
+#include "d3d/sehread.h"
 #include "d3d/texlist.h"
 #include "platform/log.h"
 #include "platform/patch.h"
@@ -48,6 +49,27 @@ namespace {
 uintptr_t SlotAddr(void* const* vt, unsigned slot) {
     return reinterpret_cast<uintptr_t>(&vt[slot]);
 }
+
+// Like Rsxr_WritePtrPair for one slot. On failure the old value goes back, so the slot never looks hooked.
+bool WriteOne(uintptr_t at, uintptr_t value) {
+    uintptr_t old = 0;
+    const RsxrWriteResult wrote = Rsxr_WritePtrAtomic(at, value, &old);
+
+    if (!wrote && wrote.written) {
+        Rsxr_WritePtrAtomic(at, old, nullptr);
+    }
+
+    return wrote;
+}
+
+// The table's memory may belong to something else by now, so only our own thunk is replaced.
+void RestoreOne(uintptr_t at, uintptr_t thunk, uintptr_t orig) {
+    uintptr_t now = 0;
+
+    if (RsxrSehReader{}.Read(at, &now, sizeof now) && now == thunk) {
+        Rsxr_WritePtrAtomic(at, orig, nullptr);
+    }
+}
 }  // namespace
 
 bool VtSlotPair::Ours(void* const* vt) const {
@@ -57,7 +79,7 @@ bool VtSlotPair::Ours(void* const* vt) const {
 
 VtInstall VtSlotPair::Precheck(const void* device, void* const* vt, bool installed, const void* hookedVt) const {
     if (Ours(vt)) {
-        return VtInstall::Done;  // idempotent
+        return VtInstall::Done;
     }
 
     if (installed) {
@@ -71,9 +93,8 @@ VtInstall VtSlotPair::Precheck(const void* device, void* const* vt, bool install
 
 bool VtSlotPair::Write(const void* device, void** vt) const {
     unsigned failed = 0;
-    uintptr_t old = 0;
 
-    if (Single() ? bool(Rsxr_WritePtrAtomic(SlotAddr(vt, lo), thunk.lo, &old))
+    if (Single() ? WriteOne(SlotAddr(vt, lo), thunk.lo)
                  : Rsxr_WritePtrPair(SlotAddr(vt, lo), thunk.lo, thunk.hi, &failed)) {
         return true;
     }
@@ -85,12 +106,10 @@ bool VtSlotPair::Write(const void* device, void** vt) const {
 }
 
 void VtSlotPair::Restore(void** vt, SlotValues orig) const {
-    uintptr_t old = 0;
-
     if (!Single()) {
-        Rsxr_WritePtrAtomic(SlotAddr(vt, lo + 1), orig.hi, &old);
+        RestoreOne(SlotAddr(vt, lo + 1), thunk.hi, orig.hi);
     }
-    Rsxr_WritePtrAtomic(SlotAddr(vt, lo), orig.lo, &old);
+    RestoreOne(SlotAddr(vt, lo), thunk.lo, orig.lo);
 }
 
 void VtSlotPair::Recheck(const void* device, void** vt, SlotValues orig, const RsxrMemReader& mem,
@@ -119,8 +138,14 @@ void VtSlotPair::Recheck(const void* device, void** vt, SlotValues orig, const R
 
     if (!*foreignLogged) {
         *foreignLogged = true;
-        LogQuiet("%s: device %p: slot %u/%u now %08X/%08X (not ours, not d3d9's): left alone", tag, device, lo, lo + 1,
-                 unsigned(slots[0]), unsigned(slots[1]));
+
+        if (Single()) {
+            LogQuiet("%s: device %p: slot %u now %08X (not ours, not d3d9's): left alone", tag, device, lo,
+                     unsigned(slots[0]));
+        } else {
+            LogQuiet("%s: device %p: slots %u/%u now %08X/%08X (not ours, not d3d9's): left alone", tag, device, lo,
+                     lo + 1, unsigned(slots[0]), unsigned(slots[1]));
+        }
     }
 }
 

@@ -1,12 +1,10 @@
-// Template / ChordNotes pointer redirects (nslot.h): every stride site that turns a template id into
-// `begin + id * 48h` (a ChordNotes id into `begin + id * 948h`) gets the song's superset record instead (T8 / C8,
-// RsxrNs_TplRecord / RsxrNs_CnRecord: an empty superset when the vector is not registered). Each callback skips the
-// replay and does the replaced instructions' other work itself (the scratch register = id * 9 / id * 948h).
+// Template and ChordNotes pointer redirects (nslot.h). Every stride site that turns a template id into
+// `begin + id * 48h`, or a ChordNotes id into `begin + id * 948h`, gets the song's T8 or C8 record instead. An
+// unregistered vector gets an empty record. Each callback skips the replay and does the replaced instructions' other
+// work itself, such as the scratch register = id * 9 or id * 0x948.
 //
-// Mid-hooks converted from naked stubs (frozen at b8c0ed7, tools/tests/test_midhook_nslot.py).
-// Light mode (integer only, LIGHT_CALLBACKS in tools/tests/emu_harness.py) for the play-time sites; TP11 and DS1 run
-// on the loader thread (SNG_Song_PostProcessNotes) and use full mode. The old stubs left the lookup's flags; no
-// continuation reads them (contract "free").
+// The play-time sites use light mode (integer only). TP11 and DS1 run on the loader thread in
+// SNG_Song_PostProcessNotes and use full mode. No continuation reads the flags the lookup leaves.
 #include "features/nslot/nslot.h"
 #include "platform/midhook.h"
 #include <cstdint>
@@ -59,8 +57,8 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_TP2(Context& c) {
     Redirect(c, kTP2, g_rsxr_resume_TP2);
 }
 
-// The same redirect as the GSDM copy's call at TP2 (a call-in entry, features/strings/hooks_callin.cpp): back to the
-// copy (the entry's `ret`, the continuation the call-in left in jump). Light.
+// The same redirect for the GSDM copy's call at TP2 (a call-in entry, features/strings/hooks_callin.cpp). It returns
+// to the copy through the continuation the call-in left in jump. Light.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_CallIn_TP2(Context& c) {
     Redirect(c, kTP2, c.jump);
 }
@@ -84,8 +82,8 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_TP8(Context& c) {
     Redirect(c, kTP468, g_rsxr_resume_TP8);
 }
 
-// TP5 - 0x79CFAE chord render in 0x79CDF0: `lea edx,[edi+edi*8]; lea edi,[ecx+edx*8]` (the x87 stack is not empty
-// here; the light thunk leaves it alone)
+// TP5 - 0x79CFAE chord render in 0x79CDF0: `lea edx,[edi+edi*8]; lea edi,[ecx+edx*8]`. The x87 stack is not empty
+// here, and the light thunk leaves it alone.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_TP5(Context& c) {
     Redirect(c, kTP5, g_rsxr_resume_TP5);
 }
@@ -97,29 +95,26 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_TP7(Context& c) {
 }
 
 // TP11 - 0x55CC1C SNG_Song_PostProcessNotes (section string mask): `lea ecx,[ecx+ecx*8]; lea edx,[esi+ecx*8]`.
-// (TP9/TP10 were dropped: those loops read frets the capo rule 0x55B4A2 had just rewritten on the stock vector, and
-// stay six-wide.)
+// There is no TP9/TP10. Those loops read frets that the capo rule 0x55B4A2 has just rewritten on the stock vector,
+// so they stay six-wide.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_TP11(Context& c) {
     Redirect(c, kTP11, g_rsxr_resume_TP11);
 }
 
 // TP12 - 0x7E2E80 in the chord pluck 0x7E2DE0 (EBX = chord id, EDI = template vector begin):
-// `lea edx,[ebx+ebx*8]; lea edi,[edi+edx*8+4]` -> EDI = the T8's frets (+4), EDX = id * 9.
+// `lea edx,[ebx+ebx*8]; lea edi,[edi+edx*8+4]`. Sets EDI = the T8's frets (+4) and EDX = id * 9.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_TP12(Context& c) {
     Redirect(c, kTP12, g_rsxr_resume_TP12);
 }
 
-// DS1 - double-stop count over the T8 frets. 0x55B9ED in SNG_Song_PostProcessNotes (ECX = chord id, ESI = template
+// DS1 counts double stops over the T8 frets. 0x55B9ED in SNG_Song_PostProcessNotes (ECX = chord id, ESI = template
 // vector begin): `lea ecx,[ecx+ecx*8]; xor edx,edx; lea eax,[esi+ecx*8+4]; lea ecx,[edx+6]` sets up the count of
-// frets != -1 over the template's six frets (the note gets 0x02000000 when it is 2). Here: EAX / ECX = the frets and
-// count of rsxrns::DoubleStopSpan (a T8: frets[8] over all 8 strings; an unregistered vector: an empty T8), EDX
-// = 0.
+// frets != -1 over the six frets, and the note gets 0x02000000 when it is 2. Here it counts the eight frets of the T8,
+// because a chord on strings 7, 6 and one stock string has three notes. EAX = the frets, ECX = their count, EDX = 0.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_DS1(Context& c) {
-    const rsxrns::FretSpan span = rsxrns::DoubleStopSpan(c.esi, c.ecx, RsxrNs_TplRecord(c.esi, c.ecx));
-
-    c.eax = span.frets;
+    c.eax = RsxrNs_TplRecord(c.esi, c.ecx) + rsxrns::kT8Frets;
     c.edx = 0;
-    c.ecx = span.count;
+    c.ecx = rsxrns::kSlots;
     c.jump = static_cast<uint32_t>(g_rsxr_resume_DS1);
 }
 
@@ -138,10 +133,10 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_CP2(Context& c) {
 
 // LN1 - 0x55FA91 SNG_FindLinkNextTarget 0x55FA20 (loader thread, SNG_Song_PostProcessNotes):
 // `lea edx,[esi+esi*8]; add eax,edi` (ESI template id, EDI template begin, EAX = string), then
-// `cmp [eax+edx*8+4],cl` reads the stock record's frets[string], past frets[5] for strings 6 / 7 (fingers). The
-// callback does both instructions and resumes; a linked note on string 6 / 7 compares its fret with the T8 record's
-// frets[string] instead (issue #514). Strings 0..5 keep the stock vector: the capo rule rewrites its frets earlier in
-// the same pass. The flags of the `add` are free (the `cmp` sets them).
+// `cmp [eax+edx*8+4],cl` reads the stock record's frets[string], which for strings 6/7 is past frets[5] in the
+// fingers. The callback does both instructions and resumes. A linked note on string 6/7 compares its fret with the
+// T8 record's frets[string] instead (#514). Strings 0-5 keep the stock vector, because the capo rule rewrites its
+// frets earlier in the same pass. The `cmp` sets the flags, so the `add`'s flags are free.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_LN1(Context& c) {
     const uint32_t string = c.eax;
 

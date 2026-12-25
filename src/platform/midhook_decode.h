@@ -1,6 +1,5 @@
 #pragma once
-// The x86 instruction decoder of the mid-hook relocator (midhook_decode.cpp), used by midhook.cpp. Not part of the hook
-// API.
+// The x86 instruction decoder of the mid-hook relocator. Not part of the hook API.
 #include <cstddef>
 #include <cstdint>
 
@@ -14,6 +13,6 @@ struct Instruction {
 
 uint32_t ReadDword(const uint8_t* p);
 
-// Decodes one whitelisted instruction (see midhook_decode.cpp); false when the bytes are not one.
+// Decodes one whitelisted instruction. False when the bytes are not one.
 bool Decode(const uint8_t* p, size_t n, Instruction& d);
 }  // namespace RsxrMidDecode

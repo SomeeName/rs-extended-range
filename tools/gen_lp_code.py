@@ -23,6 +23,7 @@ from pathlib import Path
 
 import gen_lp_fncopy as fl
 import lp_addrmap as am
+from gen_fncopy import fnv1a
 from rsxrlib import codecopy as cc
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -169,7 +170,7 @@ def main(argv: list[str]) -> int:
                 {
                     "id": sid,
                     "va": f"{lva - lp.base + PREF:08X}",
-                    "hash": f"{fl.fnv(norm):08X}",
+                    "hash": f"{fnv1a(norm):08X}",
                     "stock_relocs": la,
                     "code_abs": abs_rows,
                     "rels": rels,

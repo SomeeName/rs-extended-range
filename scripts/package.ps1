@@ -9,14 +9,20 @@
       bin/Release/rsxr.ini           template generated from the defaults, one comment line per key
       tools/rsxr-convert.exe         converter for charts made for earlier versions (built from tools/rsxr_convert.py)
       docs/release/*.md, docs/release/img/*.png|*.html (the chart graphic the guides link to)
+    A second zip, dist\rsxr-<git short hash>-symbols.zip, holds dinput8.pdb and a copy of dinput8.dll, for turning a crash
+    address from a player's log or minidump into a function (docs/RELEASING.md, "Crash symbols"). It is not part of the
+    player zip. rsxr-convert.exe (PyInstaller) has no useful symbols and is left out.
     Only these inputs are read. Nothing from the game folder, original\, Desktop\rocksmith-assets or
     any .psarc/.nif/.dds/.gfx file may be in the zip: the finished zip is re-opened and checked, and
     deleted again if a check fails.
       .\scripts\package.ps1
+      .\scripts\package.ps1 -Toolset auto -SkipAnalysis   as the release workflow builds (passed on to build.ps1)
 #>
 param(
     [switch]$TemplateOnly,   # print the generated rsxr.ini and stop (no build, no zip)
-    [string]$ReleaseDoc      # print one docs/release file as the zip carries it (links rewritten) and stop
+    [string]$ReleaseDoc,     # print one docs/release file as the zip carries it (links rewritten) and stop
+    [string]$Toolset = 'v145',   # passed on to build.ps1
+    [switch]$SkipAnalysis        # passed on to build.ps1
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression
@@ -31,7 +37,7 @@ $sectionOrder = 'overlay', 'debug', 'color', 'neck', 'assets', 'chords', 'tuner'
 # Keys the code reads outside the settings table (no table row, so the default and comment are here).
 # Each key must still appear in the sources (checked below), so a renamed key fails the package.
 $extraRows = @(
-    [pscustomobject]@{ sec = 'chords'; key = 'diagrams7'; def = '1'; desc = 'Chord diagrams with rows for the seventh and eighth string: 1 (default) writes the native chord-diagram data and swaps in the movies from chord-diagrams, hash-checked against the September 2022 build (any other build keeps the stock diagrams); 0 writes none.' }
+    [pscustomobject]@{ sec = 'chords'; key = 'diagrams7'; def = '1'; desc = 'Chord diagrams with rows for the seventh and eighth string: 1 (default) writes the native chord-diagram data and swaps in the movies from chord-diagrams (a game movie with another hash than the recipe expects stays stock); 0 writes none.' }
     [pscustomobject]@{ sec = 'debug'; key = 'veh_log'; def = '0'; desc = 'Diagnostic: logs the first 40 exceptions through a vectored exception handler. Read at startup.' }
     [pscustomobject]@{ sec = 'debug'; key = 'diagrams_trace'; def = '0'; desc = 'Diagnostic: logs chord-diagram recipe loading and movie swaps. Only used with [chords] diagrams7=1. Read at startup.' }
     [pscustomobject]@{ sec = 'debug'; key = 'spin_probe'; def = '0'; desc = 'Diagnostic: starts a watchdog that samples busy threads (suspends and resumes them briefly). Read at startup.' }
@@ -39,7 +45,7 @@ $extraRows = @(
     [pscustomobject]@{ sec = 'debug'; key = 'log_redact'; def = '1'; desc = 'rsxr.log hides your Windows user name, user folder and computer name. 0 writes them as they are (own debugging only, never post such a log). Read at startup.' }
     [pscustomobject]@{ sec = 'debug'; key = 'publish_trace'; def = '0'; desc = 'Diagnostic: logs the GridBuild readiness waits of the native layouts (a guitar built with 7/8 strings). Read at startup.' }
     [pscustomobject]@{ sec = 'debug'; key = 'skip_sites'; def = ''; desc = 'Test bisection: comma-separated site IDs that are resolved but not written at startup. Leave empty.' }
-    [pscustomobject]@{ sec = 'assets'; key = 'selfbuild'; def = '1'; desc = '1 = build the 7-string headstock model from your own game files at the first guitar load (once; cached in dir). Stock headstock on any failure.' }
+    [pscustomobject]@{ sec = 'assets'; key = 'selfbuild'; def = '1'; desc = '1 = build the headstock models for extended guitars and basses from your own game files at the first guitar load (once; cached in dir). If a build fails, earlier models or the stock headstock stay.' }
 )
 
 # Developer keys: they still work, but the public template leaves them out (docs/DEVELOPMENT.md lists them).
@@ -204,16 +210,25 @@ function Get-ChordDiagramFiles {
 
 # tools\rsxr-convert.exe: the converter for charts made for earlier versions (tools\rsxr_convert.py and the modules it
 # imports, standard library only) as one file a player can drop packages on. PyInstaller is pinned, so the same
-# sources give the same program; it is fetched by uv on the first run. Built in obj\convert, never next to the DLL.
+# sources give the same program. uv fetches it on every run (--no-cache, see below). Built in obj\convert, never next to the DLL.
+# PyInstaller is installed from its source package with PYINSTALLER_COMPILE_BOOTLOADER=1, so its bootloader (the
+# small program that unpacks and starts the Python code) is compiled here with the installed MSVC instead of using the
+# prebuilt one that ships in the wheel. The prebuilt bootloader is shared by countless programs, some of them malware,
+# and a few antivirus engines flag every program that contains it. --no-cache makes uv build it again every time
+# (about 20 seconds) instead of reusing a cached wheel that may hold the prebuilt one.
 function Build-Converter {
     $work = Join-Path $root 'obj\convert'
     $exe = Join-Path $work 'dist\rsxr-convert.exe'
     if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
     $log = Join-Path $work 'pyinstaller.log'
     New-Item -ItemType Directory -Force -Path $work | Out-Null
-    & uv run --quiet --with 'pyinstaller==6.22.3' pyinstaller --onefile --console --noupx --clean --log-level WARN `
-        --name rsxr-convert --distpath (Join-Path $work 'dist') --workpath (Join-Path $work 'work') --specpath $work `
-        (Join-Path $root 'tools\rsxr_convert.py') *> $log
+    $env:PYINSTALLER_COMPILE_BOOTLOADER = '1'
+    try {
+        & uv run --quiet --with 'pyinstaller==6.22.3' --no-binary-package pyinstaller --no-cache `
+            pyinstaller --onefile --console --noupx --clean --log-level WARN `
+            --name rsxr-convert --distpath (Join-Path $work 'dist') --workpath (Join-Path $work 'work') --specpath $work `
+            (Join-Path $root 'tools\rsxr_convert.py') *> $log
+    } finally { Remove-Item Env:PYINSTALLER_COMPILE_BOOTLOADER -ErrorAction SilentlyContinue }
     if ($LASTEXITCODE -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "building rsxr-convert.exe failed, see $log" }
     # It must start on its own: without arguments it explains itself and reports that nothing was converted.
     $said = & $exe --no-pause 2>&1 | Out-String
@@ -271,7 +286,7 @@ try {
 
     $chordDiagrams = @(Get-ChordDiagramFiles)   # reject stray inputs before building or creating an archive
     # The shipped DLL leaves out the private extras (src/features/extras/extras.h).
-    Invoke-Checked { & "$root\build.ps1" -Public } 'build.ps1 failed'
+    Invoke-Checked { & "$root\build.ps1" -Public -Toolset $Toolset -SkipAnalysis:$SkipAnalysis } 'build.ps1 failed'
 
     $dll = Join-Path $root 'bin\Release\dinput8.dll'
     if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { throw "missing $dll after the build" }
@@ -282,6 +297,14 @@ try {
     foreach ($h in $headstock) {
         if (-not (Test-Path -LiteralPath (Join-Path $root "bin\Release\$h") -PathType Leaf)) { throw "missing bin\Release\$h after the build" }
     }
+
+    # The symbols: the PDB must sit beside the DLL, and the DLL must name it as plain dinput8.pdb (/PDBALTPATH in
+    # rsxr.vcxproj), not as a path on the build machine.
+    $pdb = Join-Path $root 'bin\Release\dinput8.pdb'
+    if (-not (Test-Path -LiteralPath $pdb -PathType Leaf)) { throw "missing $pdb after the build" }
+    $dllText = [Text.Encoding]::GetEncoding('iso-8859-1').GetString([IO.File]::ReadAllBytes($dll))
+    if ($dllText -match '[A-Za-z]:\\[^\0]*\.pdb') { throw "$dll names its PDB with a full path: $($Matches[0])" }
+    if (-not $dllText.Contains("dinput8.pdb`0")) { throw "$dll does not name dinput8.pdb in its debug directory" }
 
     $converter = Build-Converter
 
@@ -327,7 +350,16 @@ try {
         throw
     }
 
+    $symbolsPath = Join-Path $dist ($name -replace '\.zip$', '-symbols.zip')
+    if (Test-Path -LiteralPath $symbolsPath) { Remove-Item -LiteralPath $symbolsPath -Force }
+    $symbols = [System.IO.Compression.ZipFile]::Open($symbolsPath, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        Add-ZipFile $symbols $pdb 'dinput8.pdb'
+        Add-ZipFile $symbols $dll 'dinput8.dll'
+    } finally { $symbols.Dispose() }
+
     Write-Host "Template: $($template.keys) keys"
+    Write-Host "Wrote $symbolsPath"
     Write-Host "Wrote $zipPath"
     $z = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
     try {

@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <locale.h>
 #include <share.h>
 
 namespace {
@@ -15,12 +16,12 @@ INIT_ONCE g_once = INIT_ONCE_STATIC_INIT;
 FILE* g_file = nullptr;
 DWORD g_start = 0;
 RsxrLogSink g_sink = nullptr;
-// The last kTail lines as written (timestamp and newline included) for the overlay's log panel.
+// The last kTail lines as written, for the overlay's log panel.
 constexpr unsigned kTail = 200, kTailLen = kRsxrLogTailLen;
 char g_tail[kTail][kTailLen];
-unsigned long g_tailSeq = 0;  // lines ever added
+unsigned long g_tailSeq = 0;
 
-// Set once by RsxrLog_Open (never freed); null = no redaction.
+// Set once by RsxrLog_Open and never freed. null means no redaction.
 std::atomic<const RsxrLogRedactor*> g_redactor{nullptr};
 
 BOOL CALLBACK InitCs(PINIT_ONCE, PVOID, PVOID*) {
@@ -37,7 +38,7 @@ bool IsWordChar(char c) {
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
 }
 
-// ASCII-lowercase; '/' counts as '\' so a path matches in either spelling.
+// ASCII lowercase, with '/' as '\' so paths match in either spelling.
 char Fold(char c) {
     if (c == '/') {
         return '\\';
@@ -60,8 +61,7 @@ bool MatchesAt(const std::string& s, size_t i, const std::string& needle) {
     return true;
 }
 
-// A name counts only as a whole path segment: it starts after a separator and ends at the end of the text, a
-// separator, ':', whitespace, a quote or '='. "max 7 strings" and "maximum" are log text, "\max\" is a path.
+// A name counts only as a whole path segment. "max 7 strings" is log text, "\max\" is a path.
 bool NameFitsAt(const std::string& s, size_t i, const std::string& name) {
     if (i == 0 || !IsSep(s[i - 1])) {
         return false;
@@ -78,7 +78,7 @@ bool NameFitsAt(const std::string& s, size_t i, const std::string& name) {
     return IsSep(c) || c == ':' || c == '=' || c == '"' || c == '\'' || std::isspace(static_cast<unsigned char>(c));
 }
 
-// The replacement for the text at s[i..], with its length in *len; nullptr = nothing to hide here.
+// The replacement for the text at s[i..] with its length in *len, or nullptr.
 const char* HideAt(const std::string& s, size_t i, const RsxrLogRedactor& r, size_t* len) {
     for (const std::string& p : r.profiles) {
         if (MatchesAt(s, i, p) && (i + p.size() == s.size() || !IsWordChar(s[i + p.size()]))) {
@@ -107,6 +107,35 @@ const char* HideAt(const std::string& s, size_t i, const RsxrLogRedactor& r, siz
     return nullptr;
 }
 
+// The locale for formatting messages, so wide text (%ls) comes out as UTF-8. In the default "C" locale a character
+// above U+00FF makes the whole call fail. Only LC_CTYPE is set, so numbers keep their decimal point.
+_locale_t Utf8Locale() {
+    static const _locale_t locale = _create_locale(LC_CTYPE, ".UTF-8");
+
+    return locale;
+}
+
+// Drops the start of a UTF-8 character that the end of the buffer cut off.
+void DropCutCharacter(char* text) {
+    const size_t size = std::strlen(text);
+    size_t lead = size;
+
+    while (lead > 0 && size - lead < 3 && (text[lead - 1] & 0xC0) == 0x80) {
+        --lead;
+    }
+
+    if (lead == 0) {
+        return;
+    }
+
+    const auto c = static_cast<unsigned char>(text[--lead]);
+    const size_t want = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+
+    if (size - lead < want) {
+        text[lead] = '\0';
+    }
+}
+
 std::string Narrow(const std::wstring& w, UINT codePage) {
     if (w.empty()) {
         return {};
@@ -122,7 +151,7 @@ std::string Narrow(const std::wstring& w, UINT codePage) {
     return out;
 }
 
-// `w` as UTF-8 and as ANSI (what %ls / %s of an ANSI API can print), without empties and duplicates.
+// `w` as UTF-8 and as ANSI, without empties and duplicates.
 void AddNames(std::vector<std::string>* list, const std::wstring& w) {
     for (const UINT cp : {UINT(CP_UTF8), UINT(CP_ACP)}) {
         const std::string s = Narrow(w, cp);
@@ -140,6 +169,10 @@ std::wstring Env(const wchar_t* name) {
     return n && n < std::size(buf) ? std::wstring(buf, n) : std::wstring();
 }
 }  // namespace
+
+std::string RsxrLog_Utf8(const std::wstring& text) {
+    return Narrow(text, CP_UTF8);
+}
 
 std::string RsxrLog_Redact(const std::string& msg, const RsxrLogRedactor& r) {
     std::string out;
@@ -196,6 +229,18 @@ std::string RsxrLog_Format(unsigned ms, const char* msg) {
     return std::string(head) + msg + "\n";
 }
 
+std::wstring RsxrLog_PreviousPath(const std::wstring& path) {
+    const size_t slash = path.find_last_of(L"\\/");
+    const size_t dot = path.find_last_of(L'.');
+    const bool hasExtension = dot != std::wstring::npos && (slash == std::wstring::npos || dot > slash);
+
+    if (!hasExtension) {
+        return path + L".previous";
+    }
+
+    return path.substr(0, dot) + L".previous" + path.substr(dot);
+}
+
 void RsxrLog_Open(const std::wstring& path, bool redact) {
     InitOnceExecuteOnce(&g_once, InitCs, nullptr, nullptr);
     EnterCriticalSection(&g_cs);
@@ -205,6 +250,8 @@ void RsxrLog_Open(const std::wstring& path, bool redact) {
             g_redactor.store(new RsxrLogRedactor(RsxrLog_CurrentIdentity()), std::memory_order_release);
         }
 
+        // Best effort. The new log still opens without an earlier one or while another program holds it.
+        MoveFileExW(path.c_str(), RsxrLog_PreviousPath(path).c_str(), MOVEFILE_REPLACE_EXISTING);
         g_file = _wfsopen(path.c_str(), L"w", _SH_DENYWR);  // others may read it while the game runs
         g_start = GetTickCount();
     }
@@ -218,10 +265,17 @@ void RsxrLog(const char* fmt, ...) {
     va_list ap;
 
     va_start(ap, fmt);
-    std::vsnprintf(msg, sizeof msg, fmt, ap);
+
+    if (_vsnprintf_s_l(msg, sizeof msg, _TRUNCATE, fmt, Utf8Locale(), ap) < 0) {
+        if (msg[0]) {
+            DropCutCharacter(msg);  // longer than the buffer
+        } else {
+            std::snprintf(msg, sizeof msg, "log: this line has text that can't be written: %s", fmt);
+        }
+    }
+
     va_end(ap);
-    // The one place personal data is removed: file, overlay panel and test sink all get the redacted text.
-    // Formatted before taking the lock: if the allocation throws, the lock is not left held.
+    // The one place personal data is removed. Formatted before taking the lock, so a throw doesn't leave it held.
     const RsxrLogRedactor* redactor = g_redactor.load(std::memory_order_acquire);
     const std::string clean = redactor ? RsxrLog_Redact(msg, *redactor) : std::string();
     const char* text = redactor ? clean.c_str() : msg;
@@ -229,6 +283,7 @@ void RsxrLog(const char* fmt, ...) {
 
     EnterCriticalSection(&g_cs);
     std::snprintf(g_tail[g_tailSeq % kTail], kTailLen, "%s", line.c_str());
+    DropCutCharacter(g_tail[g_tailSeq % kTail]);
     ++g_tailSeq;
 
     if (g_sink) {

@@ -1,7 +1,6 @@
 #pragma once
-// The N-slot chord code's game glue shared inside the feature (not for code outside src/features/nslot/): the frames of
-// its Wrap sites (ARCHITECTURE.md section 14 "Wrap placement"), declared once for the hook rows (registration.cpp) and
-// the callbacks (hooks_wrap.cpp).
+// Game glue of the N-slot chord code, shared only inside src/features/nslot. It declares the frames of the Wrap
+// sites once for the hook rows (registration.cpp) and the callbacks (hooks_wrap.cpp).
 #include "platform/midhook.h"
 #include "platform/safecopy.h"
 #include <cstdint>
@@ -28,8 +27,8 @@ __declspec(dllexport) void __cdecl Rsxr_Mid_AP3(RsxrMid::Context& c);  // hooks_
 __declspec(dllexport) void __cdecl Rsxr_Mid_FN1(RsxrMid::Context& c);  // hooks_anchor.cpp
 }
 
-// The callbacks, stubs and resume / target slots of the other sites, for the hook rows (registration.cpp). Their
-// defining files do not include this header.
+// The callbacks, stubs and resume and target slots of the other sites, for the hook rows in registration.cpp.
+// Their own files do not include this header.
 extern "C" {
 // hooks_records.cpp, hooks_eval.cpp, hooks_latches.cpp
 void Rsxr_Mid_TP1(RsxrMid::Context&);
@@ -110,14 +109,15 @@ extern uintptr_t g_rsxr_resume_TP1, g_rsxr_resume_TP2, g_rsxr_resume_TP3, g_rsxr
 }
 
 namespace rsxrnslot {
-// SNG_Song: vectors of templates, ChordNotes, tuning (int16) and levels (stride kLevelSize); the capo byte.
+// SNG_Song holds vectors of templates, ChordNotes, tuning (int16) and levels (stride kLevelSize), and the capo byte.
 constexpr uint32_t kSongTemplates = 0x94, kSongChordNotes = 0xAC, kSongTuning = 0x110, kSongLevels = 0x40;
 constexpr uint32_t kSongCapo = 0x11C;
-// A level: its note vector (stride kNoteSize). A note: u32 mask +0, int32 chord id +14h, int32 ChordNotes id +18h.
+// A level has its note vector (stride kNoteSize). A note has u32 mask +0, int32 chord id +0x14 and int32
+// ChordNotes id +0x18.
 constexpr uint32_t kLevelSize = 100, kLevelNotes = 0x30;
 constexpr uint32_t kNoteSize = 0x1C8, kNoteMask = 0, kNoteChordIds = 0x14;
 
-// A game vector's begin / end pointers at `off` in the song object (false: unreadable, or end before begin).
+// A game vector's begin and end pointers at `off` in the song object. False if unreadable or end is before begin.
 struct Vec {
     uintptr_t begin = 0, end = 0;
 };
@@ -127,15 +127,15 @@ inline bool ReadVec(const void* song, uint32_t off, Vec* v) {
 }
 }  // namespace rsxrnslot
 
-// The deferred free of unpublished T8/C8 arrays (hooks_retire.cpp, issue #642). Both run under the writer lock of
-// hooks.cpp. RsxrNs_Retire takes an array that is already unpublished (0 is ignored). RsxrNs_RetireSongFree counts a
-// song free and then frees every array retired before it that is at least one second old.
+// Deferred free of unpublished T8/C8 arrays (hooks_retire.cpp, #642), run under the writer lock of hooks.cpp.
+// RsxrNs_Retire takes an already unpublished array and ignores 0. RsxrNs_RetireSongFree counts a song free, then
+// frees every array retired before it that is at least one second old.
 enum RsxrAllocKind : int;
 void RsxrNs_Retire(RsxrAllocKind kind, uintptr_t array);
 void RsxrNs_RetireSongFree();
 
-// Brackets a writer's change to registry entry `e` (hooks_lookup.cpp): the lock-free readers treat the entry as a
-// miss until the outermost guard ends. Writer lock held.
+// Brackets a writer's change to registry entry `e` (hooks_lookup.cpp). The lock-free readers treat the entry as a
+// miss until the outermost guard ends. Needs the writer lock.
 struct RsxrNsEntry;
 
 class RsxrNsWriteGuard {

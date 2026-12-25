@@ -83,8 +83,8 @@ resource data:
 
 1. It identifies the proxy's RSMods version resource and reads the adjacent `RSMods.ini`. This works before
    RSMods loads, and it avoids the system XInput DLL of the same name.
-2. With `ExtendedRange=on`, the mod uses `string0_CB` for custom-color mode 2, or RSMods' default ER low B
-   `00C68E` for modes 0/1. It applies this color to both profile color modes.
+2. With `ExtendedRange=on`, the mod uses `string0_CB` for custom-color mode 2 (RSMods' default `C12A2A` when
+   the key is missing), or RSMods' default ER low B `00C68E` for modes 0/1. It applies this color to both profile color modes.
 3. If the configuration is missing or invalid, the mod falls back to RS Extended Range's own colors.
 
 `[color] rsmods_extended_range=0` explicitly selects those saved colors. Toggling the preference never overwrites
@@ -92,12 +92,14 @@ them. RSMods configuration changes need a restart.
 
 ### Pure red glow
 
-CONFIRMED by RSMods source `CollectColors.cpp` and emulator tests, but not yet seen in game.
+CONFIRMED by RSMods' source (`CollectColors.cpp`, versions 1.2.7.4 to 2.0) and emulator tests, but not yet seen in
+game.
 
 **The problem.** With custom string colors, RSMods writes each string's Glow every tick as HSL(hue - 4, 1, 0.5) of
 its Enabled color (int hue from its `RGB2HSL`). For a hue of 0..3 (e.g. `800000`), the result is negative.
-RSMods' `HSL2RGB` then matches no sextant and keeps a stale near-black color, so the string's glow outline is
-invisible.
+RSMods' `HSL2RGB` then matches no sextant and returns the color it converted before. That is the string's own Disabled
+color (state 2), so the glow outline is dark. RSMods versions after 2.0 wrap the hue and don't have the bug, and neither
+does 2.0 with `UseExactColors=on`.
 
 **The fix.** RS Extended Range corrects the read side, not RSMods' table, because RSMods rewrites the table every
 tick.
@@ -107,11 +109,13 @@ tick.
 - Two hooks replace that pointer with the answer of `Rsxr_GlowFixPtr`: GLW (mid-hook at `0x54438B`, stock
   function) and `Rsxr_CallIn_GlowColour` (the GSGL copy's call-in).
 - `Rsxr_GlowFixPtr` answers with a buffer holding HSL((hue - 4 + 360) % 360, 1, 0.5) for strings 0-5 whose
-  Enabled color (state 1, same mode, stock or native layout) has an RSMods hue of 0..3. It uses RSMods' own
-  conversions, float for float (`src/features/colours/glow.cpp`). Any other color keeps the pointer.
+  Enabled color (state 1, same mode, stock or native layout) has an RSMods hue of 0..3 and whose glow equals the
+  Disabled color bit for bit. It uses RSMods' own conversions, float for float (`src/features/colours/glow.cpp`). Any
+  other glow keeps the pointer, so what RSMods got right stays, in any version. Rainbow strings have one color in all
+  states and are left alone too.
 
 **When it runs.** Only with `g_rsxr_glow_fix`. That requires that the XInput proxy is RSMods and that its
-`RSMods.ini` has `CustomStringColors=2` without `UseExactColors=on` (read once at startup). Stock and Zag colors
+`RSMods.ini` has `CustomStringColors=2` (read once at startup). Stock and Zag colors
 are therefore never touched. GLW is its own failure group (Glow), so a failed site turns off only the correction.
 
 ## Note color
@@ -163,8 +167,8 @@ The mod paints these band lines into the ramp textures themselves:
 d3d9.dll gives each device its own vtable copy and rewrites it at times (e.g. at song load), so the worker checks
 the slot again every second.
 
-The band colors are exact on the levels where the bands miss the stock taps: levels 0-1 (128 and 64 lines). From
-level 2 (32 lines) the V6 tap overlaps row 6 and row 7. Those levels stay as they are, and a far, small note shows a
+The band colors are exact on the levels where the bands miss the stock taps. That is levels 0 and 1 (128 and 64
+lines) for the 7th string and only level 0 for the 8th. From level 2 (32 lines) the V6 tap overlaps row 6 and row 7. Those levels stay as they are, and a far, small note shows a
 blend there. RSMods' generated ramps have one level only.
 
 ### When a ramp cannot be painted
@@ -252,7 +256,7 @@ only that header.
 | Glue | `hooks.cpp` (CMUV / CMIX / CMFALL, GLW, `Rsxr_GlowFixPtr`, `RsxrColour_Start` / `RsxrColour_CheckManager`), `hooks_publish.cpp` (CMINIT / CMBUILD and which thread may write the manager) |
 | State | `state.h` (one `State`) |
 | Registration | `registration.cpp` (`kRsxrColourHooks` with the generated `colour_hooks.generated.h` from `tools/gen_colournative.py`, group Colours; `kRsxrGlowHooks`, group Glow) |
-| Settings | `settings.cpp` holds the `[color]` settings table and its startup read (`RsxrColour_ReadIni`). `LoadConfig` in startup still logs the values. |
+| Settings | `settings.cpp` holds the `[color]` settings table and its startup read (`RsxrColour_ReadIni`). |
 | Tests | `tests/colours/` |
 
 `g_rsxr_v6` (constant, kept as an export), `g_rsxr_fx_rgb` (`native.cpp`) and the data references X_CM, X_TCS,
@@ -266,7 +270,7 @@ With `string7_line`, string 6 is a stock 0x110 string object of the native Guita
 
 - String 6 uses slot 6 of the capacity-8 arrays, ghost included, and the stock string loops drive it.
 - Its atlas row is V = 0.4, which is string 0's row (`rsxrs7::kDefaultAtlasRow`; 0.0-0.3 are the bass rows).
-- The game's own section dimming lights it (SNG section string mask bit 6: N12 `0x55CC71` / N13 `0x55CE3A`).
+- The game's own section dimming lights it (SNG section string mask bits 6 and 7: N12 `0x55CC71` / N13 `0x55CE3A`).
 
 These also reach the native string 6:
 
@@ -293,7 +297,7 @@ seven strings and two for eight.
 
 - `rsxrfrets::Compute` takes the shift and scale from the real lane positions.
 - For seven strings, a bar moves half a string spacing towards string 6. It is scaled uniformly by
-  `k = (L + d/2)/L`, with L = 4.61 (`rsxrfrets::kDefaultHalfLen`, the mesh's half length).
+  `k = (L + d/2)/L`, with L = 4.61 (`rsxrfrets::kHalfLen`, the mesh's half length).
 - Measured values: d 1.6079, k 1.1744. Bars are about 17 % thicker.
 - Locators and span data are never written.
 - Chord frames (B1 `0x7A2BCA`, B2 `0x7A91E4`) get a string-axis scale and shift from the guitar's lane positions.
@@ -319,9 +323,9 @@ How the mod stretches them:
 | FRG2B | `0x40BC60`, in the effect update `0x40B8D0` | scales a bar being moved, the path the fret glow takes |
 | FRG3 | `0x40C5E7`, in the box update `0x40C590` | scales the box right after its entity is first placed |
 
-`rsxrfrets::GlowStretch` = (all strings' width + 2 margins) / (the stock 8.04 + 2 margins). The scale comes from
-the real string spacing and the stock margin beyond string 0 (5 x 1.608 guitar, 3 x 2.68 bass), so
-`[neck] spacing_*` is followed.
+`rsxrfrets::GlowStretch` = (all strings' width + 2 margins) / (the stock 8.04 + 2 stock margins). The width comes from
+the real string spacing. With `[neck] spacing_*` the margin beyond string 0 and the wire ends are scaled with the
+strings.
 
 CONFIRMED in game (2026-11-13, #283). Without FRG2B / FRG3, neither the bars nor the box were ever scaled (no
 FRG2 call in a whole song), and the 8-string box ended between the 7th and 8th string. With them, it spans 8.3
@@ -346,9 +350,9 @@ HYPOTHESIS until checked in game: the bars then span all strings like the chord 
 
 ## Headstock model
 
-The game loads the guitar and its frame entity once at boot. That is why the mod merges the 7-string model
-(brandless "Facet", authored for this project) next to the stock one. It then shows whichever model fits the built
-guitar. The code is in `src/features/headstock/assetload*` and `hsbuild.*` (`[assets] headstocks`).
+The game loads a headstock frame's nif once and caches it. Every guitar it builds gets a clone. That is why the mod
+merges its own models (brandless "Facet", authored for this project) next to the stock one in the cached nif. It
+then shows whichever model fits the built guitar. The code is in `src/features/headstock/assetload*` and `hsbuild.*`.
 
 ### Merging the model
 
@@ -365,14 +369,14 @@ While the guitar shows the 7th string:
 - `rsxr_alt` is shown and the stock sibling is culled.
 - The six segment param objects point at the model's `string_size_1..6`.
 - `string_size_7` gets its own params and the 7th string's color every frame (as `0x58E4F0` does for the
-  stock segments). Its nut end is lowered 0.3 into the nut.
+  stock segments).
 - The PegSet's locator pointers move to the model's `Locator_Peg_1..6`. `Locator_Peg_7` carries the 7th
   peg and the tuner's B letter.
 
 ### Seven- and eight-peg models
 
-The guitar frame carries the 8-peg model as `rsxr_alt` and the 7-peg one as `rsxr_alt5` (`g_file7s`, like the
-5-string bass). The head shows the one the guitar is built with.
+The guitar frame carries the 8-peg model as `rsxr_alt` and the 7-peg one as `rsxr_alt5` (`HandFiles::fileFewer`,
+like the 5-string bass). The head shows the one the guitar is built with.
 
 The stock binder seats peg slot 6 on the frame's first `Locator_Peg_7`. That locator can be the hidden model's, and
 the binding can happen after our locator swap (CONFIRMED in game 2026-10-29: the B peg sat at the 8-peg model's
@@ -400,7 +404,8 @@ game.
   (an update). Each build writes `<package>.stamp` with the package's size and write time into the model folder.
 - When the build runs, it compares existing files against the manifest hashes and rebuilds any that do not match.
 - A `headstock7_file` that the player set is never replaced.
-- If the build fails, the stock headstock stays.
+- If the build fails, guitars and basses keep the model files of an earlier build. Without any, the stock headstock
+  stays.
 - The left-handed frame (`epi_whilshire_cherry_lh.nif`, the right-handed model mirrored in NIF Y; CONFIRMED by
   comparing the files) has its own package and artifact `rsxr_inline7_lh.nif`.
 - Offline regeneration: `tools/gen_headstock.py` (needs the maintainer's extracted templates and pipeline
@@ -455,7 +460,7 @@ kept 11 in reversed order and the wood faded them out before the posts.
 <details markdown="1">
 <summary><b>Reference counts</b></summary>
 
-Edited-model holders own up to 117 references (`altHold[6][9]`, `params7[9]`,
+Edited-model holders own up to 126 references (`altHold[6][9]`, `paramsX[2][9]`,
 `stockHold[6][9]`). Guitar release destroys the headstock BEFORE `Rnd_GuitarStrings_Free` `0x599D70`
 (CONFIRMED `0x58D9E0`, `0x592770`). NIF/DDS handler wrappers start with a zero count. Their vtable `+4`
 is AddRef (`0x88A200`) and `+8` is Release (`0x8A53D0`). Calling NiObject DeleteThis on them calls AddRef.
@@ -489,7 +494,8 @@ every marker.
 How the shift is computed:
 
 - `rsxrfretglue::FloorOffset` is shared with the floor. It calls `FloorMove` with the actual string-0/1 attach
-  points and the stock local bar-B locator.
+  points and the stock local bar-B locator. With `[neck] spacing_*` it scales that locator with the strings first, and
+  the shift includes this step.
 - It moves by `nearLanes * (a0-a1)` beyond string 0, or by `-farLanes * (a0-a1)` beyond the stock far string.
   That is 1/2 near lanes for a 7/8-string guitar, one for a 5/6-string bass, and one far lane for the six-string
   bass's high C.

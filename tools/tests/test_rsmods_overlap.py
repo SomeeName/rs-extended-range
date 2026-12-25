@@ -13,12 +13,12 @@ RSMods' Fast Load soft-lock retry (also always on) puts a jmp at the start of th
 movie setup. Those are the menu load retry's own hook sites: that feature then isolates itself (docs/ARCHITECTURE.md,
 "Menu load retry"), and RSMods' retry does the same job. They are the only sites allowed to fail here.
 
-The test applies those RSMods writes to a copy of each unpacked image and resolves every site again.
+The test applies those RSMods writes to a copy of each unpacked image, resolves every site again and compares the bytes
+each site expects.
 """
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
@@ -27,7 +27,7 @@ import pytest
 
 from rsxrlib import game_files
 from rsxrlib.pe import text_section
-from rsxrlib.sitetable import load, parse_pattern
+from rsxrlib.sitetable import load, load_lp, parse_pattern
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sitecheck import find_all  # noqa: E402
@@ -36,11 +36,11 @@ ROOT = Path(__file__).resolve().parents[2]
 MOVED_TABLE = 0x0A000000  # any address: RSMods allocates the new table at run time
 ALLOWED = {"MenuLoadUpdate", "MenuMovieSetup"}
 # (index key table rva, song-list jmp rva, menu load update rva, menu movie setup rva); RSMods Offsets.cpp
-TABLE_RVA, SONGLIST_RVA, MENULOAD_RVA, MOVIE_RVA = 0xEE8BB8, 0x27A6B7, 0x19DB80, 0x8167A0
+RVAS = (0xEE8BB8, 0x27A6B7, 0x19DB80, 0x8167A0)
 LP_RVAS = (0xEE9BB8, 0x27B3F7, 0x19EF80, 0x815EE0)
 
 
-def rsmods_patched(exe: Path, rvas: tuple[int, int, int, int]) -> tuple[bytes, bytes, int]:
+def rsmods_patched(exe: Path, rvas: tuple[int, int, int, int]) -> tuple[bytes, bytes]:
     pe = pefile.PE(str(exe), fast_load=True)
     text, va0 = text_section(pe)
     base = pe.OPTIONAL_HEADER.ImageBase
@@ -53,25 +53,36 @@ def rsmods_patched(exe: Path, rvas: tuple[int, int, int, int]) -> tuple[bytes, b
     for va, size in ((songlist, 6), (menuload, 6), (movie, 6)):
         at = va - va0
         patched[at : at + size] = b"\xe9\x00\x00\x00\x01\x90"[:size]
-    return bytes(text), bytes(patched), va0
+    return bytes(text), bytes(patched)
 
 
-def unresolved(text: bytes, rows) -> set[str]:
-    return {sid for sid, pattern in rows if len(find_all(text, parse_pattern(pattern))) != 1}
+def check_sites(exe: Path, rvas: tuple[int, int, int, int], rows) -> None:
+    """rows: (id, pattern, offset, number of expected bytes) of every site."""
+    pristine, patched = rsmods_patched(exe, rvas)
+    lost, changed = set(), set()
+    for sid, pattern, offset, size in rows:
+        hits = find_all(pristine, parse_pattern(pattern))
+        assert len(hits) == 1, sid
+        at = hits[0]
+        if find_all(patched, parse_pattern(pattern)) != [at]:
+            lost.add(sid)
+        if pristine[at + offset : at + offset + size] != patched[at + offset : at + offset + size]:
+            changed.add(sid)
+    assert lost == ALLOWED
+    assert changed <= ALLOWED
 
 
 @pytest.mark.skipif(not game_files.UNPACKED_EXE.exists(), reason="needs the 2022 unpacked image")
 def test_sites_2022_resolve_after_rsmods():
-    pristine, patched, _ = rsmods_patched(game_files.UNPACKED_EXE, (TABLE_RVA, SONGLIST_RVA, MENULOAD_RVA, MOVIE_RVA))
     _, sites = load(ROOT / "sites.json")
-    rows = [(s.id, s.pattern) for s in sites]
-    assert unresolved(pristine, rows) == set()
-    assert unresolved(patched, rows) == ALLOWED
+    check_sites(game_files.UNPACKED_EXE, RVAS, [(s.id, s.pattern, s.offset, len(s.expect)) for s in sites])
 
 
 @pytest.mark.skipif(not game_files.LP_UNPACKED_EXE.exists(), reason="needs the Learn & Play unpacked image")
 def test_sites_lp_resolve_after_rsmods():
-    pristine, patched, _ = rsmods_patched(game_files.LP_UNPACKED_EXE, LP_RVAS)
-    rows = [(r["id"], r["pattern"]) for r in json.loads((ROOT / "sites_lp.json").read_text(encoding="utf-8"))["sites"]]
-    assert unresolved(pristine, rows) == set()
-    assert unresolved(patched, rows) == ALLOWED
+    rows = load_lp(ROOT / "sites.json")["sites"]
+    check_sites(
+        game_files.LP_UNPACKED_EXE,
+        LP_RVAS,
+        [(r["id"], r["pattern"], r["offset"], len(bytes.fromhex(r["expect"]))) for r in rows],
+    )

@@ -64,3 +64,11 @@ def test_every_eight_wide_byte_patch_names_the_capacity():
         and any((b[0] if isinstance(b, tuple) else b) == EIGHT for b in audit_eight_sites.bounds(s))
     ]
     assert not unnamed, f"these byte patches bound a string loop at 8 without a layout entry: {', '.join(unnamed)}"
+
+
+def test_rewrite_changes_one_value_and_keeps_the_line_ends(tmp_path):
+    path = tmp_path / "sites.json"
+    text = '{\n  "id": "A",\n  "write": "06"\n},\n{\n  "id": "B",\n  "write": "06"\n}\n'
+    path.write_bytes(text.encode())
+    gen_capacity_bounds.rewrite(path, [("B", "06", "0A")])
+    assert path.read_bytes() == text.replace('"B",\n  "write": "06"', '"B",\n  "write": "0A"').encode()

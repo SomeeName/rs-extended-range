@@ -1,5 +1,4 @@
-// The dinput8.dll host of RSXR: starts the mod through the host interface (include/rsxr_api.h) with the defaults,
-// which are this DLL's folder, its rsxr.ini and rsxr.log.
+// The dinput8.dll host of RSXR. It starts the mod with this DLL's folder, rsxr.ini and rsxr.log.
 #include "rsxr_api.h"
 #include <windows.h>
 

@@ -8,8 +8,8 @@
 #include <vector>
 
 namespace {
-// September 2022 only: fixed headstock templates read through the game VFS.
-constexpr RsxrVA kFsFrontend{0x13657C4};  // *: VFS frontend, vtbl +0x10 = Open(path, &file)
+// Fixed headstock templates read through the game VFS.
+constexpr RsxrVA kFsFrontend{0x13657C4};  // *it is the VFS frontend, vtbl +0x10 = Open(path, &file)
 RSXR_GAME_VAR(g_psarcCreate, 0x8A33A0);   // ECX = stream, 6 cdecl args, returns archive
 
 using Open_t = bool(__thiscall*)(void* self, const char* path, void** out);
@@ -24,8 +24,8 @@ void** Vt(void* o) {
 
 int SehFilter(const char* what, const char* name);
 
-// The frontend's Open and Psarc_CreateFromStream hand out unowned pointers (refcount 0, docs/research/assets/
-// dump-on-load.md: VFS_OpenFileByName 0x49B230 AddRefs after Open): AddRef on receipt, Release when done.
+// Open and Psarc_CreateFromStream hand out pointers with refcount 0 (VFS_OpenFileByName 0x49B230 AddRefs after Open),
+// so AddRef on receipt and Release when done.
 void AddRef(void* o) {
     __try {
         reinterpret_cast<Ref_t>(Vt(o)[1])(o);
@@ -40,7 +40,7 @@ void Release(void* o) {
     }
 }
 
-// Psarc_CreateFromStream(ECX = stream, id 0, flags 1 (keep names), 0, 0, 0, names NULL).
+// Psarc_CreateFromStream(ECX = stream, id 0, flags 1 to keep names, 0, 0, 0, names NULL).
 __declspec(naked) void* __stdcall CallPsarcCreate(void* /*stream*/) {
     __asm {
         push ebp
@@ -60,8 +60,7 @@ __declspec(naked) void* __stdcall CallPsarcCreate(void* /*stream*/) {
     }
 }
 
-// Catches every exception after logging it, not only the Rsxr_FaultFilter set; narrowing it would change which faults
-// are swallowed, so that needs its own decision.
+// Catches every exception after logging it. Narrowing it would change which faults are swallowed.
 int SehFilter(const char* what, const char* name) {
     RsxrLog("headstock: exception in %s (%s) - skipped", what, name ? name : "?");
 
@@ -113,7 +112,7 @@ void* HeadstockFrontend() {
     __try {
         const IMAGE_NT_HEADERS32* nt = RsxrPe_CheckedNt(GetModuleHandleW(nullptr));
         const RsxrBuild build = nt ? RsxrBuild_FromChecksum(nt->OptionalHeader.CheckSum) : RsxrBuild::Unknown;
-        // Unknown never matches: in a process that is not the game the address below holds anything.
+        // Unknown never matches, because outside the game the address below holds anything.
         if (build == RsxrBuild::Unknown || build != RsxrBuild_Current()) {
             return nullptr;
         }
@@ -209,15 +208,14 @@ bool RsxrHeadstockRead_HeadstockTemplates(std::vector<uint8_t>& guitar, std::vec
                             "assets/gameplay/guitar_standard_inline/epi_wilshire_cherry.nif", kInlinePeg, guitar, peg);
 }
 
-// Gitarrenkopfplatte 3+3 (assetload_load.cpp): the in-line peg and the one texture of it that the 3+3 peg package
-// does not carry (wilshire_hardware.dds; hardware_gloss / loft_env_map / normal_sm have 3+3 namesakes).
+// For the 3+3 option. The in-line peg and the one texture the 3+3 peg package lacks, wilshire_hardware.dds.
 bool RsxrHeadstockRead_InlinePeg(std::vector<uint8_t>& peg, std::vector<uint8_t>& hardware) {
     return ReadTemplatePair("nativeexe/base/dependency_guitarstandardinlinedrh.psarc", kInlinePeg,
                             "assets/gameplay/guitar_standard_inline/wilshire_hardware.dds", peg, hardware);
 }
 
-// The left-handed in-line frame; its archive carries the same peg (identical bytes, CONFIRMED by SHA-256 on the
-// owner's install), so the left-handed package is self-contained.
+// The left-handed in-line frame. Its archive carries the same peg (CONFIRMED by SHA-256), so the left-handed package
+// is self-contained.
 bool RsxrHeadstockRead_HeadstockTemplatesLh(std::vector<uint8_t>& guitar, std::vector<uint8_t>& peg) {
     return ReadTemplatePair("nativeexe/base/dependency_guitarstandardinlinedlh.psarc",
                             "assets/gameplay/guitar_standard_inline/epi_whilshire_cherry_lh.nif", kInlinePeg, guitar,

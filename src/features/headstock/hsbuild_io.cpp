@@ -34,8 +34,7 @@ bool Protected(const std::filesystem::path& path, const std::vector<std::wstring
     return false;
 }
 
-// A failed read is not proof that a path is absent (directories, sharing/ACL errors). A 0-byte file counts as
-// absent: no output is ever empty (an interrupted copy or a truncated file), so it is rebuilt, not kept forever.
+// A failed read doesn't prove a path is absent. A 0-byte file counts as absent, since no output is ever empty.
 bool Missing(const std::filesystem::path& path) {
     WIN32_FILE_ATTRIBUTE_DATA data{};
 
@@ -71,7 +70,7 @@ HANDLE CreateTemp(const std::filesystem::path& path, const std::vector<std::wstr
     return INVALID_HANDLE_VALUE;
 }
 
-// Every write destination, including stamps and temporary files, must preserve configured custom models.
+// Every write, stamps and temp files included, must keep configured custom models.
 bool Write(const std::filesystem::path& path, const rsxrhs::Bytes& bytes,
            const std::vector<std::wstring>& protectedFiles) {
     if (Protected(path, protectedFiles)) {
@@ -229,7 +228,7 @@ constexpr Kit kKits[] = {
     {L"rsxr_headstock_bass_lh.bin", RsxrHeadstockRead_BassTemplatesLh, "left-handed bass "},
 };
 
-// "<size> <write time>" of a package file, "" if it cannot be read: an update that ships a new package changes it.
+// "<size> <write time>" of a package, "" if unreadable. An update changes it.
 std::string PackageStamp(const std::filesystem::path& bin) {
     WIN32_FILE_ATTRIBUTE_DATA a{};
     if (!GetFileAttributesExW(bin.c_str(), GetFileExInfoStandard, &a)) {
@@ -244,7 +243,7 @@ std::string PackageStamp(const std::filesystem::path& bin) {
     return text;
 }
 
-// The stamp of the package the outputs in destDir were last built or verified from: destDir\<package>.stamp.
+// destDir\<package>.stamp, the package the outputs were last built or verified from.
 std::filesystem::path StampPath(const wchar_t* destDir, const Kit& k) {
     return std::filesystem::path(destDir) / (std::wstring(k.bin) + L".stamp");
 }
@@ -303,7 +302,7 @@ bool RsxrAsset_SelfBuild(const wchar_t* dllDirectory, const wchar_t* destDir, Rs
         return false;
     }
 
-    // The outputs match this package now: remember it, so the next start only rebuilds after an update.
+    // Remember the package, so the next start only rebuilds after an update.
     const std::string stamp = PackageStamp(file);
 
     if (!stamp.empty() && !Write(StampPath(destDir, k), rsxrhs::Bytes(stamp.begin(), stamp.end()), protectedFiles)) {

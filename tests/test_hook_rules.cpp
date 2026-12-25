@@ -1,5 +1,5 @@
-// The unit cascade of Rsxr_DisableFeature (src/hook_rules.cpp), pinned for every group: from the state after a
-// complete startup (every switch on), which groups end up failed and which runtime switches end up cleared.
+// The unit cascade of Rsxr_DisableFeature for every group. Starting from a complete startup with every switch on, it
+// pins which groups end up failed and which runtime switches end up cleared.
 #include "features/chords/chords.h"
 #include "features/clite/clite.h"
 #include "features/colours/colours.h"
@@ -10,6 +10,7 @@
 #include "features/nextgrid/nextgrid.h"
 #include "features/pitch/pitch.h"
 #include "features/publish/publish.h"
+#include "features/songload/songload.h"
 #include "features/strings/strings.h"
 #include "features/tones/tones.h"
 #include "features/tuner/tuner.h"
@@ -26,10 +27,11 @@ uintptr_t* const kSwitches[] = {
     &g_rsxr_native_colours, &g_rsxr_native_pegset,     &g_rsxr_native_strings, &g_rsxr_native_fretgrid,
     &g_rsxr_native_pitch,   &g_rsxr_native_nextgrid,   &g_rsxr_diagrams,       &g_rsxr_publish_ports,
     &g_rsxr_native_publish, &g_rsxr_native_chordloops, &g_rsxr_native_tuner,   &g_rsxr_clite,
-    &g_rsxr_glow_fix,       &g_rsxr_menu_retry,        &g_rsxr_tones,          &g_rsxr_tn_filter};
+    &g_rsxr_glow_fix,       &g_rsxr_menu_retry,        &g_rsxr_tones,          &g_rsxr_tn_filter,
+    &g_rsxr_tn_labels,      &g_rsxr_song_load_fix,     &g_rsxr_song_load_delay};
 constexpr size_t kSwitchCount = std::size(kSwitches);
 
-// Bit i: kSwitches[i] cleared.
+// Bit i means kSwitches[i] was cleared.
 enum : unsigned {
     sColours = 1u << 0,
     sPegs = 1u << 1,
@@ -47,6 +49,9 @@ enum : unsigned {
     sMenu = 1u << 13,
     sTones = 1u << 14,
     sFilter = 1u << 15,
+    sLabels = 1u << 16,
+    sSongLoad = 1u << 17,
+    sSongDelay = 1u << 18,
 };
 
 constexpr unsigned G(F f) {
@@ -55,7 +60,7 @@ constexpr unsigned G(F f) {
 
 struct Expect {
     F group;
-    bool accepted;     // Rsxr_DisableFeature's result
+    bool accepted;
     unsigned failed;   // G(...) of every failed group afterwards
     unsigned cleared;  // s... of every cleared switch afterwards
 };
@@ -83,6 +88,8 @@ const Expect kCascade[] = {
     {F::MenuLoad, true, G(F::MenuLoad), sMenu},
     {F::Tones, true, G(F::Tones), sTones},
     {F::TuningFilter, true, G(F::TuningFilter), sFilter},
+    {F::ArrangementLabels, true, G(F::ArrangementLabels), sLabels},
+    {F::SongLoad, true, G(F::SongLoad), sSongLoad | sSongDelay},
     {F::Count, false, 0, 0},
 };
 

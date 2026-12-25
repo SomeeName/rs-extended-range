@@ -1,14 +1,8 @@
-// Entry dispatch of the publication's function copies (hooks.h): with the publication ports on, six stock functions run
-// as relocated copies that read the published count or the eight-entry tuning tail (tools/gen_publish.py,
-// gen_publish_pitch.py); their entries choose the copy or the original (the trampoline: the stock entry bytes + a jump
-// back). Every register, the flags and the entry stack stay as the game left them; live x87 state stays live.
-//   PUBCL PUBTO         copies of 0x8750C0 (tracker, ECX), 0x4E58E0 (matcher, ESI): RsxrPublish_Target(kind,
-//                       register)
-//   PUBNL PUBAN PUBAC   copies of 0x4E6E90 (matcher), 0x875430 (tracker), 0x8755C0 (chord-mistake template; ECX = the
-//                       template): RsxrPublishPitch_Target(kind, the entry's [esp+4])
-// Light mid-hooks (the detection path calls these per note; integer-only targets, LIGHT_CALLBACKS in
-// tools/tests/emu_harness.py), converted from naked stubs (frozen at 9c0e44f,
-// tools/tests/test_midhook_features.py). The old stubs kept the entry flags (pushfd / popfd); so does the thunk.
+// Entry dispatch of the publication's function copies. With the ports on, five stock functions run as relocated copies
+// that read the published count or the eight-entry tuning tail. Each entry picks the copy or the trampoline to the
+// original. Registers, flags, stack and x87 state stay as the game left them. Light, called per note.
+//   PUBCL PUBTO         copies of 0x8750C0 (tracker, ECX) and 0x4E58E0 (matcher, ESI)
+//   PUBNL PUBAN PUBAC   copies of 0x4E6E90 (matcher), 0x875430 (tracker), 0x8755C0 (chord template, ECX)
 #include "features/publish/hooks.h"
 #include "model/instrument.h"
 #include "model/slots.h"
@@ -18,7 +12,7 @@
 using RsxrMid::Context;
 
 namespace {
-// 0 (nothing built for this kind): leave the jump alone, the entry replays the stock bytes.
+// 0 means nothing was built for this kind, so the entry replays the stock bytes.
 void JumpTo(Context& c, uintptr_t target) {
     if (target) {
         c.jump = static_cast<uint32_t>(target);
@@ -44,8 +38,7 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PUBTO(Context& c) {
     Entry(c, 1, c.esi);
 }
 
-// PUBWU 0x58E7A2 in the wire update 0x58E790 (EDI = the caller's FretGrid): `mov [ebp+8],6`, the count of wire
-// records it walks, becomes the guitar's built count (4-8) with the ports on. Flags kept.
+// PUBWU 0x58E7A2 in the wire update 0x58E790 turns the wire record count 6 into the guitar's built count.
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_resume_PUBWU = 0;
 
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PUBWU(Context& c) {

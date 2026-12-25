@@ -14,12 +14,11 @@ __declspec(dllexport) uintptr_t g_rsxr_fn_euler = 0;
 __declspec(dllexport) uintptr_t g_rsxr_fn_pegplace = 0;
 __declspec(dllexport) uintptr_t g_rsxr_fn_peglayer = 0;
 __declspec(dllexport) uintptr_t g_rsxr_pegnames = 0;
-__declspec(dllexport) uintptr_t g_rsxr_fn_pegselect = 0;
 }
 
 rsxrhead::State rsxrhead::g_head{};
 
-// The log lines of the PegSet glue (exported: the emulator tests replace it with `ret`).
+// The log lines of the PegSet glue. Exported so the emulator tests can replace it with `ret`.
 extern "C" __declspec(dllexport) __declspec(noinline) void __cdecl Rsxr_HeadLog(const char* fmt, const void* a,
                                                                                 const void* b, const void* c) {
     try {

@@ -3,20 +3,18 @@
 #include <cstdint>
 
 struct RsxrHookTable;
-// X_WORLD, X_ROOT and the ClipFade references (data references, group Core): registration.cpp.
 extern const RsxrHookTable kRsxrSceneHooks;
 
-// The scene-graph reads: SEH-guarded game-memory helpers (read-only, never throw), shared by the
-// native strings, frets, pegs, headstock model, tuner and tuning names.
+// SEH-guarded, read-only game memory helpers that never throw. Shared by the native strings, frets, pegs, headstock,
+// tuner and tuning names.
 
 extern "C" {
-__declspec(dllexport) extern uintptr_t g_rsxr_fn_world;  // X_WORLD 0x411130 cdecl() -> world (render service)
-__declspec(dllexport) extern uintptr_t g_rsxr_fn_root;   // X_ROOT  0x9BD3F0 ECX = entity, (world) ret 4 -> root node
+__declspec(dllexport) extern uintptr_t g_rsxr_fn_world;  // X_WORLD 0x411130, cdecl, returns the world
+__declspec(dllexport) extern uintptr_t g_rsxr_fn_root;   // X_ROOT 0x9BD3F0, ECX = entity, world on the stack, ret 4
 }
 
-// The game's entity calls (refs, never written). Each pointer is defined and registered by the feature whose failure
-// group it belongs to (string7: X_SHOW, X_SETPOS, X_SETROT and X_DETACH; frets: X_SETSCALE; headstock: X_EULER), and
-// the calls below wrap them for every feature.
+// The game's entity calls, never written. Each pointer is registered by the feature whose failure group it belongs
+// to, and the wrappers below serve every feature.
 extern "C" {
 __declspec(dllexport) extern uintptr_t
     g_rsxr_fn_detach;  // X_DETACH  0x7BF1D0 cdecl(entity, detach, flag): Entity_SetSceneDetached
@@ -29,38 +27,35 @@ __declspec(dllexport) extern uintptr_t
 }
 
 namespace rsxrscene {
-// Entity_Show: EAX entity, cdecl(show). Requires a valid entity; does nothing without the resolved callee.
+// Entity_Show, EAX = entity, cdecl(show). Does nothing without the resolved callee.
 void ShowEntity(uint8_t* entity, uint32_t show);
-// Entity_SetTranslation 0x7ADF70: cdecl(entity, &vec3). Requires the resolved callee and a valid entity.
+// Entity_SetTranslation 0x7ADF70, cdecl(entity, &vec3).
 void SetEntityPos(uint8_t* entity, const float* v);
-// Entity_SetRotation 0x7AE1A0: cdecl(entity, &euler in degrees). Requires the resolved callee and a valid entity.
+// Entity_SetRotation 0x7AE1A0, cdecl(entity, &euler in degrees).
 void SetEntityRot(uint8_t* entity, const float* e);
-// Entity_SetScale 0x7AE2C0: EAX = entity, cdecl(float). Requires the resolved callee and a valid entity.
+// Entity_SetScale 0x7AE2C0, EAX = entity, cdecl(float).
 void SetEntityScale(uint8_t* entity, float k);
-// Rnd_Gem_SetScaleTranslate 0x7AFC00 (`fn`, EAX = entity, cdecl scale*, translate*): the gem shader span of an entity.
+// Rnd_Gem_SetScaleTranslate 0x7AFC00, EAX = entity, cdecl(scale*, translate*). Sets the gem shader span of an entity.
 void SetGemSpan(uint8_t* entity, const float* scale, const float* trans, uintptr_t fn);
-// Entity_SetSceneDetached 0x7BF1D0: cdecl(entity, detach, 1). Does nothing without the resolved callee.
+// Entity_SetSceneDetached 0x7BF1D0, cdecl(entity, detach, 1). Does nothing without the resolved callee.
 void DetachEntity(uint8_t* entity, uint32_t detach);
-// X_EULER of a 3x3 rotation, in degrees as Rnd_PegSet_ApplyTransforms 0x59C630 scales it (0x59C67D..0x59C6A5).
-// Requires the resolved callee.
+// X_EULER of a 3x3 rotation, in degrees scaled like Rnd_PegSet_ApplyTransforms 0x59C630 does it.
 void EulerDegrees(const uint8_t* rot, float* e);
-// ClipFade: EAX entity, (manager, seconds, 0, 1), ret 10h. Does nothing without entity, callee or manager.
+// ClipFade, EAX = entity, args (manager, seconds, 0, 1), ret 0x10. Does nothing without entity, callee or manager.
 void FadeEntity(uintptr_t fn, uint8_t* entity, float seconds);
-// Used by features/frets, headstock and strings:
-// the entity's root scene node exactly as Rnd_FindStringBaseShape 0x5996C4..0x5996EE finds it
-// (entity +0D8h bit 0 -> +0DCh, else World_GetEntityRootNode 0x9BD3F0), nullptr if unavailable;
+// The entity's root scene node, found like Rnd_FindStringBaseShape 0x5996C4 does it. That's entity +0xDC if bit 0 of
+// +0xD8 is set, else World_GetEntityRootNode 0x9BD3F0. nullptr if unavailable.
 uint8_t* EntityRoot(uint8_t* entity);
-// whether obj's NiRTTI chain names `kind` (e.g. "NiMesh"); its RTTI and scene-graph name.
+// Whether obj's NiRTTI chain names kind, such as "NiMesh". KindOf and NameOfNode return its RTTI and scene name.
 bool IsKindOf(const void* obj, const char* kind);
 void KindOf(const void* obj, char* out, size_t cap);
 void NameOfNode(const void* obj, char* out, size_t cap);
 }  // namespace rsxrscene
 
-// The game's ClipFade (refs, never written), used by the native strings and pegs (features/strings,
-// features/headstock).
+// The game's ClipFade, never written. Used by the native strings and pegs.
 extern "C" {
-__declspec(dllexport) extern uintptr_t g_rsxr_fade_mgr;  // X_FADEMGR &ClipFade manager (0x1360480)
+__declspec(dllexport) extern uintptr_t g_rsxr_fade_mgr;  // X_FADEMGR, address of the ClipFade manager 0x1360480
 __declspec(dllexport) extern uintptr_t
-    g_rsxr_fn_fadein;  // X_FADEIN  ClipFade_FadeInEntity 0x824E70 (EAX entity; mgr, s, 0, 1) ret 10h
+    g_rsxr_fn_fadein;  // X_FADEIN ClipFade_FadeInEntity 0x824E70, EAX = entity, args (mgr, s, 0, 1), ret 0x10
 __declspec(dllexport) extern uintptr_t g_rsxr_fn_fadeout;  // X_FADEOUT ClipFade_FadeOutEntity 0x825000 (same)
 }

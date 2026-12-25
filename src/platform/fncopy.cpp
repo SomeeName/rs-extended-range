@@ -29,7 +29,7 @@ void AddAt(uint8_t* p, uint32_t add) {
     std::memcpy(p, &v, 4);
 }
 
-// One executable arena for every copy (about 7 KB of code today).
+// One executable arena for every copy, about 10 KB of code.
 uint8_t* g_arena = nullptr;
 uint32_t g_used = 0;
 constexpr uint32_t kArena = 0x10000;
@@ -55,7 +55,7 @@ uint8_t* Take(uint32_t n) {
     return p;
 }
 
-// Exactly `len` fixed hex bytes ("8B 74 BB 04", no wildcards) into out.
+// Exactly `len` fixed hex bytes, no wildcards.
 bool HexBytes(const char* s, int len, uint8_t* out) {
     RsxrPattern p;
     if (!Rsxr_ParsePattern(s, p) || p.bytes.size() != static_cast<size_t>(len)) {
@@ -186,7 +186,7 @@ uint32_t RsxrFn_Fnv(const uint8_t* p, uint32_t n) {
 }
 
 namespace {
-// Adds `add` to every Learn & Play image-address field of the function bytes; false when one runs past them.
+// Adds `add` to every Learn & Play image-address field. False when one runs past the bytes.
 bool AddRelocs(const RsxrFnLp* lp, uint8_t* buf, uint32_t len, uint32_t add) {
     for (int i = 0; lp && i < lp->nRelocs; ++i) {
         if (uint32_t(lp->relocs[i]) + 4 > len) {
@@ -199,7 +199,7 @@ bool AddRelocs(const RsxrFnLp* lp, uint8_t* buf, uint32_t len, uint32_t add) {
     return true;
 }
 
-// The expected bytes of edit `e`: the Learn & Play ones where they differ.
+// The expected bytes of edit `e`, the Learn & Play ones where they differ.
 const char* LpExpect(const RsxrFnLp* lp, const RsxrFnEdit& e) {
     for (int k = 0; lp && k < lp->nEdits; ++k) {
         if (lp->edits[k].off == e.off) {
@@ -230,8 +230,8 @@ void RestoreRelocs(const RsxrFnLp* lp, const RsxrFnSpec& spec, uint8_t* buf, uin
 }  // namespace
 
 namespace {
-// The overlay of `spec` on Learn & Play (nullptr on September 2022) and the checked entry address. Callers pass the
-// generated (2022) address; on Learn & Play that means the overlay's address. An error message, or nullptr.
+// The Learn & Play overlay of `spec` and the checked entry address. Callers pass the 2022 address. Returns an error
+// message or nullptr.
 const char* LiveAddress(const RsxrFnSpec& spec, uintptr_t& live, const RsxrFnLp*& lp) {
     const uintptr_t delta = RsxrBuild_Delta();
 
@@ -258,7 +258,7 @@ bool RsxrFn_Build(const RsxrFnSpec& spec, uintptr_t live, uintptr_t* copy, uintp
 
         return false;
     };
-    // Learn & Play: the overlay's address, hash and changed edit bytes; image addresses at the preferred base in `buf`
+    // Learn & Play uses the overlay's address, hash and edit bytes. `buf` has image addresses at the preferred base
     // until the edits are done.
     const uint32_t delta = static_cast<uint32_t>(RsxrBuild_Delta());
     const RsxrFnLp* lp = nullptr;

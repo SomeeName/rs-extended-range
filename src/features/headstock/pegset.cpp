@@ -1,15 +1,10 @@
 #include "features/headstock/pegset.h"
 #include "features/colours/colours.h"
 #include "platform/spinlock.h"
-#include <cctype>
 #include <cstring>
 #include <intrin.h>
 
-// The PegSet logic: the native layout, the load counts, the load queue and the colours. Values only, no
-// game call, so the unit tests and the emulator run it (no Win32 call and no C++ exception frame on the PSC1 / PSL2
-// paths).
-
-// ---- the native layout and the load counts ----
+// The PegSet logic without game calls, so the unit tests and the emulator can run it.
 
 void rsxrhead::InitTail(uint8_t* ps) {
     uint8_t colours[kStockSlots][kColourStride];
@@ -62,8 +57,18 @@ unsigned rsxrhead::ReadyCount(uint8_t* ps) {
     return n;
 }
 
+bool rsxrhead::LocatorsPlaced(const float (*pos)[3], int n) {
+    for (int s = 1; s < n; ++s) {
+        if (std::memcmp(pos[s], pos[0], sizeof pos[0]) != 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 bool rsxrhead::InLineStep(const float (*pos)[3], int n, float step[3]) {
-    constexpr float kTolerance = 0.15f;  // of the step length: the stock frames' pegs are evenly spaced
+    constexpr float kTolerance = 0.15f;  // of the step length, stock pegs are evenly spaced
 
     if (n < 2) {
         return false;
@@ -113,8 +118,6 @@ unsigned rsxrhead::LoadedCounts(uint8_t* ps) {
     return count;
 }
 
-// ---- the load queue (PSL2 producer, N5 consumer) ----
-
 long rsxrhead::LoadRing::Reserve() {
     return _InterlockedIncrement(&reserve_) - 1;
 }
@@ -138,7 +141,7 @@ rsxrhead::LoadRing::Result rsxrhead::LoadRing::Pop(LoadRec& out) {
         return Empty;
     }
 
-    if (reserve - done_ > 8) {  // the producers lapped the ring: skip to the oldest survivor
+    if (reserve - done_ > 8) {  // the producers lapped the ring, skip to the oldest survivor
         dropped_ += reserve - 8 - done_;
         done_ = reserve - 8;
     }
@@ -157,7 +160,7 @@ rsxrhead::LoadRing::Result rsxrhead::LoadRing::Pop(LoadRec& out) {
             return Dropped;
         }
 
-        // reserved, payload not published yet: retry next frame
+        // reserved but not published yet, retry next frame
         return Empty;
     }
 
@@ -167,8 +170,6 @@ rsxrhead::LoadRing::Result rsxrhead::LoadRing::Pop(LoadRec& out) {
 
     return Got;
 }
-
-// ---- colours and node names ----
 
 bool rsxrhead::NamedColour(const uint8_t* mgr, uint32_t player, const float* fxRgb, float out[3]) {
     if (!mgr || player >= 2) {
@@ -195,9 +196,8 @@ bool rsxrhead::NamedColour(const uint8_t* mgr, uint32_t player, const float* fxR
         out[i] = fxRgb[mode * 3 + i] * k;
     }
 
-    // The peg highlight pass 0x543150 draws this RGB times 2 (times ClipFade): a channel above kPegPeak
-    // saturates there and the glow changes hue (00C68E at k = 1 became cyan). Scale the whole colour down
-    // instead. The stock named colours logged in game peak at 0.5 (0.5/0.25/0, 0/0.5/0.208).
+    // The highlight pass 0x543150 draws this RGB times 2, so a channel above kPegPeak saturates and the hue changes.
+    // Scale the whole color down instead. The stock named colors peak at 0.5.
     if (const float m = mx(out); m > kPegPeak) {
         for (int i = 0; i < 3; ++i) {
             out[i] *= kPegPeak / m;
@@ -205,21 +205,4 @@ bool rsxrhead::NamedColour(const uint8_t* mgr, uint32_t player, const float* fxR
     }
 
     return true;
-}
-
-bool rsxrhead::IsTunerNode(const char* name) {
-    if (!name) {
-        return false;
-    }
-
-    char low[48];
-    size_t i = 0;
-
-    for (; name[i] && i + 1 < sizeof low; ++i) {
-        low[i] = char(std::tolower(static_cast<unsigned char>(name[i])));
-    }
-
-    low[i] = 0;
-
-    return std::strstr(low, "arrow") || std::strstr(low, "letter");
 }

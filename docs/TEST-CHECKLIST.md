@@ -61,11 +61,12 @@ Run it first, and do not repeat those checks here.
     seventh string's color (not grey or white) and the glow in sync with the selected tuner peg.
 14. **Custom string colors off**: expect the stock string colors and `string6_color` for string 7.
 15. **ExtendedRange=on**: RSMods changes need a game restart.
-    - With `[color] rsmods_extended_range=1`, expect low B `00C68E` in both color modes. In custom mode this needs
-      a valid `string0_CB`.
+    - With `[color] rsmods_extended_range=1`, expect low B `00C68E` in both color modes. Custom mode uses
+      `string0_CB`, or `C12A2A` when the key is missing.
     - Set it to `0` in the overlay. Expect `string6_color` and `string6_color_cb`, with the saved values unchanged.
 16. **Pure red low E** (for example `800000`, custom colors): expect a bright red glow outline when the
-    low E is active. The log has `colour: RSMods custom glow correction=1`.
+    low E is active. The log has `colour: RSMods custom glow correction=1`. Versions after RSMods 2.0 make this glow
+    themselves, and the mod must leave it as it is.
 17. **Rainbow colors**: check that strings, colorblind mode, pegs and fret numbers take the right colors.
 
 ## CDLC enabler and plain PSARC

@@ -1,4 +1,4 @@
-// Logic of the alternate-arrangement list (arrangements.h): no game addresses, no registers.
+// Logic of the alternate arrangement list, without game access.
 #include "features/arrangements/arrangements.h"
 #include <cstdio>
 #include <cstring>

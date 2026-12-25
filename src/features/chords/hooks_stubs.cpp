@@ -1,20 +1,14 @@
-// The chord frame's string-axis span: the naked stub B2 (sites.json), exported with its link variables so
-// tools/tests/test_emu.py can run it in Unicorn. B1 (marks the frames after Rnd_GemGeom_Ctor) is a C++ mid-hook in
-// hooks_frames.cpp.
+// The naked stub B2 for the chord frame span, exported with its link variables for tools/tests/test_emu.py.
 #include "features/chords/chords.h"
 #include <cstdint>
 
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_target_B2 = 0;
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_fn_sst = 0;
 
-// B2 - the call of Rnd_GemGeom_ApplySpan 0x7AEE80 at 0x7A91E4 in Rnd_GemGeom_Build (ECX = component
-// +20h vec3, EDX = +2Ch vec3, [esp+4] = the model entity, caller cleans; EDI = component; x87 empty).
-// A component B1 marked gets the stock span scale/translation plus the frame's string-axis scale
-// (RsxrChord_BoxScale fills g_rsxr_box_scale / g_rsxr_box_trans), set with the stock
-// Rnd_Gem_SetScaleTranslate 0x7AFC00 (EAX = entity; X_SST) and the entity's vfunc +8, exactly as
-// ApplySpan does. Everything else: stock ApplySpan.
-// Stays asm: replaces the callee with calls of game functions in their own conventions (X_SST takes EAX; the vfunc),
-// which a C++ callback cannot make.
+// B2 - the call of Rnd_GemGeom_ApplySpan 0x7AEE80 at 0x7A91E4 in Rnd_GemGeom_Build (ECX = component +0x20 vec3,
+// EDX = +0x2C vec3, [esp+4] = model entity, caller cleans, EDI = component, x87 empty). A marked component gets the
+// span from RsxrChord_BoxScale, set with Rnd_Gem_SetScaleTranslate 0x7AFC00 (EAX = entity) and the entity's vfunc +8.
+// Other components get the stock ApplySpan. Stays asm because X_SST takes EAX, which a C++ callback cannot pass.
 extern "C" __declspec(dllexport) float g_rsxr_box_scale[3] = {1.0f, 1.0f, 1.0f};
 extern "C" __declspec(dllexport) float g_rsxr_box_trans[3] = {0.0f, 0.0f, 0.0f};
 

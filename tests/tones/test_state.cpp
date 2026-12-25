@@ -13,6 +13,9 @@ extern "C" uintptr_t g_rsxr_tone_context;
 extern "C" void Rsxr_Mid_ToneAutoBefore(RsxrMid::Context&);
 extern "C" void Rsxr_Mid_ToneAutoAfter(RsxrMid::Context&);
 extern "C" void Rsxr_Mid_ToneLoad(RsxrMid::Context&);
+extern "C" void Rsxr_Mid_ToneOtherBefore(RsxrMid::Context&);
+extern "C" void Rsxr_Mid_ToneOtherAfter(RsxrMid::Context&);
+extern "C" void Rsxr_Mid_ToneRefreshAfter(RsxrMid::Context&);
 
 namespace {
 uint32_t g_objects[8]{}, g_players[8]{}, g_calls = 0;
@@ -53,10 +56,73 @@ size_t Lines(const char* text) {
 
     return count;
 }
+
+// One loaded song with the tones E and F and a tone event list, played by player 0.
+struct ExtendedSession {
+    static constexpr rsxrtones::Identity kId{0xBCDEF, 2, 3, 4};
+
+    struct Event {
+        float time;
+        uint32_t id;
+    };
+
+    rsxrtest::Restore<uintptr_t> tones{g_rsxr_tones}, apply{g_rsxr_tone_apply}, managerRef{g_rsxr_tone_manager};
+    tonetest::Node attributes, keyE{"echo"}, keyF{"foxtrot"}, base, toneA, toneE, toneF;
+    uint32_t manager = 0x1234;
+    uint32_t nodes[2] = {tonetest::Addr(&toneE), tonetest::Addr(&toneF)};
+    uint32_t collection[6]{};
+    std::array<uint32_t, 256> session{};
+    std::array<uint32_t, 64> song{};
+    std::vector<Event> events{{1.0f, 0}, {2.0f, 4}, {3.0f, 5}};
+
+    ExtendedSession() {
+        g_rsxr_tones = 1;
+        g_rsxr_tone_apply = g_applyObject.Entry();
+        g_rsxr_tone_manager = tonetest::Addr(&manager);
+        attributes.members["Tone_E"] = &keyE;
+        attributes.members["Tone_F"] = &keyF;
+        toneE.members["Key"] = &keyE;
+        toneF.members["Key"] = &keyF;
+        collection[4] = tonetest::Addr(nodes);
+        collection[5] = collection[4] + sizeof nodes;
+        session[0x78 / 4] = Song();
+        session[0x228 / 4] = tonetest::Addr(&base);
+        session[0x22C / 4] = tonetest::Addr(&toneA);
+        std::memcpy(session.data() + 0x68 / 4, kId.data(), sizeof kId);
+        song[0xDC / 4] = tonetest::Addr(events.data());
+        song[0xE0 / 4] = song[0xDC / 4] + static_cast<uint32_t>(events.size() * sizeof(Event));
+        rsxrtones::Capture(tonetest::Addr(&attributes), tonetest::Addr(collection), kId);
+        RsxrTones_SongLoaded(Song(), true);
+        g_calls = 0;
+    }
+
+    ~ExtendedSession() {
+        rsxrtones::Capture(0, 0, kId);
+        RsxrTones_SongLoaded(Song(), false);
+        rsxrtones::Handle(tonetest::Addr(session.data()), false, 0, false);  // drops the last playback state
+    }
+
+    uint32_t Song() const { return tonetest::Addr(song.data()); }
+
+    // 0x7DF400 (session, force) returned while the song stood at `time`. The object applied last, 0 for none.
+    uint32_t Refresh(float time, uint32_t force) {
+        uint32_t stack[7]{};
+        RsxrMid::Context c{};
+
+        g_calls = 0;
+        std::memcpy(session.data() + 0x3B4 / 4, &time, sizeof time);
+        c.esp = tonetest::Addr(stack);
+        stack[5] = tonetest::Addr(session.data());
+        stack[6] = force;
+        Rsxr_Mid_ToneRefreshAfter(c);
+
+        return g_calls == 1 ? g_objects[0] : 0;
+    }
+};
 }  // namespace
 
 TEST(tone_names_use_the_manifest_string_accessor) {
-    // 0x8899F0 reads virtual +60h. +64h is intentionally absent from this fixture.
+    // 0x8899F0 reads virtual +0x60. +0x64 is left out of this fixture on purpose.
     tonetest::Node attributes, key("Cleanalt");
     char text[256]{};
 
@@ -80,7 +146,7 @@ TEST(tone_load_hook_resolves_attributes_from_the_parent_arrangement) {
     attributes.members["Tone_E"] = &echo;
     attributes.members["Tone_F"] = &foxtrot;
     context.ebp = tonetest::Addr(frame.data()) + 0x3A0;
-    frame[0x3AC / 4] = tonetest::Addr(&parent);  // [EBP+0Ch] is the parent, as at 0x56774C
+    frame[0x3AC / 4] = tonetest::Addr(&parent);  // [EBP+0x0C] is the parent, as at 0x56774C
     std::memcpy(frame.data(), id.data(), sizeof id);
     std::memcpy(reinterpret_cast<uint8_t*>(session.data()) + 0x68, id.data(), sizeof id);
     session[0x78 / 4] = song;
@@ -203,7 +269,7 @@ TEST(tone_state_requires_native_sng_and_discards_replaced_manifest_data) {
     RsxrTones_SongLoaded(song, false);
     CHECK(!rsxrtones::Handle(address, true, 4, false));
     RsxrTones_SongLoaded(song, true);
-    CHECK(rsxrtones::Handle(address, true, 4, false));  // missing definition is owned/rejected, never a stock ID
+    CHECK(rsxrtones::Handle(address, true, 4, false));  // a missing definition is owned and rejected, never a stock ID
     CHECK(rsxrtones::Handle(address, true, 5, false));  // F must not become the stock sentinel
     CHECK(rsxrtones::Handle(address, true, 1000, false));
     RsxrTones_SongLoaded(song, false);
@@ -308,7 +374,7 @@ TEST(toneplan_playback_honours_replacement_and_reset_without_a_new_timeline_id) 
     attributes.members["Tone_E"] = &key;
     original.members["Key"] = &key;
     edited.members["Key"] = &key;
-    replacement.members["Key"] = &key;  // same Key, different object: still must reapply
+    replacement.members["Key"] = &key;  // same Key, different object, must still reapply
     collection[4] = tonetest::Addr(&node);
     collection[5] = collection[4] + 4;
     session[0x78 / 4] = song;
@@ -353,4 +419,56 @@ TEST(toneplan_playback_honours_replacement_and_reset_without_a_new_timeline_id) 
     rsxrtones::Capture(0, 0, id);
     CHECK(!rsxrtones::Handle(address, true, 0, false));
     CHECK_EQ(original.refs, 0u);
+}
+
+TEST(tone_refresh_applies_the_tone_of_the_last_event_before_the_song_time) {
+    ExtendedSession s;
+
+    CHECK_EQ(s.Refresh(2.5f, 0), 0u);  // without force the stock call has set the tone
+    CHECK_EQ(s.Refresh(0.5f, 1), tonetest::Addr(&s.base));
+    CHECK_EQ(s.Refresh(1.5f, 1), tonetest::Addr(&s.toneA));
+    CHECK_EQ(s.Refresh(2.0f, 1), tonetest::Addr(&s.toneA));  // an event counts after its time, as in 0x559DB0
+    CHECK_EQ(s.Refresh(2.5f, 1), tonetest::Addr(&s.toneE));
+    CHECK_EQ(s.Refresh(2.5f, 1), tonetest::Addr(&s.toneE));  // again, because the stock call may have changed it
+    CHECK_EQ(s.Refresh(9.0f, 1), tonetest::Addr(&s.toneF));
+
+    s.song[0xE0 / 4] -= 4;  // not a whole number of events
+    CHECK_EQ(s.Refresh(9.0f, 1), 0u);
+}
+
+TEST(tone_seek_applies_the_tone_again_and_the_timeline_does_not) {
+    ExtendedSession s;
+    uint32_t raw = 4, stack[7]{};
+    RsxrMid::Context c{};
+
+    c.esp = tonetest::Addr(stack);
+    c.esi = c.ebx = tonetest::Addr(s.session.data());
+    c.eax = 1;
+    stack[6] = tonetest::Addr(&raw);
+
+    for (const uint32_t calls : {1u, 2u}) {
+        raw = 4;
+        Rsxr_Mid_ToneOtherBefore(c);
+        Rsxr_Mid_ToneOtherAfter(c);
+        CHECK_EQ(g_calls, calls);
+        CHECK_EQ(g_objects[calls - 1], tonetest::Addr(&s.toneE));
+        CHECK_EQ(raw, rsxrtones::kInvalid);
+    }
+
+    raw = 4;
+    Rsxr_Mid_ToneAutoBefore(c);
+    Rsxr_Mid_ToneAutoAfter(c);
+    CHECK_EQ(g_calls, 2u);
+    CHECK_EQ(raw, rsxrtones::kInvalid);
+}
+
+TEST(tone_rejected_id_names_no_override_slot) {
+    ExtendedSession s;
+    const Logging logging;
+
+    CHECK(rsxrtones::Handle(tonetest::Addr(s.session.data()), true, 1000, false));
+    CHECK_EQ(Lines("id=1000 key='' rejected"), size_t(1));
+    CHECK_EQ(Lines("override slot="), size_t(0));
+    CHECK(rsxrtones::Handle(tonetest::Addr(s.session.data()), true, 10, false));  // K is a slot without a tone
+    CHECK_EQ(Lines("override slot=K key='' none"), size_t(1));
 }

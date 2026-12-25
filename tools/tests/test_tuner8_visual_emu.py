@@ -16,16 +16,18 @@ pytestmark = [
 ]
 
 OPEN = [40, 45, 50, 55, 59, 64, 35, 30]
+BASS_OPEN = [28, 33, 38, 43, 23, 48, 35, 30]  # E A D G, low B, high C
 OFFS = [0] * 8
 
 
-def machine(native, n, fields=None, gs=None, pegs=None, arrays=None, stock_count=None):
+def machine(native, n, fields=None, gs=None, pegs=None, arrays=None, stock_count=None, bass=False):
     m = h.Machine(native)
     m.session(
         n,
         fields or {},
         arrays or h.arrays_for(OPEN, OFFS),
         stock_count=stock_count if stock_count is not None else min(n, 6),
+        bass=bass,
     )
     h.with_world(m, gs if gs is not None else n, pegs if pegs is not None else n)
     m.effects[0x498AC0] = h.spawn_effect
@@ -50,8 +52,8 @@ def pair(fid, n, regs, stack=(), fields=None, ret=None, gs=None, pegs=None, arra
     return out
 
 
-def native_run(fid, n, regs, stack=(), fields=None, ret=None, gs=None, pegs=None, arrays=None):
-    m = machine(True, n, fields, gs, pegs, arrays, stock_count=6)
+def native_run(fid, n, regs, stack=(), fields=None, ret=None, gs=None, pegs=None, arrays=None, bass=False):
+    m = machine(True, n, fields, gs, pegs, arrays, stock_count=6, bass=bass)
     calls = m.run(
         fid,
         {k: (h.SESSION if v == "S" else v) for k, v in regs.items()},
@@ -117,22 +119,46 @@ def test_letters_match_stock(n):
     pair("TS8LET", n, {"esi": "S"})
 
 
+SHARP = 0xBC6B5D41  # the sharp sign's model
+SHARPS = (1, 3, 6, 8, 10)
+
+
+def letters(calls):
+    return [c[2][0] for c in calls if c[0] == SPAWN]
+
+
+def capitals(m, midis):
+    """The models of the capital letters (and sharps) of these notes."""
+    table = struct.unpack("<12I", m.read(0x12ED108, 48))
+    out = []
+    for midi in midis:
+        out.append(table[midi % 12])
+        if midi % 12 in SHARPS:
+            out.append(SHARP)
+    return out
+
+
 @pytest.mark.parametrize("n", [7, 8])
 def test_letters_for_every_string(n):
     m, calls = native_run("TS8LET", n, {"esi": h.SESSION})
-    ltab = struct.unpack("<12I", m.read(0x12ED108, 48))
-    hashes = [c[2][0] for c in calls if c[0] == SPAWN]
-    want = []
-    for s in range(n):
-        # The top string's letter is the stock lowercase variant when off[0] == off[5] (0x5B1858).
-        want.append(None if s == 5 else ltab[OPEN[s] % 12])
-        if OPEN[s] % 12 in (1, 3, 6, 8, 10):
-            want.append(0xBC6B5D41)  # the sharp sign
-    assert len(hashes) == len(want)
-    assert all(w is None or w == g for w, g in zip(want, hashes))
-    assert hashes[6] == ltab[11]  # string 6: B
+    hashes = letters(calls)
+    want = capitals(m, OPEN[:n])
+    # The high e gets the stock lowercase letter when off[0] == off[5] (0x5B1858).
+    small_e = letters(machine(False, 6).run("TS8LET", {"esi": h.SESSION}))[5]
+    assert small_e != want[5]
+    want[5] = small_e
+    assert hashes == want
     for s in range(n):
         assert tail(m, 0x2E8, s, 8) != 0x30000000 + 0x100 * s + 1  # a new letter entity in the tail
+
+
+@pytest.mark.parametrize("n", [5, 6])
+@pytest.mark.parametrize("down", [0, 2])
+def test_bass_letters_are_all_capitals(n, down):
+    # The rule for a guitar's high e must not reach the high C of a six-string bass.
+    midis = [v - down for v in BASS_OPEN]
+    m, calls = native_run("TS8LET", n, {"esi": h.SESSION}, arrays=h.arrays_for(midis, [-down] * 8), bass=True)
+    assert letters(calls) == capitals(m, midis[:n])
 
 
 @pytest.mark.parametrize("n", [4, 6])

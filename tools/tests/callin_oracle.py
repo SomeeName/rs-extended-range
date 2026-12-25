@@ -28,19 +28,17 @@ from unicorn.x86_const import (
     UC_X86_REG_FPCW,
     UC_X86_REG_FPSW,
     UC_X86_REG_FPTAG,
-    UC_X86_REG_ST0,
     UC_X86_REG_XMM0,
     UC_X86_REG_XMM7,
 )
 
-from emu_harness import ALL_REGS, CALLINS, CODE, RET_MAGIC, STACK, TEB, TEXT_VA, Emu, callin_entry, game_text
+from emu_harness import ALL_REGS, CODE, RET_MAGIC, STACK, TEB, TEXT_VA, Emu, callin_entry, game_text
 from midhook_oracle import (
     DEFAULT_REGS,
     DIRTY_XMM,
     EBP,
     ESP,
     FLAG_PATTERNS,
-    FROZEN,
     HELPER_AT,
     MISALIGN,
     flags_dead_at,
@@ -97,10 +95,6 @@ class Spec:
     # helpers the DLL does not export (the frozen fixups name them, freeze_stubs.py --map/--local): name -> the callback
     # whose one direct call to a non-exported function is it
     local: dict = field(default_factory=dict)
-
-    @property
-    def light(self) -> bool:  # as the C++ definition declares it (emu_harness.CALLINS)
-        return CALLINS[self.name][1] == 1
 
 
 @dataclass
@@ -211,7 +205,7 @@ class Machine:
             flags=uc.reg_read(UC_X86_REG_EFLAGS) & FLAGS,
             fpu=(uc.reg_read(UC_X86_REG_FPSW), uc.reg_read(UC_X86_REG_FPCW), uc.reg_read(UC_X86_REG_FPTAG)),
             xmm=(uc.reg_read(UC_X86_REG_XMM0), uc.reg_read(UC_X86_REG_XMM7)),
-            st0=uc.reg_read(UC_X86_REG_ST0),  # an x87 result (the glow read's `fld`)
+            st0=emu.x87(0),  # an x87 result (the glow read's `fld`)
             stack=emu.read(final, esp + LIVE - final) if final <= esp + LIVE else b"",
             frame=emu.read(EBP - 0x100, 0x200),  # the copy's game frame (EBP-relative slots)
             writes={a: v for a, v in self.writes.items() if not STACK <= a < STACK + 0x100000},
@@ -235,13 +229,23 @@ def diff(spec: Spec, want: dict, got: dict, flags_in: int) -> list[str]:
 
 def matrix(specs: dict, which: str) -> list:
     """(spec name, case id) pairs: every case for "old", the six-string cases for "stock"."""
+    for name, (_, cases) in specs.items():  # `check` finds a case by its id
+        ids = [c.id for c in cases]
+        assert len(set(ids)) == len(ids), f"{name}: two cases share an id"
     return [(n, c.id) for n, (s, cases) in specs.items() for c in cases if which == "old" or (c.stock and s.stock_va)]
+
+
+def machine_of(machines: dict, spec: Spec) -> Machine:
+    """The machine of `spec`, built once per test module (`machines`)."""
+    if spec.name not in machines:
+        machines[spec.name] = Machine(spec)
+    return machines[spec.name]
 
 
 def check(machines: dict, specs: dict, name: str, case_id: str, against: str):
     spec, cases = specs[name]
     case = next(c for c in cases if c.id == case_id)
-    machine = machines.setdefault(name, Machine(spec))
+    machine = machine_of(machines, spec)
     for flags in FLAG_PATTERNS:
         for misalign in MISALIGN:
             want = machine.run(against, case, flags, misalign)
@@ -251,6 +255,3 @@ def check(machines: dict, specs: dict, name: str, case_id: str, against: str):
 
 def flags_dead(spec: Spec) -> bool:
     return flags_dead_at(spec.stock_va + spec.length)
-
-
-__all__ = ["FROZEN", "Case", "Machine", "Spec", "build_callin", "check", "flags_dead", "matrix"]

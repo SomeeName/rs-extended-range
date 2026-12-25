@@ -1,5 +1,4 @@
-// Chord glue: the 7-string arrangement state (S4) and the chord frame span (B1/B2 callbacks, the B2 stub is in
-// hooks_stubs.cpp); reads [chords] wide_misses.
+// Chord arrangement state (S4), the chord frame span callbacks of B1 and B2, and [chords] wide_misses.
 #include "features/chords/chords.h"
 #include "features/frets/frets.h"
 #include "features/nslot/nslot.h"
@@ -12,17 +11,16 @@
 #include <windows.h>
 #include <cmath>
 
-extern "C" uintptr_t g_rsxr_fn_sst;  // X_SST (hooks_stubs.cpp)
+extern "C" uintptr_t g_rsxr_fn_sst;  // X_SST
 
 namespace {
-constexpr int kFrameAxis = 1;  // the frame model's string axis (y; the former [chords] frame_axis default)
+constexpr int kFrameAxis = 1;  // the frame model's string axis (y)
 constexpr int kMarks = 32;
 
-// A chord frame that B1 marked for B2.
 struct BoxMark {
-    const void* geom;    // the frame's geometry, nullptr once B2 used the mark
-    const void* guitar;  // the Rnd_Guitar the marked frame is drawn for
-    uint8_t top;         // the string the marked frame reaches: the instrument's last (bass: 6)
+    const void* geom;  // nullptr once B2 used the mark
+    const void* guitar;
+    uint8_t top;  // the instrument's last string (bass: 6)
 };
 
 // The chord frame state: a ring of the last kMarks marks and the cap of B2's log lines.
@@ -34,9 +32,8 @@ struct BoxState {
 
 BoxState g_box = {};
 
-// The guitar of the highway `player` and the string its chord frames reach, or -1 when the instrument is not extended.
-// A 7/8-string guitar: up to its last string (6 / 7), whatever strings the chord uses. A 5/6-string bass: low B .. G /
-// high C (B2 with top 6: the low B one lane beyond string 0; frets: the high C beyond the G).
+// The highway's guitar and the last string its chord frames reach, or -1 for a stock instrument.
+// A 5/6-string bass returns 6. Its low B lies one lane beyond string 0 and its high C beyond the G.
 int FrameTop(const void* player, const void** guitarOut) {
     const void* guitar = nullptr;
     const uint8_t* info = nullptr;
@@ -49,7 +46,7 @@ int FrameTop(const void* player, const void** guitarOut) {
     }
 
     const bool bass = rsxr::IsBassKind(kind) && rsxr::IsExtendedBass(count);
-    // Every enlarged guitar up to the patched slot count (eight strings need the native chord loops).
+    // Eight strings need the native chord loops.
     const bool seven = !rsxr::IsBassKind(kind) && count > rsxr::kStockGuitarStrings && count <= rsxr::kMaxGuitarSlots &&
                        (count == rsxr::kStockGuitarStrings + 1 || g_rsxr_native_chordloops);
     if (!seven && !bass) {
@@ -78,9 +75,9 @@ void RsxrChord_OnSong() {
     }
 }
 
-// The startup value; settings.cpp's ApplyMisses only runs on later live changes (RsxrSet_Commit).
+// The startup value. ApplyMisses in settings.cpp only handles later live changes.
 void RsxrChord_Configure() {
-    g_rsxr_match_misses = static_cast<uintptr_t>(RsxrSet_Int("chords.wide_misses"));  // the table's range: 0-2
+    g_rsxr_match_misses = static_cast<uintptr_t>(RsxrSet_Int("chords.wide_misses"));  // range 0-2
     RsxrLog("config: [chords] wide_misses=%d (seven/eight-note chords may miss up to %d notes on any string; 5/6-note "
             "chords one and 2-4-note chords none, as in stock)",
             int(g_rsxr_match_misses), int(g_rsxr_match_misses));
@@ -96,15 +93,13 @@ void RsxrChord_StartLoops(bool nativeStrings) {
 
 // ---------------------------------------------------------------- chord frame span (game thread)
 
-// Nothing in here can throw a C++ exception (the reads go through Rsxr_SafeCopy, which only uses SEH), so it has no
-// try block.
+// No try block needed. The reads use Rsxr_SafeCopy, which only uses SEH.
 extern "C" void __cdecl RsxrChord_OnBoxGeom(void* geom, const void* chordObj, const void* player) {
     if (!geom || !chordObj || !player) {
         return;
     }
 
-    // Every chord frame of an extended instrument covers the whole instrument, like the stock frame covers the
-    // stock one: B2 derives its span from the lane positions.
+    // Every frame of an extended instrument covers the whole instrument. B2 derives the span from the lanes.
     const void* guitar = nullptr;
     const int top = FrameTop(player, &guitar);
 
@@ -161,8 +156,7 @@ extern "C" int __cdecl RsxrChord_BoxScale(const void* geom) {
         g_rsxr_box_trans[0] = 0.0f;
         g_rsxr_box_trans[1] = 0.0f;
         g_rsxr_box_trans[2] = (-v1[1] + -v2[1]) * 0.5f;
-        // The frame's extent (origin edge at the model's 0, growing towards the lanes) in model units: scale about
-        // the origin edge, then translate (HYPOTHESIS: model +axis = the direction the frame extends).
+        // Scale about the frame's origin edge, then translate. HYPOTHESIS: model +axis is where the frame extends.
         g_rsxr_box_scale[kFrameAxis] *= fit.scale;
         g_rsxr_box_trans[kFrameAxis] += fit.shift;
 
@@ -184,10 +178,8 @@ extern "C" int __cdecl RsxrChord_BoxScale(const void* geom) {
     }
 }
 
-// BA1 / BA2: an accent piece (the upright edge at either end fret of an accented chord, also on repeats) was placed.
-// Its model has the stock six-string height like the frame, so it gets the frame's string-axis span. HYPOTHESIS: the
-// piece is drawn with the gem shader that Rnd_Gem_SetScaleTranslate drives and has the frame's string axis (y) and
-// origin edge; to be checked in the game.
+// BA1 / BA2: an accent piece, the upright edge at either end fret of an accented chord, was placed. It has the
+// frame's six-string height, so it gets the frame's span. HYPOTHESIS: it uses the gem shader and the frame's y axis.
 extern "C" void __cdecl RsxrChord_OnAccentPiece(void* entity, const void* player) {
     if (!entity || !player || !g_rsxr_fn_sst) {
         return;

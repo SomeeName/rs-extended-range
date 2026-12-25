@@ -115,7 +115,7 @@ def test_every_target_tuning_caller_is_classified():
             rets.add(va + 5)
     known = set(_mode_entries()) | set(LEFT_OUT) | set(_tuner_menu()) | {SONG_SELECT}
     assert rets, "no call to 0x5B6030 found"
-    assert rets <= known, sorted(hex(r) for r in rets - known)
+    assert rets == known, f"not classified: {[*map(hex, rets - known)]}, no longer callers: {[*map(hex, known - rets)]}"
 
 
 def test_0x742270_is_only_the_tuner_cancel_handler():

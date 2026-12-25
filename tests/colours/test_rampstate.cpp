@@ -27,7 +27,7 @@ struct Capturing {
     ~Capturing() { RsxrLog_SetSink(nullptr); }
 };
 
-// Distinct fake texture pointers: compared, never dereferenced.
+// Fake texture pointers, compared but never dereferenced.
 void* Tex(uintptr_t i) {
     return reinterpret_cast<void*>(0x10000000u + i * 0x100u);
 }
@@ -55,7 +55,7 @@ TEST(repaint_all_sends_painted_ramps_back_to_pending_only) {
     CHECK_EQ(RsxrCand_RepaintAll(), 2u);
     CHECK(RsxrCand_Find(Tex(1))->state == RsxrCandState::Pending);
     CHECK(RsxrCand_Find(Tex(2))->state == RsxrCandState::Pending);
-    CHECK(RsxrCand_Find(Tex(3))->state == RsxrCandState::Refused);  // left as it is: no new colours help
+    CHECK(RsxrCand_Find(Tex(3))->state == RsxrCandState::Refused);  // no new colors help
     CHECK(RsxrCand_Find(Tex(4))->state == RsxrCandState::Busy);     // the render thread owns it
     CHECK_EQ(RsxrCand_RepaintAll(), 0u);
     RsxrCand_ResetForTests();
@@ -128,7 +128,7 @@ TEST(log_stats_line_format) {
     RsxrCand_ResetForTests();
 }
 
-// Batch B review: stale entries must leave the table (no match after address reuse, no exhaustion by re-walks).
+// Stale entries must leave the table, so nothing matches after address reuse and re-walks can't exhaust it.
 TEST(cand_retire_frees_the_slot) {
     RsxrCand_ResetForTests();
     RsxrCand_Add(Tex(1), RsxrFamily::Note, "n", 0x1000);
@@ -138,14 +138,14 @@ TEST(cand_retire_frees_the_slot) {
     RsxrCand* a = RsxrCand_Find(Tex(2));
 
     CHECK(a && a->obj == 0x2000);
-    CHECK(!RsxrCand_Retire(a, Tex(3), false));  // another pointer: not this entry
+    CHECK(!RsxrCand_Retire(a, Tex(3), false));
     CHECK(RsxrCand_Retire(a, Tex(2), false));
-    CHECK(RsxrCand_Find(Tex(2)) == nullptr);  // never matches again
-    // The retired slot is reused: the table never grows past live entries + 1.
+    CHECK(RsxrCand_Find(Tex(2)) == nullptr);
+    // The retired slot is reused, so the table never grows past live entries + 1.
     CHECK_EQ(RsxrCand_Add(Tex(4), RsxrFamily::Note, "n4", 0x4000), 1);
     CHECK(RsxrCand_Find(Tex(4)) && RsxrCand_Find(Tex(4))->state == RsxrCandState::Pending);
     CHECK_EQ(RsxrCand_Count(), 2);
-    // A painted entry holds no reference: the worker retires it at once (slot 0 reused next).
+    // A painted entry holds no reference, so the worker retires it at once.
     CHECK(RsxrCand_Retire(RsxrCand_Find(Tex(1)), Tex(1), false));
     CHECK_EQ(RsxrCand_Add(Tex(5), RsxrFamily::Note, "n5", 0x5000), 0);
     RsxrCand_ResetForTests();
@@ -158,17 +158,17 @@ TEST(cand_claim_is_exclusive_and_blocks_retire) {
 
     CHECK(c && RsxrCand_Claim(c, Tex(1)));
     CHECK(c->state == RsxrCandState::Busy);
-    CHECK(!RsxrCand_Claim(c, Tex(1)));          // already busy
+    CHECK(!RsxrCand_Claim(c, Tex(1)));
     CHECK(!RsxrCand_Retire(c, Tex(1), false));  // the worker cannot retire it while busy
     c->state = RsxrCandState::Retry;
-    CHECK(RsxrCand_Claim(c, Tex(1)));  // Retry can be claimed again
+    CHECK(RsxrCand_Claim(c, Tex(1)));
     c->state = RsxrCandState::Refused;
-    CHECK(!RsxrCand_Claim(c, Tex(1)));  // Refused is final for Claim
+    CHECK(!RsxrCand_Claim(c, Tex(1)));
     c->state = RsxrCandState::Painted;
-    CHECK(!RsxrCand_Claim(c, Tex(1)));  // Painted waits for RepaintAll
+    CHECK(!RsxrCand_Claim(c, Tex(1)));
     CHECK(!RsxrCand_Claim(c, Tex(2)));
     c->state = RsxrCandState::Busy;
-    CHECK(RsxrCand_Retire(c, Tex(1), true));  // the render thread (owner) can
+    CHECK(RsxrCand_Retire(c, Tex(1), true));  // the render thread owns it
     RsxrCand_ResetForTests();
 }
 
@@ -176,8 +176,8 @@ TEST(cand_retired_and_busy_in_the_stats) {
     RsxrCand_ResetForTests();
     RsxrCand_Add(Tex(1), RsxrFamily::Note, "n", 0);
     RsxrCand_Add(Tex(2), RsxrFamily::Note, "n", 0);
-    RsxrCand_Claim(RsxrCand_Find(Tex(1)), Tex(1));          // busy counts as pending
-    RsxrCand_Retire(RsxrCand_Find(Tex(2)), Tex(2), false);  // retired is not a candidate any more
+    RsxrCand_Claim(RsxrCand_Find(Tex(1)), Tex(1));  // busy counts as pending
+    RsxrCand_Retire(RsxrCand_Find(Tex(2)), Tex(2), false);
     CHECK(RsxrCand_At(1) && RsxrCand_At(1)->state == RsxrCandState::Retired);
     CHECK(RsxrCand_At(2) == nullptr && RsxrCand_At(-1) == nullptr);
     Capturing cap;
@@ -198,8 +198,8 @@ TEST(song_setup_logs_the_ramp_stats) {
     const RsxrInt16Vec v{tuning.data(), tuning.data() + tuning.size()};
 
     Rsxr_OnSongTuning(nullptr, det.data(), &v);
-    // The song setup line, then the ramp stats. Before them a pitch floor line may come, only for a detector address
-    // not seen before (the heap may hand out an earlier test's buffer address), so it is not counted.
+    // A pitch floor line may come first, only for a detector address not seen before. The heap can reuse an earlier
+    // test's buffer, so it is not counted.
     const size_t n = Lines().size();
 
     CHECK(n == 2 || n == 3);
@@ -217,7 +217,7 @@ TEST(eager_pick_takes_pending_and_due_ramps_never_embedded_or_settled_ones) {
     RsxrCand_ResetForTests();
     CHECK(RsxrCand_NextEager(kNow) == nullptr);
     RsxrCand_Add(Tex(1), RsxrFamily::Embedded, "(NIF texture)");
-    CHECK(RsxrCand_NextEager(kNow) == nullptr);  // embedded: candidates by size only, processed at their bind
+    CHECK(RsxrCand_NextEager(kNow) == nullptr);  // embedded ramps are processed at their bind
     RsxrCand_Add(Tex(2), RsxrFamily::Note, "gameplay/tail/note_gradient_map.dds");
     CHECK(RsxrCand_NextEager(kNow) == RsxrCand_Find(Tex(2)));
     SetState(Tex(2), RsxrCandState::Busy);
@@ -230,9 +230,9 @@ TEST(eager_pick_takes_pending_and_due_ramps_never_embedded_or_settled_ones) {
     RsxrCand_Add(Tex(4), RsxrFamily::Note, "gameplay/note/note_gradient_map.dds");
     SetState(Tex(4), RsxrCandState::Retry);
     RsxrCand_Find(Tex(4))->retryAtMs = kLater;
-    CHECK(RsxrCand_NextEager(kNow) == nullptr);  // retry not due yet
+    CHECK(RsxrCand_NextEager(kNow) == nullptr);
     CHECK(RsxrCand_NextEager(kLater) == RsxrCand_Find(Tex(4)));
     RsxrCand_Retire(RsxrCand_Find(Tex(4)), Tex(4), false);
-    CHECK(RsxrCand_NextEager(kLater) == nullptr);  // retired slot
+    CHECK(RsxrCand_NextEager(kLater) == nullptr);
     RsxrCand_ResetForTests();
 }

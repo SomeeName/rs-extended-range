@@ -1,16 +1,4 @@
 {
-  "Rsxr_NsTplAt": {
-    "hex": "51 56 be 90 6a 16 5e b9 40 00 00 00 39 06 75 10 3b 56 04 73 0b 8b c2 c1 e0 07 03 46 08 5e 59 c3 83 c6 20 49 75 e6 8d 0c d2 8d 04 c8 5e 59 c3",
-    "fixups": [
-      {
-        "offset": 3,
-        "symbol": "g_rsxr_ns",
-        "addend": 0,
-        "relative": false
-      }
-    ],
-    "source": "b8c0ed7"
-  },
   "Rsxr_NsCnAt": {
     "hex": "51 56 be 90 6a 16 5e b9 40 00 00 00 39 46 0c 75 11 3b 56 10 73 0c 69 c2 a8 15 00 00 03 46 14 5e 59 c3 83 c6 20 49 75 e4 69 ca 48 09 00 00 03 c1 5e 59 c3",
     "fixups": [
@@ -257,18 +245,6 @@
     ],
     "source": "b8c0ed7"
   },
-  "Rsxr_Stub_LU3": {
-    "hex": "89 4d f0 8b 4d 08 c7 45 f8 ff ff ff ff c7 45 fc ff ff ff ff ff 25 00 73 16 5e",
-    "fixups": [
-      {
-        "offset": 22,
-        "symbol": "g_rsxr_resume_LU3",
-        "addend": 0,
-        "relative": false
-      }
-    ],
-    "source": "b8c0ed7"
-  },
   "Rsxr_Stub_WC2": {
     "hex": "51 8b 8f 84 02 00 00 89 4d bc 8b 8f 88 02 00 00 89 4d c0 8b 8f 8c 02 00 00 89 4d c4 8b 8f 90 02 00 00 89 4d c8 8b 8f 94 02 00 00 89 4d cc 8b 8f 98 02 00 00 89 4d d0 8b 8f 9c 02 00 00 89 4d d4 8b 8f a0 02 00 00 89 4d d8 59 8d 75 bc 8b c3 ff 25 08 73 16 5e",
     "fixups": [
@@ -467,66 +443,12 @@
     ],
     "source": "b8c0ed7"
   },
-  "Rsxr_Stub_AG1": {
-    "hex": "60 6a 00 6a 01 6a 56 57 56 e8 22 19 00 00 83 c4 14 88 44 24 1c 61 c3",
-    "fixups": [
-      {
-        "offset": 10,
-        "symbol": "RsxrNs_Aggregate",
-        "addend": 0,
-        "relative": true
-      }
-    ],
-    "source": "b8c0ed7"
-  },
-  "Rsxr_Stub_AG2": {
-    "hex": "60 52 6a 00 6a 54 57 56 e8 03 19 00 00 83 c4 14 88 44 24 1c 61 c3",
-    "fixups": [
-      {
-        "offset": 9,
-        "symbol": "RsxrNs_Aggregate",
-        "addend": 0,
-        "relative": true
-      }
-    ],
-    "source": "b8c0ed7"
-  },
-  "Rsxr_Stub_AG3": {
-    "hex": "60 52 6a 00 6a 55 57 56 e8 e3 18 00 00 83 c4 14 88 44 24 1c 61 c3",
-    "fixups": [
-      {
-        "offset": 9,
-        "symbol": "RsxrNs_Aggregate",
-        "addend": 0,
-        "relative": true
-      }
-    ],
-    "source": "b8c0ed7"
-  },
   "Rsxr_Stub_TF1": {
     "hex": "8b 50 24 8a 5a 0b 80 fb 06 76 02 b3 06 fe cb ff 25 30 72 14 5e",
     "fixups": [
       {
         "offset": 17,
         "symbol": "g_rsxr_resume_TF1",
-        "addend": 0,
-        "relative": false
-      }
-    ],
-    "source": "b8c0ed7"
-  },
-  "Rsxr_Stub_V2": {
-    "hex": "0f b6 c0 0f af 05 e8 5f 13 5e 03 c1 8d 44 02 3c ff 25 3c 72 14 5e",
-    "fixups": [
-      {
-        "offset": 6,
-        "symbol": "g_rsxr_fg_row",
-        "addend": 0,
-        "relative": false
-      },
-      {
-        "offset": 18,
-        "symbol": "g_rsxr_resume_V2",
         "addend": 0,
         "relative": false
       }

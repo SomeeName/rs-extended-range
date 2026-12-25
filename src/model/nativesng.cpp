@@ -12,8 +12,7 @@ struct Error {
     size_t offset;
 };
 
-// Every span and count is bounded before pointer arithmetic or multiplication. Names are static strings,
-// so reporting a malformed input never allocates. SNG array counts are signed int32 on the wire.
+// Every span and count is bounded before pointer arithmetic. Names are static, so errors never allocate.
 struct Reader {
     const uint8_t* body;
     size_t size, at = 0;
@@ -60,20 +59,16 @@ T Load(const uint8_t* p) {
     return value;
 }
 
-// The stock SNG has six string columns: the guitar's strings, and the tuning entries of either instrument.
 constexpr int kStockColumns = static_cast<int>(rsxr::kStockGuitarStrings);
 
-// A chord template record holds the mask (4 bytes), frets[n], fingers[n], notes[n] (4 bytes each) and name[32] for
-// n strings. The stock record is the same with six strings.
+// Chord template: mask, frets[n], fingers[n], notes[n] at 4 bytes each, then name[32].
 constexpr size_t TemplateStride(int strings) {
     return static_cast<size_t>(36 + 6 * strings);
 }
 
 static_assert(TemplateStride(kStockColumns) == rsxrext::kTemplateSize, "the stock chord template record");
 
-// A ChordNotes record holds, field by field for each of its n strings: the mask (4 bytes), the bend data
-// (kBendData bytes, 32 bends of 12 bytes with their count at kBendCount), slideTo, slideUnpitchTo (1 byte each) and
-// vibrato (2 bytes).
+// ChordNotes per string: mask (4), bend data (kBendData), slideTo and slideUnpitchTo (1 each), vibrato (2).
 constexpr size_t kBendData = 388;
 constexpr size_t kBendCount = 384;
 
@@ -92,7 +87,6 @@ constexpr size_t VibratoAt(int strings) {
 static_assert(TechniqueStride(1) == 4 + kBendData + 1 + 1 + 2, "one string's ChordNotes fields");
 static_assert(SlideToAt(1) == 4 + kBendData && VibratoAt(1) == SlideToAt(1) + 2, "the ChordNotes field order");
 
-// The stock ChordNotes record: the same layout with six strings.
 constexpr size_t kStockNotesSize = TechniqueStride(kStockColumns);
 constexpr size_t kStockBends = 4 * kStockColumns;
 constexpr size_t kStockSlideTo = SlideToAt(kStockColumns);
@@ -138,8 +132,7 @@ Header ReadHeader(Reader& r) {
     return h;
 }
 
-// A sizing pass precedes allocation. uint64_t keeps the exact missing-byte count even on Win32 when
-// expanding a near-4GB bass body. The writing pass additionally bounds every write and patch.
+// A sizing pass precedes allocation. uint64_t keeps the exact count on Win32 for a near-4GB body.
 struct Writer {
     uint8_t* body = nullptr;
     size_t capacity = 0;
@@ -465,7 +458,7 @@ struct Converter {
         const uint64_t pad = w.Section("PAD0", 0);
 
         if (w.body) {
-            // The result was zero-initialized; all remaining bytes are the non-critical payload.
+            // The result was zeroed, so the rest is the non-critical payload.
             w.Patch(pad, static_cast<uint32_t>(w.capacity - static_cast<size_t>(w.at)));
         }
     }

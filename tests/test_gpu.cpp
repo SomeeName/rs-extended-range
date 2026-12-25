@@ -1,7 +1,6 @@
-// GPU equivalence (plan Task 10): every sample the game can take of a stock ramp, drawn on the real GPU
-// from the stock texture and from our copy, must give the same pixels. This retires the "hardware
-// filter" part of the bit-exactness claim offline. A failure here is a hardware finding: it prints the
-// failing (k, filter, V, x) and both pixel values.
+// GPU equivalence. Every sample the game can take of a stock ramp must give the same pixels on the real GPU from the
+// stock texture and from the painted one. This checks the hardware filter part of the bit-exactness claim offline. A
+// failure is a hardware finding and prints the failing (k, filter, V, x) and both pixel values.
 #include "d3d_fixture.h"
 #include "features/colours/colours.h"
 #include "ramp_fixture.h"
@@ -12,8 +11,9 @@
 namespace {
 using rsxrd3d::Device;
 const uint32_t kRgb[2] = {0xC8C8C8, 0x00FFFF};
+const uint32_t kRgb8[2] = {0x20C040, 0xE08020};  // the eighth string's band, which the painter always adds
 constexpr unsigned kW = 256;
-constexpr float kU0 = 1.0f / (3.0f * kW);  // 1/3 texel at level 0: non-trivial horizontal weights
+constexpr float kU0 = 1.0f / (3.0f * kW);  // 1/3 texel at level 0 gives non-trivial horizontal weights
 
 struct Vtx {
     float x, y, z, rhw, u, v;
@@ -63,9 +63,8 @@ void FixedFunction(IDirect3DDevice9* dev) {
     dev->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
 }
 
-// One 256x1 quad sampling `tex` at constant V on level k (MAXMIPLEVEL = k: magnification gives LOD < k,
-// so the GPU clamps to k), U from 1/3 texel to 1 + 1/3 texel. Returns the 256 pixels (RGB; X8 alpha
-// masked off), empty on failure.
+// One 256x1 quad sampling `tex` at constant V on level k, with U from 1/3 texel to 1 + 1/3 texel. MAXMIPLEVEL = k
+// works because magnification gives LOD < k and the GPU clamps to k. Returns the 256 RGB pixels, empty on failure.
 std::vector<uint32_t> Render(IDirect3DDevice9* dev, const Target& t, IDirect3DTexture9* tex, DWORD k,
                              D3DTEXTUREFILTERTYPE filter, float v) {
     std::vector<uint32_t> px;
@@ -117,7 +116,7 @@ const char* FilterName(D3DTEXTUREFILTERTYPE f) {
     return f == D3DTEXF_POINT ? "POINT" : "LINEAR";
 }
 
-// Compares two renders; prints the first difference (a hardware finding) and returns false.
+// Compares two renders. Prints the first difference and returns false.
 bool Same(const std::vector<uint32_t>& a, const std::vector<uint32_t>& b, const char* what, DWORD k,
           D3DTEXTUREFILTERTYPE f, float v) {
     if (a.size() != kW || b.size() != kW) {
@@ -139,10 +138,11 @@ bool Same(const std::vector<uint32_t>& a, const std::vector<uint32_t>& b, const 
 struct Pair {
     std::vector<RsxrImage> stock;
     RsxrRampBuild build;
-    IDirect3DTexture9* s = nullptr;
-    IDirect3DTexture9* o = nullptr;
+    IDirect3DTexture9* s = nullptr;  // stock
+    IDirect3DTexture9* o = nullptr;  // painted
 
-    Pair(IDirect3DDevice9* dev, std::vector<RsxrImage> lv) : stock(std::move(lv)), build(RsxrRamp_Build(stock, kRgb)) {
+    Pair(IDirect3DDevice9* dev, std::vector<RsxrImage> lv)
+        : stock(std::move(lv)), build(RsxrRamp_Build(stock, kRgb, kRgb8)) {
         s = rsxrd3d::MakeTex(dev, stock);
         o = rsxrd3d::MakeTex(dev, build.levels);
     }
@@ -160,6 +160,33 @@ struct Pair {
 };
 
 const D3DTEXTUREFILTERTYPE kFilters[2] = {D3DTEXF_POINT, D3DTEXF_LINEAR};
+
+// Sampling the painted ramp at `v` (num / 128) on level k must show the painted band line alone, with both filters.
+void CheckBand(IDirect3DDevice9* dev, const Target& t, const Pair& p, DWORD k, unsigned num, float v,
+               const char* what) {
+    // The band's line in a texture of its own, sampled at V = 0.5, so only the U filter remains.
+    const RsxrImage& lv = p.build.levels[k];
+    const unsigned line = RsxrRamp_Taps(num, kRsxrBandDen, lv.h, false)[0].line;
+    RsxrImage h;
+
+    h.w = lv.w;
+    h.h = 1;
+    h.px.assign(lv.px.begin() + size_t(line) * lv.w, lv.px.begin() + size_t(line + 1) * lv.w);
+    IDirect3DTexture9* helper = rsxrd3d::MakeTex(dev, {h});
+
+    CHECK(helper != nullptr);
+    if (!helper) {
+        return;
+    }
+
+    for (auto f : kFilters) {
+        CHECK(Same(Render(dev, t, p.o, k, f, v), Render(dev, t, helper, 0, f, 0.5f), what, k, f, v));
+        // not vacuous, the stock ramp shows something else there
+        CHECK(Render(dev, t, p.s, k, f, v) != Render(dev, t, p.o, k, f, v));
+    }
+
+    helper->Release();
+}
 }  // namespace
 
 TEST(gpu_stock_rows_are_identical_on_every_level_point_and_linear) {
@@ -183,7 +210,7 @@ TEST(gpu_stock_rows_are_identical_on_every_level_point_and_linear) {
             return;
         }
 
-        if (variant == 0) {  // not vacuous: MAXMIPLEVEL really selects level k (the levels' pixels differ)
+        if (variant == 0) {  // not vacuous, MAXMIPLEVEL really selects level k
             for (DWORD k = 1; k < 9; ++k) {
                 CHECK(Render(d.dev, t, p.s, k, D3DTEXF_POINT, 0.5f) !=
                       Render(d.dev, t, p.s, k - 1, D3DTEXF_POINT, 0.5f));
@@ -198,7 +225,7 @@ TEST(gpu_stock_rows_are_identical_on_every_level_point_and_linear) {
                     const float v = (i + 0.5f) / 16.0f;
 
                     if (!Same(Render(d.dev, t, p.s, k, f, v), Render(d.dev, t, p.o, k, f, v),
-                              variant ? "uniform stock vs copy" : "worst-case stock vs copy", k, f, v)) {
+                              variant ? "uniform stock vs painted" : "worst-case stock vs painted", k, f, v)) {
                         CHECK(!"stock row differs on the GPU");
                         ++fails;
                     }
@@ -249,31 +276,27 @@ TEST(gpu_v6_samples_the_custom_band_on_levels_0_and_1) {
 
     for (DWORD k = 0; k < 2; ++k) {
         for (int m = 0; m < 2; ++m) {
-            // The line V6 lands on at level k (both taps hold the same recoloured line), alone in a
-            // W_k x 1 helper sampled at V = 0.5: only the U filter remains.
-            const RsxrImage& lv = p.build.levels[k];
-            const unsigned line = RsxrRamp_Taps(kRsxrV6Num[m], kRsxrBandDen, lv.h, false)[0].line;
-            RsxrImage h;
-
-            h.w = lv.w;
-            h.h = 1;
-            h.px.assign(lv.px.begin() + size_t(line) * lv.w, lv.px.begin() + size_t(line + 1) * lv.w);
-            IDirect3DTexture9* helper = rsxrd3d::MakeTex(d.dev, {h});
-
-            CHECK(helper != nullptr);
-            if (!helper) {
-                continue;
-            }
-
-            for (auto f : kFilters) {
-                CHECK(Same(Render(d.dev, t, p.o, k, f, kRsxrV6[m]), Render(d.dev, t, helper, 0, f, 0.5f),
-                           m ? "V6 colourblind band" : "V6 band", k, f, kRsxrV6[m]));
-                // not vacuous: the stock at V6 shows something else (the band is really ours)
-                CHECK(Render(d.dev, t, p.s, k, f, kRsxrV6[m]) != Render(d.dev, t, p.o, k, f, kRsxrV6[m]));
-            }
-
-            helper->Release();
+            CheckBand(d.dev, t, p, k, kRsxrV6Num[m], kRsxrV6[m], m ? "V6 colourblind band" : "V6 band");
         }
+    }
+}
+
+TEST(gpu_v7_samples_the_eighth_strings_band_on_level_0) {
+    Device d;
+    if (!rsxrd3d::Have(d)) {
+        return;
+    }
+
+    Target t(d.dev);
+    Pair p(d.dev, rsxrfix::Stock(9));
+
+    CHECK(bool(t) && bool(p));
+    if (!t || !p) {
+        return;
+    }
+
+    for (int m = 0; m < 2; ++m) {  // on level 1 the band has no free line
+        CheckBand(d.dev, t, p, 0, kRsxrV7Num[m], kRsxrV7[m], m ? "V7 colourblind band" : "V7 band");
     }
 }
 

@@ -1,4 +1,4 @@
-// The ramp candidate table (stock ramp textures found in the engine's texture list).
+// The ramp candidate table. It lists the stock ramp textures found in the engine's texture list.
 #include "features/colours/state.h"
 #include "model/groups.h"
 #include "platform/log.h"
@@ -14,8 +14,8 @@ int RsxrCand_Add(void* d3d, RsxrFamily f, const char* path, uintptr_t obj) {
         return -1;
     }
 
-    // The game's file name, copied before the lock: a fault reading it (caught by RsxrMid_Guard further up) must
-    // not leave addLock held.
+    // Copy the game's file name before taking the lock. A fault while reading it is caught by RsxrMid_Guard further
+    // up and must not leave addLock held.
     char name[sizeof g_colour.cands[0].path] = {};
 
     for (size_t i = 0; path && path[i] && i < sizeof name - 1; ++i) {
@@ -50,7 +50,7 @@ int RsxrCand_Add(void* d3d, RsxrFamily f, const char* path, uintptr_t obj) {
         c.retryAtMs = 0;
         c.obj = obj;
         std::memcpy(c.path, name, sizeof c.path);
-        // Publish (full barriers: the fields are visible before the pointer / the count).
+        // Publish with full barriers, so the fields are visible before the pointer and the count.
         InterlockedExchangePointer(const_cast<void**>(&c.d3d), d3d);
         if (slot == int(n)) {
             InterlockedExchange(&g_colour.candCount, n + 1);

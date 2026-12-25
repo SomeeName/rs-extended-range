@@ -1,33 +1,35 @@
 #pragma once
 #include <cstddef>
 #include <string>
+#include <string_view>
+#include <vector>
 
-// The native manifest form of docs/NATIVE-FORMAT.md: an arrangement's attributes carry
-//   "ExtendedRange": {"Version": 1}
-// and a "Tuning" object with one "stringI" per string, thickest first; "ArrangementName": "Bass" makes it a bass,
-// as in a stock manifest. The game and the rest of the mod read the
-// internal form (string0-string5 in the game's slot order plus the RsxrString keys), so the text is rewritten before
-// the game's JSON parser sees it. Pure text in, text out; no game memory.
+// Rewrites the native manifest form of docs/NATIVE-FORMAT.md into the internal form before the game's JSON parser
+// sees it. Pure text in and out.
 namespace rsxrnative {
-// The longest manifest text RewriteManifest accepts, in bytes; the native hooks measure the game's buffer with it.
+// The longest manifest text RewriteManifest accepts. The native hooks measure the game's buffer with it.
 constexpr size_t kMaxManifestText = 16u << 20;
 
+// The top-level member of a shared package's header file that holds the entries of its extended arrangements. The game
+// reads only "Entries" and "InsertRoot" there, so without the mod it lists the stock arrangements alone.
+constexpr std::string_view kSharedSection = "RsxrEntries";
+
 struct ManifestStats {
-    int rewritten = 0;  // native arrangements rewritten
-    int bad = 0;        // marked native but not valid: made harmless (a six-entry Tuning), see RewriteManifest
+    int rewritten = 0;
+    int bad = 0;                           // marked native but invalid, made harmless
+    int shared = 0;                        // entries moved from the shared section to the entry list
+    const char* sectionProblem = nullptr;  // why the shared section was ignored
+    // The SongKey of each valid arrangement marked as native. Can repeat.
+    std::vector<std::string> extendedSongs;
 };
 
-// The length of the JSON object or array at `text`, a leading UTF-8 byte-order mark and white space included: the
-// bytes the game's parser will read. 0 when no object or array starts there or it does not end within `limit` bytes
-// or before a zero byte. Reads no byte after the value's closing bracket (a game buffer is not always
-// zero-terminated right behind it).
+// The length of the JSON value at `text` including a leading BOM, or 0 if it does not end within `limit` or before a
+// zero byte. Reads nothing past the closing bracket, since game buffers may not be terminated there.
 size_t JsonExtent(const char* text, size_t limit);
 
-// False when `text` (a manifest .json or .hsan, `size` bytes, no terminator needed) has no native arrangement or is
-// not JSON this scanner accepts: *out is untouched and the game parses the original. True: *out is the whole text
-// with every native arrangement in the internal form and the marker removed. An arrangement that is marked but
-// invalid (unknown version, a string count the instrument does not have, Tuning keys that are not
-// exactly string0..stringN-1 with number values) gets a six-entry Tuning from what is there, so the stock readers
-// never meet a seventh "stringI" key; it counts in stats->bad. No C++ exception escapes.
+// Also moves the entries of a shared section to the entry list, or none of them if one is invalid. False and *out
+// untouched when `text` has no native arrangement or is not accepted. An invalid marked arrangement in the entry list
+// gets a six-entry Tuning, so stock readers never meet a seventh "stringI" key. *stats is also filled when there was
+// nothing to rewrite, as long as the text was accepted. No C++ exception escapes.
 bool RewriteManifest(const char* text, size_t size, std::string* out, ManifestStats* stats = nullptr);
 }  // namespace rsxrnative

@@ -38,6 +38,7 @@ def repo(tmp_path):
         "New-Item -ItemType Directory -Force dist | Out-Null\n"
         "$hash = (git rev-parse --short HEAD).Trim()\n"
         "Compress-Archive bin/Release/dinput8.dll ('dist/rsxr-' + $hash + '.zip') -Force\n"
+        "Compress-Archive bin/Release/dinput8.dll ('dist/rsxr-' + $hash + '-symbols.zip') -Force\n"
         "$global:LASTEXITCODE = 0\n"
     )
     # Substitute the expensive Python gates only; Git, notes, hashes and packaging are real.
@@ -71,15 +72,46 @@ def test_dry_run_prepares_artifacts_without_creating_tag(repo, args):
     assert git(repo, "tag") == ""
     assert "git tag" in result.stdout and "gh release create" in result.stdout
     notes = repo / "dist/release-notes-1.0.0.md"
-    assert notes.read_text(encoding="utf-8-sig").strip() == ("## 1.0.0\n\nFirst release: café.\n### Fixes\n- A fix.")
+    assert notes.read_text(encoding="utf-8-sig").strip() == "First release: café.\n### Fixes\n- A fix."
     for line in (repo / "dist/SHA256SUMS.txt").read_text().splitlines():
         digest, name = line.split("  ")
         target = repo / name if name.startswith("bin/") else repo / "dist" / name
         assert hashlib.sha256(target.read_bytes()).hexdigest() == digest.lower()
-    assert len((repo / "dist/SHA256SUMS.txt").read_text().splitlines()) == 2
-    # The release asset is named after the version, not after the commit the package script used.
-    assert [p.name for p in repo.glob("dist/*.zip")] == ["rsxr-1.0.0.zip"]
+    sums = (repo / "dist/SHA256SUMS.txt").read_text().splitlines()
+    assert [line.split("  ")[1] for line in sums] == [
+        "rsxr-1.0.0.zip",
+        "rsxr-1.0.0-symbols.zip",
+        "bin/Release/dinput8.dll",
+    ]
+    # The release assets are named after the version, not after the commit the package script used.
+    assert sorted(p.name for p in repo.glob("dist/*.zip")) == ["rsxr-1.0.0-symbols.zip", "rsxr-1.0.0.zip"]
+    assert "rsxr-1.0.0-symbols.zip" in result.stdout
     assert "rsxr-1.0.0.zip" in result.stdout and "RS Extended Range 1.0.0" in result.stdout
+
+
+def test_release_notes_have_absolute_links_and_no_wrapped_lines(repo):
+    """The release page has no folder for relative links and shows every line break."""
+    (repo / "docs/release/CHANGELOG.md").write_text(
+        "# Changes\n\n## 1.0.0 - 2026-12-22\n\nOne text\nover two lines.\n\n### Added\n\n"
+        "- **First:** see [the\n  format](NATIVE-FORMAT.md#shared), [guide](../DEVELOPMENT.md)\n  and [readme](../../README.md).\n"
+        "- Second, [here](#100), [site](https://example.com/a).\n    1. Nested\n       item with `[a](b.md)`.\n\n"
+        "```ini\n[neck]\nkey=1 ; [a](b.md)\n```\n\n| a | b |\n|---|---|\n| 1 | [c](INSTALL.md) |\n\n## 0.9.0\nOld.\n",
+        encoding="utf-8",
+    )
+    git(repo, "add", ".")
+    git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "notes")
+    result = run(repo, "-DryRun")
+    assert result.returncode == 0, result.stdout + result.stderr
+    base = "https://github.com/SomeeName/rs-extended-range/blob/v1.0.0/"
+    assert (repo / "dist/release-notes-1.0.0.md").read_text(encoding="utf-8") == (
+        "One text over two lines.\n\n### Added\n\n"
+        f"- **First:** see [the format]({base}docs/release/NATIVE-FORMAT.md#shared), [guide]({base}docs/DEVELOPMENT.md) "
+        f"and [readme]({base}README.md).\n"
+        f"- Second, [here]({base}docs/release/CHANGELOG.md#100), [site](https://example.com/a).\n"
+        "    1. Nested item with `[a](b.md)`.\n\n"
+        "```ini\n[neck]\nkey=1 ; [a](b.md)\n```\n\n"
+        f"| a | b |\n|---|---|\n| 1 | [c]({base}docs/release/INSTALL.md) |\n"
+    )
 
 
 @pytest.mark.parametrize("reason", ["dirty", "tag", "notes", "gate"])
@@ -111,4 +143,32 @@ def test_publish_and_dry_run_cannot_be_combined(repo):
     result = run(repo, "-DryRun", "-Publish")
     assert result.returncode != 0
     assert git(repo, "tag") == ""
+    assert not (repo / "dist").exists()
+
+
+@pytest.mark.parametrize("tagged", ["none", "head"])
+def test_ci_mode_accepts_tag_at_head_and_skips_sitecheck(repo, tagged):
+    if tagged == "head":
+        git(repo, "tag", "v1.0.0")
+    result = run(repo, "-CI")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "sitecheck.py skipped" in result.stdout
+    assert sorted(p.name for p in repo.glob("dist/*.zip")) == ["rsxr-1.0.0-symbols.zip", "rsxr-1.0.0.zip"]
+    assert (repo / "dist/release-notes-1.0.0.md").exists()
+
+
+def test_ci_mode_rejects_tag_at_another_commit(repo):
+    git(repo, "tag", "v1.0.0")
+    (repo / "README.md").write_text("later\n")
+    git(repo, "add", ".")
+    git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "later")
+    result = run(repo, "-CI")
+    assert result.returncode != 0
+    assert "not at" in result.stdout + result.stderr
+    assert not list(repo.glob("dist/*.zip"))
+
+
+def test_ci_mode_and_publish_cannot_be_combined(repo):
+    result = run(repo, "-CI", "-Publish")
+    assert result.returncode != 0
     assert not (repo / "dist").exists()

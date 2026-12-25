@@ -1,7 +1,8 @@
-// The three hooks that translate a native package (native.h) while the game loads it. Everything after them (the
-// game, XB1, the N-slot chord data, the manifest readers of the tuner and C-lite) sees the current form only.
+// The three hooks that translate a native package while the game loads it. Everything after them sees only the
+// internal form.
 #include "features/native/native.h"
 #include "features/tones/tones.h"
+#include "model/extendedsongs.h"
 #include "model/nativemanifest.h"
 #include "model/nativesng.h"
 #include "platform/log.h"
@@ -20,7 +21,7 @@ namespace {
 
 constexpr uint32_t kXi1Length = 7;
 constexpr size_t kMaxBody = 64u << 20;
-volatile LONG g_bodyLogged = 0, g_jsonLogged = 0, g_packageLogged = 0;
+volatile LONG g_bodyLogged = 0, g_jsonLogged = 0, g_packageLogged = 0, g_sectionLogged = 0;
 
 enum class Result { NotNative, Converted, Failed };
 
@@ -76,17 +77,31 @@ void RewriteJson(const char** cursor) {
         return;
     }
 
-    // The value's own extent: the buffer is not always zero-terminated right behind the closing bracket.
+    // The value's own extent, because the buffer isn't always zero-terminated right after the closing bracket.
     const size_t size = rsxrnative::JsonExtent(text, rsxrnative::kMaxManifestText);
     rsxrnative::ManifestStats stats;
 
-    if (!size || !rsxrnative::RewriteManifest(text, size, &buffer, &stats)) {
+    const bool rewritten = size && rsxrnative::RewriteManifest(text, size, &buffer, &stats);
+
+    for (const std::string& song : stats.extendedSongs) {
+        rsxr::AddExtendedSong(song);
+    }
+
+    if (stats.sectionProblem && RsxrLog_Upto(&g_sectionLogged, 50)) {
+        RsxrLog("native: extended arrangements of a shared package ignored: %s", stats.sectionProblem);
+    }
+
+    if (!rewritten) {
         return;
     }
 
     *cursor = buffer.c_str();
 
     if (RsxrLog_Upto(&g_jsonLogged, 200)) {
+        if (stats.shared) {
+            RsxrLog("native: shared package: %d extended arrangement(s) added", stats.shared);
+        }
+
         RsxrLog("native: manifest text of %zu bytes: %d native arrangement(s) rewritten to the current form%s", size,
                 stats.rewritten, stats.bad ? " - INVALID native arrangement(s) made six-string" : "");
     }
@@ -98,7 +113,7 @@ extern "C" bool __cdecl RsxrNative_OnBody(uintptr_t buffer, uint32_t size) {
     try {
         return ConvertInPlace(buffer, size) != Result::Failed;
     } catch (...) {
-        return false;  // allocation failure: the stock parser must not run over an SNXR body
+        return false;  // the stock parser must not run over an SNXR body
     }
 }
 
@@ -112,10 +127,10 @@ extern "C" void __cdecl RsxrNative_OnJson(const char** cursor) {
     }
 }
 
-// XI1 - 0x558DD6 in SNG_Song_Load 0x558BD0 (loader thread), after the inflate checks: the body stream is at the
-// site's ESP + 14h (+10h buffer, +18h size). The thunk replays `lea edx,[esp+14h]; lea eax,[ebx+34h]`. A body that
-// cannot be converted continues at the loader's own failure exit instead (the target of the `jne rel32` that ends 3
-// bytes before the site; it destroys both streams and returns false), with the site's stack. Must not throw.
+// XI1 hooks 0x558DD6 in SNG_Song_Load 0x558BD0 on the loader thread, after the inflate checks. The body stream is at
+// ESP + 0x14 (+0x10 buffer, +0x18 size). The thunk replays `lea edx,[esp+0x14]; lea eax,[ebx+0x34]`. A body that
+// can't be converted goes to the loader's own failure exit, the target of the `jne rel32` that ends 3 bytes before
+// the site. Must not throw.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_XI1(RsxrMid::Context& c) {
     const uint32_t buffer = RsxrMid::Dword(c.esp + 0x24);
     const uint32_t size = RsxrMid::Dword(c.esp + 0x2C);
@@ -132,20 +147,18 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_XI1(RsxrMid::Context& c) 
     c.jump = site - 3 + RsxrMid::Dword(site - 7);
 }
 
-// JM1 - 0x889010, the entry of the game's JSON parser (cdecl: output, 0, pointer to the text cursor; no length, the
-// text is zero-terminated). All its callers pass through here, the manifest cache (0x4A8BD6) and the asset factory
-// (0x87B8CD) among them; neither uses the cursor after the call, and both free their own buffer, not the cursor.
-// The rewritten text lives in one buffer per thread until that thread's next rewrite: the entry is not re-entered
-// while it runs (nested values go through the value parsers, not through here).
-// The thunk replays `push ebp; mov ebp,esp; and esp,-8`. Must not throw.
+// JM1 hooks 0x889010, the entry of the game's JSON parser. cdecl args: output, 0, pointer to the text cursor. The
+// text is zero-terminated. All callers pass through here, and none uses the cursor after the call or frees it.
+// The rewritten text lives in one buffer per thread until that thread's next rewrite. The entry isn't re-entered,
+// because nested values go through the value parsers. The thunk replays `push ebp; mov ebp,esp; and esp,-8`.
+// Must not throw.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_JM1(RsxrMid::Context& c) {
     RsxrNative_OnJson(RsxrMid::Ptr<const char*>(RsxrMid::Dword(c.esp + 0xC)));
 }
 
-// PN1 - 0x8A34D0 in the PSARC open function 0x8A3440: `cmp eax,"PSAR"` on the header's magic, which the function
-// has just stored byte-swapped at [EBP-70h] (the header is copied from there into the table of contents buffer).
-// A native package's magic becomes the stock one in both places; the thunk replays the compare. A game without
-// this hook fails the compare and drops the package before anything is allocated.
+// PN1 hooks 0x8A34D0 in the PSARC open function 0x8A3440, a `cmp eax,"PSAR"` on the header's magic. The function has
+// just stored the magic byte-swapped at [ebp-0x70], and the header is copied from there. We turn a native magic into
+// the stock one in both places and the thunk replays the compare. Without this hook the game drops the package.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PN1(RsxrMid::Context& c) {
     if (c.eax != rsxrnative::kPackageMagic) {
         return;

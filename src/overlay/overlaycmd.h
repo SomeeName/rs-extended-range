@@ -1,15 +1,12 @@
 #pragma once
 #include <string>
 
-// Overlay commands for background test driving: lines "o ..." on the DirectInput pipe
-// \\.\pipe\rsxr (src/dinput_wrap.h; tools/rsoverlay.py). The pipe thread posts them, the overlay's
-// Present hook (render thread) runs them, so they need [overlay] enabled=1 (and [window]
-// background=1 for the pipe). Every command logs one "overlay: cmd ..." line with its result.
+// Overlay commands for test driving, sent as "o ..." lines on the DirectInput pipe \\.\pipe\rsxr. The Present hook
+// runs them. Each logs one "overlay: cmd ..." line, also when it is refused.
 //
 //   o toggle | o show | o hide        overlay visibility
 //   o tab <name>                      select a tab (names: RsxrOverlayUi_RequestTab, overlay/ui.h)
-//   o set <key> <value>               like editing it in the overlay ("neck.spacing_guitar7 1.2", a bare key
-//                                     works when unique; the value is the rest of the line)
+//   o set <key> <value>               like editing it in the overlay. A bare key works when unique.
 //   o save                            write the changed keys into rsxr.ini
 //   o status                          log a status line (frames, visibility, dirty keys)
 
@@ -17,20 +14,21 @@ enum class RsxrCmdKind { Toggle, Show, Hide, Tab, Set, Save, Status };
 
 struct RsxrCmd {
     RsxrCmdKind kind = RsxrCmdKind::Status;
-    std::string key;    // Tab: the tab name; Set: the key
-    std::string value;  // Set: the value text
+    std::string key;  // tab name or setting key
+    std::string value;
 };
 
-// "o set neck.spacing_guitar7 1.2" -> {Set, "neck.spacing_guitar7", "1.2"}. False for anything else (lines not
-// starting with "o ", unknown verbs, missing arguments).
+// "o set neck.spacing_guitar7 1.2" gives {Set, "neck.spacing_guitar7", "1.2"}. False for anything else.
 bool RsxrCmd_Parse(const char* line, RsxrCmd* out);
 
-// Pipe thread: parse and queue (at most 64 waiting; more are dropped and logged). False: not queued.
+// Pipe thread. At most 64 commands wait, more are dropped and logged. False if not queued.
 bool RsxrCmd_Post(const char* line);
-// Render thread: the oldest queued command. False: none.
 bool RsxrCmd_Pop(RsxrCmd* out);
+// Nothing will run the commands. Drops the waiting ones and refuses new ones with `why` in the log. nullptr accepts
+// them again.
+void RsxrCmd_Refuse(const char* why);
 
-// "F9", "f9", "INSERT", "0x78", ... -> virtual-key code; 0 for anything else. Names: F1-F24, INSERT,
-// DELETE, HOME, END, PGUP (PRIOR), PGDN (NEXT), PAUSE, SCROLL, NUMLOCK, OEM_1-OEM_8, OEM_102, OEM_PLUS, OEM_COMMA,
-// OEM_MINUS, OEM_PERIOD (OEM_3 is the key left of 1 on US layouts), A-Z, 0-9. A "VK_" prefix (RSMods.ini) is allowed.
+// Key name such as "F9", "INSERT" or "0x78" to a virtual-key code, 0 if unknown. A "VK_" prefix is allowed.
 int Rsxr_ParseHotkey(const char* text);
+// The table name of a key like INSERT, nullptr if it has none. F keys, letters and digits are not in the table.
+const char* Rsxr_HotkeyTableName(int vk);

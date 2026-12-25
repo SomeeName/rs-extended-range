@@ -14,7 +14,7 @@ extern "C" __declspec(dllexport) uintptr_t g_rsxr_menu_request =
 namespace {
 constexpr RsxrVA kMovieVtable{0x121E1B8};
 constexpr uint32_t kMovieUri = 0x8C;    // game string: "urn:application:x-shockwave-flash:<name>"
-constexpr uint32_t kMovieFlash = 0x58;  // the loaded Flash object; null until the request is answered
+constexpr uint32_t kMovieFlash = 0x58;  // the loaded Flash object, null until the request is answered
 
 struct State {
     rsxrmenu::Queue queue;
@@ -37,8 +37,8 @@ bool ReadUri(uint32_t movie, char (&uri)[128]) {
     return rsxr::ReadGameString(reinterpret_cast<const void*>(uintptr_t(movie + kMovieUri)), uri, sizeof uri) && uri[0];
 }
 
-// A full call-in supplies the game's EAX argument without a new asm stub. The caller passes the two request-id
-// dwords on the stack; the game returns directly to it with ret 8. Only the game thread enters this bridge.
+// A full call-in passes the game's EAX argument without a new asm stub. The caller pushes the two request-id dwords
+// and the game returns to it with ret 8. Only the game thread enters here.
 void RequestEntry(RsxrMid::Context& c) {
     c.eax = g_menu.requestMovie;
     c.jump = uint32_t(g_rsxr_menu_request);
@@ -65,9 +65,8 @@ void Request(uint32_t movie) {
     }
 }
 
-// Game thread, once per load-group update: send each rejected request whose file was indexed since, once. At most
-// one pass over the queue per update; the clock is read again for each request because a resend re-enters the
-// result hook, which stamps the time.
+// Game thread, once per load group update. Sends each rejected request whose file was indexed since, once. The clock
+// is read again for each request, because a resend re-enters the result hook, which stamps the time.
 void Replay() {
     rsxrmenu::Why why{};
 
@@ -104,7 +103,7 @@ void Replay() {
 }
 }  // namespace
 
-// 0xC167A0, before the movie request: track the request so a rejection can be answered later.
+// 0xC167A0, before the movie request. Track the request so a rejection can be answered later.
 extern "C" __declspec(dllexport) void Rsxr_Mid_MenuMovieSetup(RsxrMid::Context& c) {
     char uri[128];
 
@@ -113,7 +112,7 @@ extern "C" __declspec(dllexport) void Rsxr_Mid_MenuMovieSetup(RsxrMid::Context& 
     }
 }
 
-// 0xC19335, after the locator call: AL = accepted. ESI = movie + 9Ch; an empty URI skips the call and lands here too.
+// 0xC19335, after the locator call. AL = accepted, ESI = movie + 0x9C. An empty URI skips the call and lands here too.
 extern "C" __declspec(dllexport) void Rsxr_Mid_MenuMovieResult(RsxrMid::Context& c) {
     if (!g_rsxr_menu_retry || g_menu.faulted) {
         return;
@@ -142,8 +141,8 @@ extern "C" __declspec(dllexport) void Rsxr_Mid_MenuMovieResult(RsxrMid::Context&
     }
 }
 
-// 0x49DF80, indexing worker or loader, after a file is published and the index lock is released;
-// [EBP-38h] = the file's name and extension. Only reads names and sets a flag; the game thread replays.
+// 0x49DF80, on an indexing worker or the loader, after a file is published and the index lock is released.
+// [ebp-0x38] = the file's name and extension. Only reads names and sets a flag. The game thread does the resend.
 extern "C" __declspec(dllexport) void Rsxr_Mid_MenuIndexPublish(RsxrMid::Context& c) {
     if (!g_rsxr_menu_retry || g_menu.faulted || !g_menu.queue.active.load()) {
         return;

@@ -1,6 +1,4 @@
-// The publication switches, startup, and the two preparation copies (PUBCL PUBTO): built from the live code
-// (tools/gen_publish.py), chosen per call by RsxrPublish_Target (entry mid-hooks in hooks_entries.cpp, the calls
-// written into them in hooks_callin.cpp).
+// The publication switches, startup, and the preparation copies PUBCL and PUBTO, built from the live code.
 #include "features/publish/hooks.h"
 #include "features/colours/colours.h"
 #include "features/fretgrid/fretgrid.h"
@@ -78,7 +76,7 @@ extern "C" void __cdecl RsxrPublish_Configure(int requested) {
                           (g_rsxr_native_colours ? 16u : 0u);
 
     g_rsxr_publish_ports = rsxrpub::PortsEnabled(requested != 0, mask) ? 1 : 0;
-    g_rsxr_native_publish = g_rsxr_publish_ports && rsxrpub::PublicationReady() ? 1 : 0;
+    g_rsxr_native_publish = g_rsxr_publish_ports ? 1 : 0;
     if (!requested) {
         return;
     }

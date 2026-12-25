@@ -8,17 +8,15 @@
 #include <cstdint>
 #include <intrin.h>
 
-// Scene-graph helpers shared by the assetload modules: NiAVObject / NiNode field offsets of the 2022 build, SEH-guarded
-// reads and the lookups of the rsxr_alt node and of named nodes. The modules: assetload_load (nif handler, loader
-// threads), assetload_tex (textures), assetload_head / _segs / _pegs (per guitar, game thread).
+// Scene-graph helpers of the assetload modules. NiAVObject and NiNode offsets of the 2022 build, guarded reads and
+// the lookups of rsxr_alt and of named nodes.
 namespace rsxrasset {
 constexpr uint32_t kFlags = 0x20;       // NiAVObject u16 flags, bit 0 APP_CULLED
-constexpr uint32_t kChildren = 0xD8;    // NiNode children: base pointer
+constexpr uint32_t kChildren = 0xD8;    // NiNode children base pointer
 constexpr uint32_t kChildSlots = 0xDC;  // u16 slot count (max size)
-constexpr uint32_t kName = 0x10;        // NiObjectNET name (NiFixedString handle = char*)
-constexpr uint32_t kRefCount = 4;       // NiRefObject reference count
+constexpr uint32_t kName = 0x10;        // NiObjectNET name, NiFixedString handle = char*
+constexpr uint32_t kRefCount = 4;
 
-// Rnd_Guitar and its InstrumentInfo
 using rsxr::kGuitarHead;
 using rsxr::kGuitarInfo;
 using rsxr::kGuitarStrings;
@@ -37,7 +35,7 @@ inline void SetCulled(uint8_t* node, bool culled) {
     }
 }
 
-// NiPointer-style reference counting of a game object (the object stays alive: no destructor runs here).
+// NiPointer-style reference counting. No destructor runs here.
 inline void AddRef(void* obj) {
     _InterlockedIncrement(reinterpret_cast<volatile long*>(static_cast<uint8_t*>(obj) + kRefCount));
 }
@@ -46,7 +44,7 @@ inline void DropRef(void* obj) {
     _InterlockedDecrement(reinterpret_cast<volatile long*>(static_cast<uint8_t*>(obj) + kRefCount));
 }
 
-// Whether obj is a scene node or mesh (the kinds the headstock culling treats; effects stay).
+// Whether obj is a scene node or mesh. Effects stay.
 inline bool IsNodeOrMesh(const uint8_t* obj) {
     return rsxrscene::IsKindOf(obj, "NiNode") || rsxrscene::IsKindOf(obj, "NiMesh");
 }
@@ -66,14 +64,14 @@ void EachChild(const uint8_t* node, Fn fn) {
     }
 }
 
-// The top object of a loaded nif resource (its NiStream's first top object), nullptr without one.
+// The top object of a loaded nif resource, or nullptr.
 uint8_t* TopObject(const void* res);
-// X_FIXSTR 0x91CBF0, SEH-guarded: the NiFixedString handle (+1 ref) for `text`, nullptr on a fault.
+// X_FIXSTR 0x91CBF0, guarded. The NiFixedString handle (+1 ref) for `text`, nullptr on a fault.
 const char* MakeFixedString(const char* text);
-// The rsxr_alt node: breadth-first, first 3 levels below `root`.
+// The rsxr_alt node, breadth-first in the first 3 levels below `root`.
 uint8_t* FindAlt(uint8_t* root, const char* altName = kAltName);
-// The node called `want`: depth-first, at most 256 nodes.
+// The node named `want`, depth-first, at most 256 nodes.
 uint8_t* FindByName(uint8_t* root, const char* want);
-// Renames a node to `to` (the old name reference is leaked).
+// Renames a node. The old name reference leaks.
 void Rename(uint8_t* node, const char* to);
 }  // namespace rsxrasset

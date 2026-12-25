@@ -29,7 +29,7 @@ The host interface is `include/rsxr_api.h`. It is plain C:
 | `RsxrApi_ApiVersion()`, `RsxrApi_Version()` | The interface version and the RSXR release. |
 
 `RsxrHostConfig` takes the host module, the folder for `rsxr.log`, the path of the settings file and an optional
-log callback. Every field may be left zero. Then RSXR uses the folder of the host DLL and `rsxr.ini` in it. That is
+log callback. Set `size` to `sizeof(RsxrHostConfig)`. Every other field may be left zero. Then RSXR uses the folder of the host DLL and `rsxr.ini` in it. That is
 the game folder in both cases.
 
 ## How to embed it in RSMods
@@ -100,7 +100,7 @@ RSXR was written to run next to RSMods, so it already avoids most conflicts. The
 |---|---|---|
 | Extended Range colors | `ExtendedRange` and the string colors in `RSMods.ini` write the game's color manager. | Keeps the stock six-column tables at `+0x350` that RSMods writes, and appends its own eight-column tables. With `[color] rsmods_extended_range=1` it takes the seventh string's color from `RSMods.ini` (`features/colours/rsmods.cpp`): `string0_CB` for the string, and with RSMods 2.0's `SeparateNoteColors=on` and `SeparateNoteColorsMode=2` (custom) `note0_CB` for its note gems (the V6 band of the ramps). The other note color modes keep the string color on the gems. The eighth string has no RSMods color. See [Rendering](architecture/05-rendering-the-extra-strings.md#rsmods-color-compatibility). |
 | Headstock | Remove Headstock hides the headstock. | RSMods only knows the stock headstocks, so the mod hides its own headstock and pegs at the same times: always with `RemoveHeadstockWhen = startup`, outside the tuner with `song`. RSMods.ini is read again when it changes (`RsxrAsset_RsmodsNow` in `features/headstock/assetload_config.cpp`, `HideForRsmods` in `assetload_head.cpp`). |
-| D3D hooks | Inline-hooks the d3d9 `EndScene` body and `Reset`, and hooks device vtable slots through a dummy device. Skips its menu when `EndScene` is called from outside the game exe. | Hooks the device vtable slots for `Present` (17), `Reset` (16) and the texture binds, never `EndScene` (`d3d/present.h`, `d3d/swap_hook.cpp`). It draws its overlay in its own `BeginScene`/`EndScene` pair before `Present`. |
+| D3D hooks | Reads the d3d9 function addresses from the vtable of a dummy device and inline-hooks the function bodies, among them `EndScene` and `Reset`. Skips its menu when `EndScene` is called from outside the game exe. | Hooks the device vtable slots for `Present` (17), `Reset` (16) and the texture binds, never `EndScene` (`d3d/present.h`, `d3d/swap_hook.cpp`). It draws its overlay in its own `BeginScene`/`EndScene` pair before `Present`. |
 | Window procedure | Subclasses the game window with `SetWindowLongPtr`. | Hooks window creation and the F9 overlay's input (`features/window`, `overlay/capture.h`). |
 | Note ramps | Captures and replaces note color textures. | Paints the extra strings' bands into RSMods' ramps in place at their first bind (`d3d/swap_foreign.cpp`). RSMods' textures stay bound and nothing is swapped. |
 | Game functions | Detours some function prologues (for example `0x7E4870`, `0xC167A0`, `0x59DB80`). | Places its own patches after those prologues, or isolates the feature when it finds another mod's detour at a site. |

@@ -1,11 +1,10 @@
 """Old-vs-new differential oracle for sites converted from naked stubs to C++ mid-hook callbacks.
 
-The frozen old stubs (tools/tests/fixtures/midhook_cold_951f935.json, midhook_0cf5874.json, midhook_24bfba8.json,
-midhook_b8c0ed7.json, midhook_6d1a62c.json, midhook_44135a2.json, midhook_b6071a8.json, midhook_318618f.json, midhook_9c0e44f.json, midhook_b72bc52.json, midhook_c15ca8d.json, midhook_72da588.json, midhook_fdfddcf.json and midhook_7f80b7b.json, produced by tools/freeze_stubs.py from the DLLs
-built at those commits) and the production generated entry + callback run on identical machine state in Unicorn. Compared after the run: all eight GPRs, EFLAGS, the final
-EIP (which exit was taken), x87 state, XMM0/XMM7, the live stack (from the final ESP up), a data
-page, every other machine write (address and final byte), exported setting variables, and the
-complete input of every helper call (arguments, memory the arguments point at, call order).
+The frozen old stubs (tools/tests/fixtures/midhook_*.json, saved by tools/freeze_stubs.py from the DLLs built at the
+commits in the file names) and the production generated entry + callback run on identical machine state in Unicorn.
+Compared after the run: all eight GPRs, EFLAGS, the final EIP (which exit was taken), x87 state, XMM0/XMM7, the live
+stack (from the final ESP up), a data page, every other machine write (address and final byte), exported setting
+variables, and the complete input of every helper call (arguments, memory the arguments point at, call order).
 
 One edit since: the object-marker immediates the frozen GSZ1, GSSS, GSSE and GRM2 stubs compare against carry the
 present values (strings.h kMarker, kMagic), which changed after those commits.
@@ -36,8 +35,6 @@ from unicorn.x86_const import (
     UC_X86_REG_FPCW,
     UC_X86_REG_FPSW,
     UC_X86_REG_FPTAG,
-    UC_X86_REG_ST0,
-    UC_X86_REG_ST1,
     UC_X86_REG_XMM0,
     UC_X86_REG_XMM7,
 )
@@ -45,7 +42,6 @@ from unicorn.x86_const import (
 import capstone
 from capstone import x86_const as X86
 
-import private_features
 from emu_harness import (
     HAVE_DIAG,
     ALL_REGS,
@@ -67,30 +63,17 @@ from emu_harness import (
     wrap_builder_args,
 )
 
-FIXTURES = (
-    "midhook_7f80b7b.json",
-    "midhook_cold_951f935.json",
-    "midhook_0cf5874.json",
-    "midhook_24bfba8.json",
-    "midhook_b8c0ed7.json",
-    "midhook_6d1a62c.json",
-    "midhook_44135a2.json",
-    "midhook_b6071a8.json",
-    "midhook_318618f.json",
-    "midhook_9c0e44f.json",
-    "midhook_b72bc52.json",
-    "midhook_c15ca8d.json",
-    "midhook_72da588.json",
-    "midhook_fdfddcf.json",
-    "midhook_304b9d3.json",  # the call-in helpers (callin_oracle.py)
-    "midhook_06733ba.json",  # Rsxr_Call_GlowRead (callin_oracle.py)
-    *private_features.get("FIXTURES", ()),  # the private extras (tools/private_features.py)
-)
-FROZEN = {
-    name: blob
-    for fixture in FIXTURES
-    for name, blob in json.loads((Path(__file__).with_name("fixtures") / fixture).read_text()).items()
-}
+
+def _load_frozen() -> dict[str, dict]:
+    frozen: dict[str, dict] = {}
+    for path in sorted(Path(__file__).with_name("fixtures").glob("midhook_*.json")):
+        blobs = json.loads(path.read_text(encoding="utf-8"))
+        assert not frozen.keys() & blobs.keys(), f"{path.name} freezes a function a second time"
+        frozen |= blobs
+    return frozen
+
+
+FROZEN = _load_frozen()
 
 OLD_AT, NEW_AT, SOURCE_AT, ARGS_AT, HELPER_AT = (
     CODE + 0x9000,
@@ -213,7 +196,7 @@ class Case:
     frozen: bool = True
 
 
-_FLAGS = {"AF": 1 << 0, "CF": 1 << 1, "SF": 1 << 2, "ZF": 1 << 3, "PF": 1 << 4, "OF": 1 << 5}
+_FLAGS = ("AF", "CF", "SF", "ZF", "PF", "OF")
 
 
 def _flag_set(insn, prefixes) -> set:
@@ -245,7 +228,7 @@ def flags_dead_at(address: int, budget: int = 40) -> bool:
             if _flag_set(insn, ("TEST",)) - defined:
                 return False
             defined = defined | _flag_set(insn, ("MODIFY", "RESET", "SET", "UNDEFINED"))
-            if len(defined) == 6 or insn.mnemonic in ("call", "ret"):
+            if len(defined) == len(_FLAGS) or insn.mnemonic in ("call", "ret"):
                 break
             if insn.mnemonic == "jmp" or insn.mnemonic.startswith("j"):
                 from capstone.x86_const import X86_OP_IMM
@@ -320,6 +303,7 @@ class Machine:
         """real_helpers: the hook's C helpers run for real on the DLL's default (six-string) state instead of `ret`
         (the stock-reference runs, stock_differences)."""
         self.spec = spec
+        self.words: dict = {}  # exported variable -> dword of every run, unless the spec or the case sets it
         self.emu = emu = Emu(False)
         self.va = site_va(spec.sid)
         try:
@@ -352,7 +336,9 @@ class Machine:
             emu.uc.mem_write(address, b"\xc3")
             emu.uc.hook_add(UC_HOOK_CODE, self._capture(name, helper), begin=address, end=address)
         self.writes: set = set()
-        self.pristine: dict = {}  # address -> byte before the first run wrote it (restored before every run)
+        # What the last run changed, undone before the next one, so that no run depends on the order of the cases.
+        self.pristine: dict = {}  # address -> byte before the code wrote it
+        self.inputs: list = []  # (address, bytes before) of the case's own memory and words
         emu.uc.hook_add(UC_HOOK_MEM_WRITE, self._track)
         self.exit_addresses = [self._exit(e) for e in spec.exits]
         self.entry_exits = {self._exit(e) for e in spec.exits if isinstance(e, Sym)}
@@ -455,14 +441,22 @@ class Machine:
     def _stop_at_exit(uc, address, size, user):
         uc.emu_stop()
 
+    def _put(self, address: int, data: bytes):
+        """Write an input of a case, for this run only."""
+        self.inputs.append((address, self.emu.read(address, len(data))))
+        self.emu.uc.mem_write(address, data)
+
     # --- one run -----------------------------------------------------------------------------
     def run(self, which: str, case: Case, flags: int, misalign: int):
         emu, uc, spec = self.emu, self.emu.uc, self.spec
         self.cur_case = case
         if self.dll_state:
             uc.mem_write(*self.dll_state)
-        for address, old in self.pristine.items():  # no game memory a previous run wrote carries over
+        for address, old in self.pristine.items():
             uc.mem_write(address, bytes([old]))
+        self.pristine.clear()
+        while self.inputs:
+            uc.mem_write(*self.inputs.pop())
         self.calls.clear()
         self.writes.clear()
         esp = ESP + misalign
@@ -471,15 +465,13 @@ class Machine:
         uc.mem_write(esp, bytes((i * 17 + 3) & 255 for i in range(LIVE_ABOVE)))
         uc.mem_write(DATA, bytes(0x1000))
         for address, data in {**spec.setup_mem, **case.mem}.items():
-            address = resolve(emu, address)
-            emu.read(address, len(data))
-            uc.mem_write(address, data)
+            self._put(resolve(emu, address), data)
         for offset, value in case.stack.items():
             uc.mem_write(esp + offset, struct.pack("<I", value & 0xFFFFFFFF))
         for offset, value in case.ebp.items():
             uc.mem_write(EBP + offset, struct.pack("<I", value & 0xFFFFFFFF))
-        for name, value in {**spec.words, **case.words}.items():
-            uc.mem_write(emu.exports[name], struct.pack("<I", value))
+        for name, value in {**self.words, **spec.words, **case.words}.items():
+            self._put(emu.exports[name], struct.pack("<I", value))
         for sym, slot in self.slots.items():
             value = (
                 RETIRED_WORDS[sym]
@@ -517,8 +509,8 @@ class Machine:
             flags=uc.reg_read(UC_X86_REG_EFLAGS),
             eip=eip,
             fpu=(
-                uc.reg_read(UC_X86_REG_ST0),
-                uc.reg_read(UC_X86_REG_ST1),
+                emu.x87(0),
+                emu.x87(1),
                 uc.reg_read(UC_X86_REG_FPSW) & (~FSW_EXCEPTIONS if spec.fsw == "sticky" else 0xFFFF),
                 uc.reg_read(UC_X86_REG_FPCW),
                 uc.reg_read(UC_X86_REG_FPTAG),

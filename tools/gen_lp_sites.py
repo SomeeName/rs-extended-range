@@ -6,7 +6,8 @@ Each site keeps its id, kind, length, offset and branch-target fields. Only the 
 
   pattern  the Learn & Play bytes at the pattern start, as long as the 2022 pattern (longer when needed to be
            unique). Every 4-byte image address and every rel32 branch field is a wildcard, so the pattern matches
-           wherever the game was loaded (Learn & Play has ASLR).
+           wherever the game was loaded (Learn & Play has ASLR). The site bytes that the 2022 patterns of the
+           plain-PSARC unit leave open are open here too: a CDLC enabler may have overwritten them already.
   expect   the Learn & Play bytes at the site. An image address in them is stored as the address at the preferred
            base 0x400000 and listed in `relocs`: the mod adds (load base - 0x400000) before it compares.
   write    a `bytes` site's replacement: the 2022 edit applied to the Learn & Play bytes. An image address it changes
@@ -51,8 +52,18 @@ def fields(img: am.Image, va: int, n: int) -> list[tuple[int, bool]]:
     return out
 
 
-def lp_pattern(lp: am.Image, start: int, n: int) -> tuple[str, int] | None:
-    """A pattern unique in Learn & Play's .text that starts `pre` bytes before `start`: (pattern, pre)."""
+def open_bytes(s: sitecheck.Site) -> list[int]:
+    """The site bytes (offsets from the pattern start) to leave open, as the 2022 pattern does. Only the plain-PSARC
+    unit needs it: it looks for its sites without comparing `expect`, because a CDLC enabler may be there first."""
+    if s.group != "psarc":
+        return []
+    toks = s.pattern.split()
+    return [i for i in range(max(s.offset, 0), min(s.offset + len(s.expect), len(toks))) if toks[i] == "??"]
+
+
+def lp_pattern(lp: am.Image, start: int, n: int, wild: list[int]) -> tuple[str, int] | None:
+    """A pattern unique in Learn & Play's .text that starts `pre` bytes before `start`: (pattern, pre). The bytes at
+    the offsets `wild` from `start` stay open."""
     for pre in (0, 16, 32, 64, 128, 256, 512):
         for length in (n, n + 8, n + 16, n + 32, n + 64):
             p0, total = start - pre, pre + length
@@ -62,6 +73,8 @@ def lp_pattern(lp: am.Image, start: int, n: int) -> tuple[str, int] | None:
                 for t in range(4):
                     if 0 <= off + t < total:
                         mask[off + t] = 0
+            for off in wild:
+                mask[pre + off] = 0
             if sum(1 for m in mask if m) < 8:
                 continue
             hits = am.search(lp, data, bytes(mask), limit=2)
@@ -146,7 +159,7 @@ def main(argv: list[str]) -> int:
                 le = struct.unpack_from("<I", exp, off)[0]
                 struct.pack_into("<I", w, off, le + (sw - se))
             write = bytes(w)
-        found = lp_pattern(lp, lva - s.offset, len(s.pattern.split()))
+        found = lp_pattern(lp, lva - s.offset, len(s.pattern.split()), open_bytes(s))
         if found is None:
             missing.append(f"{s.id} (no unique pattern)")
             continue

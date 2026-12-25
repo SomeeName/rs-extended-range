@@ -5,6 +5,7 @@
 #include "platform/log.h"
 #include "platform/pattern.h"
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -114,7 +115,67 @@ Seeds TuningNameSeeds() {
                 "7Str")};
 }
 
-// Name lists then the message: profiles 0 users 0 computers 0 message (each list ';'-separated).
+namespace {
+// Names for the check below. No replacement text contains their letters.
+constexpr char kProfile[] = "c:\\users\\zqx", kUser[] = "\\zqx", kComputer[] = "\\zqpc";
+
+// The fuzzed text with the names put in for the bytes 1 to 3, in changing case and with either slash.
+std::string WithNames(const std::string& text) {
+    std::string out;
+
+    for (char c : text) {
+        switch (c) {
+            case 1:
+                out += "C:\\Users\\Zqx";
+                break;
+            case 2:
+                out += "/ZQX";
+                break;
+            case 3:
+                out += "\\zqPC";
+                break;
+            default:
+                out += c;
+                break;
+        }
+    }
+
+    return out;
+}
+
+std::string Fold(std::string s) {
+    for (char& c : s) {
+        c = c == '/' ? '\\' : c >= 'A' && c <= 'Z' ? char(c + 'a' - 'A') : c;
+    }
+
+    return s;
+}
+
+// Whether `text` holds `name` with the end of the text or one of `ends` behind it.
+bool Holds(const std::string& text, const std::string& name, const char* ends) {
+    for (size_t at = text.find(name); at != std::string::npos; at = text.find(name, at + 1)) {
+        const size_t end = at + name.size();
+
+        if (end == text.size() || std::strchr(ends, text[end])) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void CheckNamesAreGone(const std::string& text) {
+    static const RsxrLogRedactor known{{"C:\\Users\\Zqx"}, {"Zqx"}, {"ZQPC"}};
+    const std::string out = Fold(RsxrLog_Redact(WithNames(text), known));
+
+    if (Holds(out, kProfile, "\\ :.,;)\"'") || Holds(out, kUser, "\\ :=\"'") || Holds(out, kComputer, "\\ :=\"'")) {
+        std::abort();  // a name is still readable
+    }
+}
+}  // namespace
+
+// Name lists then the message: profiles 0 users 0 computers 0 message (each list ';'-separated). The message also runs
+// with known names, which must be gone from the result.
 int Redact(const uint8_t* d, size_t n) {
     std::vector<std::string> f = Fields(d, n, 4);
 
@@ -136,11 +197,13 @@ int Redact(const uint8_t* d, size_t n) {
     }
 
     RsxrLog_Redact(f[3], r);
+    CheckNamesAreGone(f[3]);
 
     return 0;
 }
 
 Seeds RedactSeeds() {
-    return {Lit("C:\\Users\\Bob\0Bob\0PC1\0open C:/users/bob/x.ini by Bob on PC1"), Lit("\0\0\0plain")};
+    return {Lit("C:\\Users\\Bob\0Bob\0PC1\0open C:/users/bob/x.ini by Bob on PC1"), Lit("\0\0\0plain"),
+            Lit("\0\0\0open \x01\\x.ini, \"D:\x02\" on \\\x03: \x02\x03")};
 }
 }  // namespace rsxrfuzz

@@ -1,14 +1,15 @@
-// The native GuitarStrings / InstrumentInfo layout (strings.h): values in, values out.
+// The native GuitarStrings and InstrumentInfo layout.
 #include "features/strings/strings.h"
 #include "model/instrument.h"
 #include "model/slots.h"
 #include "model/switches.h"
 #include "platform/safecopy.h"
+#include <algorithm>
 #include <cstring>
 
 using namespace rsxrgs;
 
-// Called from mid-hooks (no SEH frame) with the game's pointers: both reads are guarded, a fault means "not native".
+// Called from mid-hooks without an SEH frame, so both reads are guarded. A fault means not native.
 bool rsxrgs::IsNative(const uint8_t* gs) {
     uint16_t marker = 0;
     uint32_t magic = 0;
@@ -30,7 +31,7 @@ void rsxrgs::InitTail(uint8_t* gs, uint8_t* guitar, uint8_t* info, uint8_t* cons
     }
 
     std::memset(gs + kGlow, 0, 4 * kCapacity);
-    UncheckedField<uint8_t>(gs, kTailUnwanted) = 0;
+    UncheckedField<uint8_t>(gs, kTailShown) = 0;
     UncheckedField<uint8_t>(gs, kTailLoadGen) = 0;
     UncheckedField<uint8_t>(gs, kTailCulledGen) = 0;
     bool complete = true;
@@ -50,17 +51,15 @@ void rsxrgs::RefreshCounts(uint8_t* info) {
     const uint8_t stock = UncheckedRead<uint8_t>(info, rsxr::kInfoStrings);
 
     if (g_rsxr_publish_ports) {
-        // C-lite: +B is the count the guitar was BUILT with (4 bass, 6, 7 or 8) and stays so; the
-        // capacity of 8 string objects is preloaded for every guitar, the active count is the build count.
-        // A bass (+0 = 2; 4, or 5 / 6 extended) loads and shows exactly its build count: its attach points end there.
+        // C-lite. +0x0B is the build count, 4 to 6 for a bass and 6 to 8 for a guitar, and stays so. A guitar
+        // preloads all 8 string objects and shows its build count. A bass loads and shows exactly its build count.
         if (rsxr::IsBassKind(UncheckedRead<uint8_t>(info, rsxr::kInfoKind))) {
             const uint8_t n = uint8_t(rsxr::ClampStrings(true, stock));
 
             UncheckedField<uint8_t>(info, kInfoLoaded) = UncheckedField<uint8_t>(info, kInfoActive) = n;
 
-            // perStringMode (+20h + 4 * string, the bend direction) of the added strings: a stock bass never sets
-            // entries 4 / 5, so the low B bent the wrong way. The low B bends like the E next to it, the high C like
-            // the G (rsxr::kBassNeighbour).
+            // perStringMode (+0x20 + 4 * string) is the bend direction. A stock bass never sets entries 4 and 5, so
+            // the low B bent the wrong way. The low B bends like the E, the high C like the G.
             for (int s = int(rsxr::StockStrings(true)); s < n; ++s) {
                 UncheckedField<uint32_t>(info, kInfoStringMode + 4 * s) =
                     UncheckedRead<uint32_t>(info, kInfoStringMode + 4 * rsxr::kBassNeighbour[s]);
@@ -71,9 +70,8 @@ void rsxrgs::RefreshCounts(uint8_t* info) {
 
         UncheckedField<uint8_t>(info, kInfoLoaded) = stock == 4 ? 4 : uint8_t(rsxr::MaxSlots(false));
         UncheckedField<uint8_t>(info, kInfoActive) = stock == 4 ? 4 : uint8_t(rsxr::ClampStrings(false, stock));
-        // The native tail's modes of the extra strings (mode[6] at +38h and up) would be a mode no stock string has
-        // when zero: mirror string 0's (the BD1-BD4 hooks do the same; HYPOTHESIS: no unguarded reader found, this
-        // keeps any such reader on a valid stock value). Once, when the guitar's info is first refreshed.
+        // A zero mode for the extra strings (+0x38 and up) would be one no stock string has, so mirror string 0's.
+        // HYPOTHESIS: no unguarded reader found, this keeps any reader on a valid value. Once per guitar info.
         constexpr uint32_t kExtraModes = kInfoStringMode + 4 * rsxr::kStockGuitarStrings;
         bool unset = stock != rsxr::kStockBassStrings;
 
@@ -88,21 +86,8 @@ void rsxrgs::RefreshCounts(uint8_t* info) {
         return;
     }
 
-    // Without the publication ports nothing is added: the guitar loads the count it was built with.
-    uint8_t loaded = stock;
+    // Without the publication ports the guitar loads and shows the count it was built with.
+    const uint8_t count = std::min(stock, uint8_t(kCapacity));
 
-    if (loaded > kCapacity) {
-        loaded = kCapacity;
-    }
-    uint8_t active = UncheckedRead<uint8_t>(info, kInfoActive);
-    const uint8_t lo = stock < loaded ? stock : loaded;
-
-    if (active < lo) {
-        active = lo;
-    }
-    if (active > loaded) {
-        active = loaded;
-    }
-    UncheckedField<uint8_t>(info, kInfoLoaded) = loaded;
-    UncheckedField<uint8_t>(info, kInfoActive) = active;
+    UncheckedField<uint8_t>(info, kInfoLoaded) = UncheckedField<uint8_t>(info, kInfoActive) = count;
 }

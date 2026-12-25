@@ -214,7 +214,7 @@ RsxrCasResult Rsxr_CasCode(uintptr_t site, const uint8_t* expect, const uint8_t*
     const size_t off = site - win;
 
     for (int attempt = 0; attempt < 16; ++attempt) {
-        const LONG64 oldv = InterlockedCompareExchange64(p, 0, 0);  // a consistent snapshot (writes only 0 over 0)
+        const LONG64 oldv = InterlockedCompareExchange64(p, 0, 0);  // a consistent snapshot, writes only 0 over 0
         const uint8_t* ob = reinterpret_cast<const uint8_t*>(&oldv);
         if (std::memcmp(ob + off, expect, n) != 0) {
             return FinishCas(w, false);
@@ -228,5 +228,5 @@ RsxrCasResult Rsxr_CasCode(uintptr_t site, const uint8_t* expect, const uint8_t*
         }
     }
 
-    return FinishCas(w, false);  // the window never held still: treat as changed under us
+    return FinishCas(w, false);  // the window never held still, so treat it as changed
 }

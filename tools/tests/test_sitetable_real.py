@@ -1,13 +1,24 @@
 """Real site metadata against compiled registration macros and their generator-owned includes."""
 
+import json
 import re
 
 import private_features
 import pytest
+import sitecheck
 from rsxrlib import sitetable
 
 from emu_common import SITES
 from registration_harness import registered_rows
+
+GATES = [
+    ("strings", "Strings"),
+    ("fretgrid", "Fretgrid"),
+    ("nextgrid", "Nextgrid"),
+    ("pitch", "Pitch"),
+    ("publish", "Publish"),
+    ("tuner", "Tuner"),
+]
 
 
 @pytest.fixture(scope="module")
@@ -37,17 +48,7 @@ def test_every_site_has_exactly_one_registered_owner(rows):
             assert rows[site.id].startswith("Rsxr_Ref(") == (site.kind in sitetable.REF_KINDS), site.id
 
 
-@pytest.mark.parametrize(
-    "field,gate",
-    [
-        ("strings", "Strings"),
-        ("fretgrid", "Fretgrid"),
-        ("nextgrid", "Nextgrid"),
-        ("pitch", "Pitch"),
-        ("publish", "Publish"),
-        ("tuner", "Tuner"),
-    ],
-)
+@pytest.mark.parametrize("field,gate", GATES)
 def test_native_site_metadata_matches_registration_gates(rows, field, gate):
     registered = {
         sid
@@ -56,16 +57,17 @@ def test_native_site_metadata_matches_registration_gates(rows, field, gate):
     }
     assert registered, f"no registered {field} sites found"
     assert {s.id for s in _sites() if getattr(s, field) == "native"} == registered
-    assert not [s.id for s in _sites() if getattr(s, field) == "legacy"]
 
 
-def test_shipped_switches_write_no_legacy_layout_site():
-    """All native layout switches are shipped on; legacy layout sites must never be written."""
-    import sitecheck
+@pytest.mark.parametrize("field", [field for field, _ in GATES])
+def test_a_layout_field_other_than_native_is_refused(tmp_path, field):
+    doc = json.loads(SITES.read_text(encoding="utf-8"))
+    path = tmp_path / "sites.json"
+    path.write_text(json.dumps(doc | {"sites": [doc["sites"][0] | {field: "legacy"}]}), encoding="utf-8")
+    with pytest.raises(sitetable.SiteError, match=f"{field} must be native"):
+        sitetable.load(path)
 
+
+def test_shipped_switches_write_every_site():
     shipped = dict.fromkeys(sitecheck.SWITCH_NAMES, True)
-    written = [s for s in _sites() if sitecheck.written_under(s, shipped)]
-    assert not [s.id for s in written if "legacy" in (s.strings, s.fretgrid, s.nextgrid, s.pitch)]
-    assert {s.id for s in written if s.publish == "native"}
-    assert {s.id for s in written if s.tuner == "native"}
-    assert "GSA1" in {s.id for s in written}
+    assert [s.id for s in _sites() if not sitecheck.written_under(s, shipped)] == []

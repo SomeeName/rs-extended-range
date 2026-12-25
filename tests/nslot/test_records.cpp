@@ -1,4 +1,4 @@
-// Edge cases of the N-slot record builders (features/nslot/records.cpp) not covered by test_nslot.cpp.
+// Edge cases of the N-slot record builders not covered by test_nslot.cpp.
 #include "features/nslot/nslot.h"
 #include "model/tuning.h"
 #include "test.h"
@@ -7,7 +7,6 @@
 using namespace rsxrns;
 
 namespace {
-// A template with all six stock strings unused and the name "X".
 void EmptyTemplate(uint8_t* t) {
     std::memset(t, 0, kTplSize);
     std::memset(t + 4, 0xFF, 6);
@@ -41,8 +40,7 @@ uint32_t MaskAt(const uint8_t* c8, int s) {
 }
 }  // namespace
 
-// Catches: a string count outside 7..8 (corrupt tuning vector) writing extended columns or a slot count the widened
-// loops would trust (9+ would index past the eight-slot arrays).
+// Catches a string count outside 7..8 writing extended columns or a slot count past the eight-slot arrays.
 TEST(records_t8_slot_count_and_extended_columns_per_string_count) {
     uint8_t t[kTplSize], out[kT8Size];
     const Col ext[2] = {{2, 1}, {3, 2}};
@@ -61,7 +59,7 @@ TEST(records_t8_slot_count_and_extended_columns_per_string_count) {
     }
 }
 
-// Catches: fret 0 (an open extended string) treated as "not in the chord", and the open string losing its pitch.
+// Catches fret 0, an open extended string, treated as not in the chord or losing its pitch.
 TEST(records_t8_open_extended_strings_are_used) {
     uint8_t t[kTplSize], out[kT8Size];
     const Col ext[2] = {{0, -1}, {0, -1}};
@@ -75,7 +73,7 @@ TEST(records_t8_open_extended_strings_are_used) {
     CHECK_EQ(out[kT8Used], 0xC0);
 }
 
-// Catches: the eighth string reading the seventh string's tuning entry or open pitch (index off by one).
+// Catches the eighth string reading the seventh string's tuning or open pitch.
 TEST(records_t8_eighth_string_pitch_uses_its_own_tuning_entry) {
     uint8_t t[kTplSize], out[kT8Size];
     const Col ext[2] = {{1, 0}, {5, 2}};
@@ -89,7 +87,7 @@ TEST(records_t8_eighth_string_pitch_uses_its_own_tuning_entry) {
     CHECK_EQ(FingerAt(out, 7), 2);
 }
 
-// Catches: the capo rule zeroing frets when there is no capo (0xFF), or only applied to string 6.
+// Catches the capo rule zeroing frets without a capo (0xFF), or applying only to string 6.
 TEST(records_t8_capo_rule_on_both_extended_strings) {
     uint8_t t[kTplSize], out[kT8Size];
     const Col ext[2] = {{2, 1}, {2, 1}};
@@ -106,7 +104,7 @@ TEST(records_t8_capo_rule_on_both_extended_strings) {
     CHECK_EQ(FretAt(out, 7), 2);
 }
 
-// Catches: the used mask built from the extended columns only (stock strings missing), or from fingers / midi.
+// Catches the used mask built from the extended columns only, or from fingers or midi.
 TEST(records_t8_used_mask_covers_all_eight_strings) {
     uint8_t t[kTplSize], out[kT8Size];
     const Col ext[2] = {{7, 1}, {7, 1}};
@@ -120,15 +118,15 @@ TEST(records_t8_used_mask_covers_all_eight_strings) {
 
     BuildT8(t, ext, tun, 8, 0xFF, out);
     CHECK_EQ(out[kT8Used], 0xFF);
-    t[4 + 2] = 0xFF;    // string 2 not in the chord
-    t[0xA + 3] = 0xFF;  // string 3 without a finger: still used
+    t[4 + 2] = 0xFF;
+    t[0xA + 3] = 0xFF;  // no finger, still used
     BuildT8(t, ext, tun, 6, 0xFF, out);
     CHECK_EQ(out[kT8Used], 0x3B);
-    CHECK_EQ(out[0x7A], 0);  // +7A..+7F stay zero
+    CHECK_EQ(out[0x7A], 0);
     CHECK_EQ(out[0x7F], 0);
 }
 
-// Catches: the eighth string's technique written into slot 6, or a missing tech6 leaving slot 6 with garbage.
+// Catches the eighth string's technique written into slot 6, or a missing tech6 leaving garbage in slot 6.
 TEST(records_c8_eighth_string_only) {
     static uint8_t cn[kCnSize], out[kC8Size];
     Tech t7;
@@ -147,7 +145,7 @@ TEST(records_c8_eighth_string_only) {
     CHECK_EQ(*reinterpret_cast<const int16_t*>(out + kC8Vib + 2 * 7), 80);
 }
 
-// Catches: a bend count with no bend data recorded as that many zeroed bends.
+// Catches a bend count without bend data recorded as that many zeroed bends.
 TEST(records_c8_bend_count_without_data_records_no_bends) {
     static uint8_t cn[kCnSize], out[kC8Size];
     Tech t7;
@@ -161,7 +159,7 @@ TEST(records_c8_bend_count_without_data_records_no_bends) {
     CHECK_EQ(used, 0u);
 }
 
-// Catches: the stock columns copied with the wrong stride (bends 0x184, vibrato 2, slides 1 byte per string).
+// Catches the stock columns copied with the wrong stride. Bends are 0x184, vibrato 2, slides 1 byte per string.
 TEST(records_c8_copies_each_stock_string_at_its_own_offset) {
     static uint8_t cn[kCnSize], out[kC8Size];
 
@@ -175,7 +173,7 @@ TEST(records_c8_copies_each_stock_string_at_its_own_offset) {
         cn[0x930 + s] = static_cast<uint8_t>(s + 1);
         cn[0x936 + s] = static_cast<uint8_t>(s + 11);
         std::memcpy(cn + 0x93C + 2 * s, &v, 2);
-        cn[0x18 + s * kBendSize] = static_cast<uint8_t>(0xA0 + s);               // first bend byte
+        cn[0x18 + s * kBendSize] = static_cast<uint8_t>(0xA0 + s);
         cn[0x18 + s * kBendSize + kBendSize - 4] = static_cast<uint8_t>(s + 1);  // usedCount
     }
 
@@ -191,7 +189,7 @@ TEST(records_c8_copies_each_stock_string_at_its_own_offset) {
     }
 }
 
-// Catches: the unpitched-slide fixup firing without its 0x8000000 flag or without an unpitched target.
+// Catches the unpitched-slide fixup firing without its 0x8000000 flag or without an unpitched target.
 TEST(records_c8_unpitched_slide_fixup_needs_flag_and_target) {
     static uint8_t cn[kCnSize], out[kC8Size];
     Tech t;
@@ -210,17 +208,17 @@ TEST(records_c8_unpitched_slide_fixup_needs_flag_and_target) {
     CHECK_EQ(static_cast<int8_t>(out[kC8SlideTo + 6]), -1);
 }
 
-// Catches: "no capo" (0xFF) treated as a capo at fret 255, and note bits other than the three kept leaking through.
+// Catches "no capo" (0xFF) treated as fret 255, and note bits other than the three kept leaking through.
 TEST(records_synth_mask_filters_bits_and_no_capo) {
     CHECK_EQ(SynthMask(0, 255, 0xFF), 0u);
     CHECK_EQ(SynthMask(0xFFFFFFFF, 5, 0xFF), 0x40u | 0x20000u | 0x4000000u);
-    CHECK_EQ(SynthMask(0xFFFFFFFF, -1, 0), 0u);  // not sounding: nothing, even with every bit set
+    CHECK_EQ(SynthMask(0xFFFFFFFF, -1, 0), 0u);  // not sounding, so nothing even with every bit set
     CHECK_EQ(SynthMask(0x2000 | 0x800, 4, 0xFF), 0u);
     CHECK_EQ(SynthMask(0, 7, 7), 4u);
 }
 
-// Issue #582: two repeated chords with equal stock strings, one palm-muted with string 6 fretted, one with string 6
-// open. Fixup must not let them share a record. Two notes of the same chord still share one.
+// Two repeated chords with equal stock strings, one palm-muted with string 6 fretted, one with string 6 open, must
+// not share a record. Two notes of the same chord still share one.
 TEST(records_same_extended_tech_splits_chords_that_differ_on_string_6) {
     const uint8_t noCapo = 0xFF;
     Tech muted[2], open[2], muted2[2];
@@ -237,9 +235,9 @@ TEST(records_same_extended_tech_splits_chords_that_differ_on_string_6) {
     CHECK(!SameExtendedTech(a, b));
     CHECK(SameExtendedTech(a, c));
     CHECK(SameExtendedTech(none, none));
-    CHECK(!SameExtendedTech(a, none));  // a chord on stock strings only vs one with a palm-muted string 6
+    CHECK(!SameExtendedTech(a, none));  // stock strings only vs a palm-muted string 6
 
-    // Strings 6/7 silent (fret -1): no technique, the same as a record without strings 6/7.
+    // Silent strings 6 and 7 (fret -1) have no technique, like a record without them.
     Tech silent[2];
 
     silent[0].mask = SynthMask(0x40, -1, noCapo);
@@ -248,7 +246,7 @@ TEST(records_same_extended_tech_splits_chords_that_differ_on_string_6) {
     CHECK(SameExtendedTech(d, none));
 }
 
-// Catches: string 7, slides, vibrato and bend values ignored by the compare.
+// Catches string 7, slides, vibrato and bend values ignored by the compare.
 TEST(records_same_extended_tech_compares_every_field) {
     const float bendA[3] = {1.0f, 1.0f, 0.0f}, bendB[3] = {1.0f, 2.0f, 0.0f};
     Tech x[2], y[2];
@@ -283,7 +281,7 @@ TEST(records_same_extended_tech_compares_every_field) {
     CHECK(SameExtendedTech(a, b));
 }
 
-// Catches: one half of the eval tails left stale when the record has only a T8 or only a C8.
+// Catches one half of the eval tails left stale when the record has only a T8 or only a C8.
 TEST(records_eval_tails_from_one_record_clear_the_other_half) {
     static uint8_t eval[0xC28], t8[kT8Size], c8[kC8Size];
     const int32_t midi[2] = {36, 31};
@@ -308,11 +306,4 @@ TEST(records_eval_tails_from_one_record_clear_the_other_half) {
     CHECK_EQ(static_cast<int8_t>(eval[kEvFret67 + 1]), -1);
     CHECK_EQ(static_cast<int8_t>(eval[kEvFinger67 + 1]), -1);
     CHECK_EQ(eval[kEvChild67], 0x5A);  // the child slots are not part of the tails
-}
-
-// Catches: the first template (id 0, record == begin) not recognised as the stock record.
-TEST(records_double_stop_span_id_zero) {
-    const FretSpan s = DoubleStopSpan(0x10000000, 0, 0x10000000);
-
-    CHECK(s.frets == 0x10000004 && s.count == 6);
 }

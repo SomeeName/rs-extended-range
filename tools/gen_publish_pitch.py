@@ -1,6 +1,6 @@
 """Relocate pitch readers, expanding stack arrays without changing their x87 code.
 
-Run: uv run --with keystone-engine python tools/gen_publish_pitch.py
+Run: uv run python tools/gen_publish_pitch.py
 Only reads original/Rocksmith2014.unpacked.exe. The header keeps no stock code, only pieces (ranges of the stock
 function or of our own bytes, tools/rsxrlib/codecopy.py); the DLL checks the live function against the stock hash and
 builds each copy from it.

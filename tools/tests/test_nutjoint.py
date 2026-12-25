@@ -1,5 +1,7 @@
 """The 7th string meets its headstock segment at the nut like strings 0-5."""
 
+import re
+
 from native_harness import ROOT, compile_harness, run_harness
 
 
@@ -10,9 +12,8 @@ def test_extrapolated_attach_meets_string_size_7_nut_end(tmp_path):
     assert result.stdout.splitlines() == ["ok"], result.stdout
 
 
-def test_segment_7_node_is_not_sheared():
-    # The old workaround wrote a shear into string_size_7's local rotate (+4Ch) / translate (+70h), 0.30 at
-    # the nut end: more than the end radius (0.20), the visible gap at the nut. The model's node stays as is.
-    source = "".join(p.read_text() for p in sorted((ROOT / "src/core").glob("assetload_*.cpp")))
-    assert "kSeg7NutDrop" not in source
-    assert "h.seg7 + 0x4C" not in source and "h.seg7 + 0x70" not in source
+def test_string_segments_are_not_moved_in_the_headstock_model():
+    # A segment's local rotation (+4Ch) and translation (+70h) stay as in the model. Changing them opens a gap at the nut.
+    source = "".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "src/features/headstock").glob("*.cpp")))
+    assert "h.segX[" in source and "h.altSeg[" in source, "the segments have new names, update this test"
+    assert not re.findall(r"\b(?:seg|(?:segX|altSeg)\[[^\]]*\]) \+ (?:0x4C|0x70|kRot)\b", source)

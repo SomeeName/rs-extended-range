@@ -1,5 +1,4 @@
-// The grid glue: GridBuild's cells 6/7 with its bounded wait, cell positions, finger span and edge string, called by
-// the PUBG* / PUBEDGE / R1 mid-hooks (hooks_gridsites.cpp). The pure parts are grid.cpp.
+// The grid glue for the PUBG*, PUBEDGE and R1 mid-hooks. The pure parts are in grid.cpp.
 #include "features/fretgrid/fretgrid.h"
 #include "features/nslot/nslot.h"
 #include "features/publish/hooks.h"
@@ -16,8 +15,7 @@
 extern "C" int __cdecl RsxrGs_ExtraReady(uint8_t* guitar);
 extern "C" int __cdecl RsxrGs_ExtraWhy(uint8_t* guitar);
 
-// The string count the grid's guitar was built with (grid -> guitar -> InstrumentInfo +0Bh). It returns false on a
-// fault and leaves *n alone then.
+// The string count the grid's guitar was built with, from InstrumentInfo +0xB. False on a fault.
 static bool ReadBuiltCount(const uint8_t* grid, unsigned* n) {
     __try {
         const uint8_t* guitar = *reinterpret_cast<uint8_t* const*>(grid);
@@ -43,8 +41,7 @@ extern "C" int __cdecl RsxrPublish_GridPos(uint8_t* grid, unsigned f, unsigned k
     }
 }
 
-// Same readiness checks as 58F8DD..58F915; register ABI of 411130/9BD3F0 retained. The two game functions go through
-// RSXR_GAME_VAR, so Learn & Play calls its own addresses.
+// Same readiness checks as 0x58F8DD..0x58F915. RSXR_GAME_VAR lets Learn & Play call its own addresses.
 RSXR_GAME_VAR(g_world, 0x411130);  // render world getter (cdecl)
 RSXR_GAME_VAR(g_root, 0x9BD3F0);   // entity root node lookup (ECX entity, push world; ret 4)
 
@@ -82,11 +79,11 @@ static int ModelReady(uint8_t* child) {
     return ready;
 }
 
-extern "C" __declspec(dllexport) uintptr_t g_rsxr_publish_trace = 0;  // [debug] publish_trace
+extern "C" __declspec(dllexport) uintptr_t g_rsxr_publish_trace = 0;
 static_assert(offsetof(rsxrpubgrid::WaitEntry, owner) == 32 && offsetof(rsxrpubgrid::WaitEntry, failed) == 36 &&
                   sizeof(rsxrpubgrid::WaitEntry) == 40,
               "tools/tests/test_publish_state_emu.py writes this layout");
-// Exported so the tests can see (and set) the failed-neck state; the layout is the WaitEntry of publish.h.
+// Exported so the tests can see and set the failed-neck state. The layout is WaitEntry in publish.h.
 extern "C" __declspec(dllexport) rsxrpubgrid::WaitEntry g_rsxr_publish_wait[8] = {};
 
 namespace {
@@ -107,10 +104,8 @@ const char* const kWhy[] = {"ready",
 constexpr unsigned kWhyTestFail = 7;
 static_assert(std::size(kWhy) == kWhyTestFail + 1, "kWhy has one text per reason");
 
-// [debug] grid_fail_count (test only): the next N GridBuilds of a guitar built with 7/8 strings report "not ready"
-// until the real 5 s timeout marks the neck failed, so the clite neck retry (#641) can be tested in game. Read once at
-// startup; anything but a whole number from 0 to kMaxGridFailCount is 0 (RsxrConfig_ReadInt), so a typo injects
-// nothing.
+// [debug] grid_fail_count, test only. The next N GridBuilds of a 7/8-string guitar report not ready until the 5 s
+// timeout marks the neck failed, so the neck retry can be tested in game. Invalid values read as 0.
 constexpr int kMaxGridFailCount = 9;
 volatile long g_gridFailLeft = 0;
 }  // namespace
@@ -127,16 +122,6 @@ void RsxrPublish_ReadGridFailCount(const wchar_t* ini) {
     }
 }
 
-// Not-ready bookkeeping (Win32 clock + log: the emulator replaces it with `xor eax,eax; ret` = keep waiting).
-// Rnd_FretGrid_Load (0x58F260, CONFIRMED caller of BuildCells 0x58F8A0) is polled until it returns 2; a
-// "not ready" that never clears would hold the song load forever. After kWaitMs the grid gets the stock
-// completion with no cells 6/7 staged. A guitar built with 7/8 strings then has no neck geometry for them: its
-// neck is marked FAILED (RsxrPublish_NeckFailed): the song's detector is not widened (the song stays a
-// six-string song for scoring). The mark stays until the guitar object is freed, and the guitar is rebuilt only when
-// the wanted string count changes. So GKT (clite) treats a failed neck as "built with 0 strings", and the next song
-// select rebuilds the guitar at the same count (BuiltCountForRebuild, at most kMaxNeckRetries times in a row). A
-// guitar built with 6 strings or the boot guitar, whose stock-size grid is replaced by the native one at its first
-// update, is not affected: the string count the guitar was built with decides.
 static const uint8_t* GuitarOf(const uint8_t* grid) {
     const uint8_t* guitar = nullptr;
 
@@ -173,6 +158,10 @@ extern "C" void __cdecl RsxrPublish_GridForgetAll() {
     }
 }
 
+// Not-ready bookkeeping. Rnd_FretGrid_Load 0x58F260, CONFIRMED caller of BuildCells 0x58F8A0, polls until it gets 2,
+// so after kWaitMs the grid gets the stock completion without cells 6/7. The 7/8-string neck is then marked failed
+// and the song is scored as six strings. GKT treats a failed neck as built with 0 strings, so the next song select
+// rebuilds it, at most kMaxNeckRetries times. The emulator replaces this function with `xor eax,eax; ret`.
 extern "C" __declspec(noinline) int __cdecl RsxrPublish_GridWait(uint8_t* grid, unsigned reason) {
     const uint64_t now = GetTickCount64();
     const bool giveUp =
@@ -224,11 +213,11 @@ extern "C" __declspec(noinline) int __cdecl RsxrPublish_GridWait(uint8_t* grid, 
         }
     }
 
-    // A grid that was given up stays given up (the step can be polled again) until it becomes ready.
+    // A given-up grid stays given up until it becomes ready.
     return giveUp ? 1 : 0;
 }
 
-// Where the readiness check faulted (the first few, for the log): the instruction and the address it accessed.
+// The first few readiness faults for the log, with the instruction and the address it accessed.
 static uintptr_t g_faultAt = 0, g_faultData = 0;
 
 static int NoteFault(const EXCEPTION_POINTERS* e) {
@@ -269,19 +258,16 @@ extern "C" int __cdecl RsxrPublish_GridBuild(uint8_t* grid, uint8_t* guitar) {
     __try {
         auto* info = *reinterpret_cast<uint8_t**>(guitar + rsxr::kGuitarInfo);
         if (rsxr::IsBassKind(info[rsxr::kInfoKind]) || info[rsxr::kInfoStrings] < 6) {
-            return 2;  // bass retains the stock completion
+            return 2;
         }
-        // native_fretgrid off or failed (its cascade turns native_publish off, but this site stays written):
-        // the stock completion. Waiting here would hold Rnd_FretGrid_Load forever.
+        // native_fretgrid is off or failed but this site stays written. Waiting would hang Rnd_FretGrid_Load.
         if (!g_rsxr_native_fretgrid) {
             return 2;
         }
-        // [debug] grid_fail_count: this 7/8-string build fails like a real timeout (test only).
         if (g_gridFailLeft > 0 && rsxr::IsExtendedGuitar(info[rsxr::kInfoStrings])) {
             return NotReady(grid, kWhyTestFail);
         }
-        // The native cell rows exist only once the FretGrid layout is written (deferred, features/fretgrid/fretgrid.h);
-        // a stock-size grid is migrated at the next guitar update: not ready yet.
+        // The native cell rows exist once the FretGrid layout is written. Until then the grid is not ready.
         if (rsxrfg::RowStride() != rsxrfg::kRowNative) {
             return NotReady(grid, 1);
         }
@@ -308,8 +294,7 @@ extern "C" int __cdecl RsxrPublish_GridBuild(uint8_t* grid, uint8_t* guitar) {
         rsxrpubgrid::WaitDone(g_rsxr_publish_wait, kWaitSlots, grid,
                               guitar);  // ready: this build's wait and any failure are over
 
-        // Stage real world cells now as well: count publication may precede the next offset pass.
-        // Always local+offset, never offset an already transformed world value.
+        // Stage world cells now too, always local+offset, since publication may precede the next offset pass.
         for (unsigned f = 0; f < frets; ++f) {
             for (unsigned s = rsxrfg::kStock; s < rsxrfg::kCapacity; ++s) {
                 auto* c = rsxrfg::Cell(grid, f, s);
@@ -330,16 +315,13 @@ extern "C" int __cdecl RsxrPublish_GridBuild(uint8_t* grid, uint8_t* guitar) {
 
         return 2;
     } __except (NoteFault(GetExceptionInformation())) {
-        // A fault (bad info/child pointer, model readiness) is a not-ready like any other: it goes through the
-        // same per-grid deadline, so a persistent fault ends in the stock completion after kWaitMs instead of
-        // holding Rnd_FretGrid_Load forever.
+        // A fault is a not-ready like any other, so it ends in the stock completion after kWaitMs.
         LogFault();
         return NotReady(grid, 6);
     }
 }
 
-// The marker being placed belongs to an extended bass (5/6 strings): set by RsxrPublish_FingerAnchor (PUBFA) at the
-// entry of the marker function, read by the span (PUBGF) that the same call makes next on the same thread.
+// Set by PUBFA at the marker function's entry when the marker belongs to a 5/6-string bass. PUBGF reads it next.
 extern "C" __declspec(dllexport) volatile uint32_t g_rsxr_finger_bass = 0;
 
 extern "C" int __cdecl RsxrPublish_FingerSpan(const uint8_t* tpl, unsigned finger, int* span) {
@@ -358,8 +340,7 @@ extern "C" int __cdecl RsxrPublish_FingerSpan(const uint8_t* tpl, unsigned finge
     return rsxrpubgrid::FingerSpan(tpl + 0xA, 6, finger, span, bass);
 }
 
-// `owner` is the marker function's owner (EDI at its entry): +6Ch the player, whose guitar gives the instrument.
-// Six-string guitar and four-string bass keep the stock anchor (slot order is physical order there).
+// `owner` is the marker function's EDI, with the player at +0x6C. Stock guitar and bass keep the stock anchor.
 extern "C" unsigned __cdecl RsxrPublish_FingerAnchor(const uint8_t* tpl, unsigned string, const uint8_t* owner) {
     const uint8_t* player = owner ? *reinterpret_cast<const uint8_t* const*>(owner + 0x6C) : nullptr;
     const uint8_t* guitar = player ? *reinterpret_cast<const uint8_t* const*>(player + rsxr::kSessionGuitar) : nullptr;
@@ -386,8 +367,7 @@ extern "C" unsigned __cdecl RsxrPublish_Edge(uint8_t* info, unsigned first) {
     return rsxrpubgrid::PhysicalEdge(info[rsxr::kInfoStrings], first != 0, rsxr::IsBassKind(info[rsxr::kInfoKind]));
 }
 
-// The TU8A copy of StringAction (features/tuner/hooks.h) contains the PUBEDGE site (0x7E72D0): same expression,
-// over the native active count (+40h); the physical 7/8-string edge only while native_publish is on.
+// PUBEDGE 0x7E72D0 in the TU8A copy of StringAction. The physical edge applies only while native_publish is on.
 extern "C" unsigned __cdecl RsxrPublish_EdgeCopy(uint8_t* info, unsigned first) {
     const unsigned n = info[rsxrgs::kInfoActive];
     if (g_rsxr_publish_ports) {

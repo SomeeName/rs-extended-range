@@ -4,8 +4,7 @@
 #include <cstring>
 #include <type_traits>
 
-// Unchecked memory access for validated objects and light callbacks. These do not handle faults;
-// use safecopy.h for foreign memory that may be unavailable. A field reference requires T alignment.
+// Unchecked memory access for validated objects and light callbacks. Use safecopy.h for memory that may be gone.
 namespace rsxrmem {
 template <class T>
 T& UncheckedField(void* base, size_t off) {

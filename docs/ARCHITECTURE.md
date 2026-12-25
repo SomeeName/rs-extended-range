@@ -85,8 +85,57 @@ How the feature handles it:
 - Full mid-hooks and a full call-in preserve CPU state without new assembly stubs.
 
 `[fixes] menu_retry=0` disables the feature. Any mismatch at its sites isolates this feature before writes. Another
-mod's detour counts as a mismatch. RSMods' develop branch, for example, hooks `0xC167A0` and `0x59DB80` for its own
-timed retry.
+mod's detour counts as a mismatch. RSMods 2.0's Fast Load soft-lock retry hooks `0xC167A0` and `0x59DB80` for its
+own timed retry. It installs once from its main thread, byte-checks both sites and fails closed, and never restores
+them (CONFIRMED, RSMods `QualityOfLife.cpp` `RetryFastLoadUponSoftLock`, retained `PatchedSiteGroup`).
+
+The writer checks each site's bytes again inside the patch freeze, right before it writes, so a patch another mod made
+between the resolve and the write is never overwritten; that site's feature goes off instead (`RsxrPatchOps::intact`).
+The FretGrid sites, written later on the game thread, are all compared before the first of them is written.
+When the menu sites are then RSMods' jumps (`startup_foreign.cpp`: the jump's module is `xinput1_3.dll` with an RSMods
+version resource), the log says the menu loading retry is handled by RSMods' Fast Load, and the feature gets no
+startup notice (`Rsxr_SetFeatureHandledBy`).
+
+## Song load fix (`songload`)
+
+This feature fixes a rare crash of the stock game while a song loads. The crash is at `0x55A0A3`, where the game reads
+from a chart that does not exist.
+
+CONFIRMED in the code of both builds. The main thread (`0x568CA0`) creates a load job, requests the chart and then the
+song's sound bank. Job +0Ch counts the parts that are not finished. Two callbacks lower it under the manager's lock,
+`0x568AE0` for the chart and `0x568E00` for the bank. The one that reaches 0 completes the song and frees the job. The
+stock game starts with a count of 1 and adds the bank at `0x568D93`, after the bank request returned. This goes wrong
+in two ways if the main thread is held up there:
+
+- The bank finishes before the chart. The song is completed without a chart, which is the crash.
+- The chart finishes first and frees the job. The bank callback and the main thread then use freed memory.
+
+Skipping only the missing chart in the bank callback is not enough. The second case stays. If the chart then finishes
+after the bank but before the count is raised, the count ends at 0 without a callback seeing it, and the song loads
+forever. So the fix counts both parts from the start:
+
+- `SongLoadStart` (`0x568D36`) sets the count to 2 before the chart request. No other thread knows the job yet.
+- `SongBankState` (`0x568D71`) and `SongBankResult` (`0x568D8E`) handle a bank that will send no callback, because it is
+  already loaded or its request was refused. They call the game's bank callback, which takes the lock and lowers the
+  count. The bank manager calls back only for a request it answered with 2 (`0xC4DA50`).
+- After an accepted request, `SongBankResult` skips the stock increment. The main thread does not touch the job again.
+- `SongBankLast` (`0x568E29`) runs when the bank is the last part. A missing chart now always means that its load
+  failed, so the hook goes to the unlock at `0x568E71`. The game crashes here without the fix. The 16-byte job is not
+  freed, as in the game's own path for a chart that fails last.
+- `SongChartFailed` (`0x568C44`) logs the chart's name each time a chart does not load.
+
+Every callback order is tried on the game code of both builds in `tools/tests/test_songload.py`.
+
+If a chart really does not load, the player sits in the empty venue and has to close the game, see
+[Native format](NATIVE-FORMAT.md). If the chart callback never comes, the song loads forever, as in the stock game.
+
+If the chart finishes before the main thread has handled a bank without a callback, the main thread completes the song.
+In the stock game the chart callback does that. The completion runs under the same lock on any of these threads. The
+chart callback calls `0x559570` before it completes a song and the bank callback does not, also in the stock game.
+
+`[fixes] song_load=0` turns the fix off. The six sites are one group, so a site that is missing or changed by another
+mod turns off only this fix. `[debug] song_load_delay_ms` makes the main thread wait at `SongBankResult`, which forces
+the bank to finish first. It also works with `song_load=0` and then shows the stock crash.
 
 ## Tones
 

@@ -22,7 +22,7 @@ struct Song {
     Bytes native, stock;
     std::vector<size_t> counts, bendCounts;
     int instrument, n;
-    size_t templates = 0, techniques = 0, tuning = 0, end = 0;
+    size_t templates = 0, techniques = 0, masks = 0, noteString = 0, tuning = 0, end = 0;
 
     int Slot(int i) const { return instrument ? kBassSlots[i + (n == 4 ? 1 : 0)] : kGuitarSlots[i + 8 - n]; }
 
@@ -114,6 +114,7 @@ struct Song {
 
         for (int row = 0; row < 2; ++row) {
             Raw(52, 11 + row);
+            masks = native.size();
 
             for (int i = 0; i < 36; ++i) {
                 native.push_back(static_cast<uint8_t>((1 << (i % n)) | (1 << ((i + 1) % n))));
@@ -137,6 +138,7 @@ struct Song {
                 const size_t a = native.size(), b = stock.size();
 
                 Raw(63, 21 + i);
+                noteString = a + 16;
                 native[a + 16] = static_cast<uint8_t>(i == n ? 255 : i);
                 stock[b + 16] = static_cast<uint8_t>(i == n ? 255 : Slot(i));
                 Fixed(i % 3, 12, 22);
@@ -284,8 +286,7 @@ void CheckSong(int instrument, int n, bool vocals) {
     }
 
     CHECK(out.size() == song.native.size() && why[0] == 0);
-    // Includes every template/technique column, unused stock columns, each note in both levels,
-    // 36 masks per section, tuning entries, and every unchanged byte in every stock section.
+    // Covers every template and technique column, unused stock columns, both levels, masks, tuning and stock bytes.
     CHECK(std::equal(song.stock.begin(), song.stock.end(), out.begin()));
     CheckBlock(song, out);
 }
@@ -361,6 +362,68 @@ TEST(nativesng_rejects_counts_and_nonzero_padding) {
     b.back() = 1;
     CHECK(Convert(b, &out, why, sizeof why) == Status::Bad);
     Put<uint32_t>(b, song.tuning, 7);
+    CHECK(Convert(b, &out, why, sizeof why) == Status::Bad);
+}
+
+// The offsets of the strings' fields are written out here: a template is mask, frets, fingers, notes and name, and a
+// ChordNotes record has 392 bytes per string before the slides.
+TEST(nativesng_rejects_values_out_of_range) {
+    const Song song(0, 7);
+    const size_t fret = song.templates + 4, finger = fret + 7;
+    const size_t slide = song.techniques + 392 * 7, unpitched = slide + 7;
+
+    const struct {
+        size_t at;
+        uint8_t value;
+        bool ok;
+        const char* field;
+    } cases[] = {
+        // Native string 0 is the added one. The other columns go to the stock record as they are.
+        {fret, 24, true, ""},
+        {fret, 25, false, "extra fret"},
+        {fret, 0xFE, false, "extra fret"},
+        {fret, 0xFF, true, ""},  // unplayed, its finger is set to -1 below
+        {fret + 1, 25, true, ""},
+        {finger, 4, true, ""},
+        {finger, 5, false, "extra fret/finger"},
+        {finger, 0xFE, false, "extra fret/finger"},
+        {slide, 24, true, ""},
+        {slide, 25, false, "extra slide"},
+        {slide, 0xFE, false, "extra slide"},
+        {slide + 1, 25, true, ""},
+        {unpitched, 24, true, ""},
+        {unpitched, 25, false, "extra slide"},
+        {unpitched, 0xFE, false, "extra slide"},
+        {song.masks, 0x7F, true, ""},
+        {song.masks, 0x80, false, "section string mask"},
+        {song.masks + 35, 0x80, false, "section string mask"},
+        {song.noteString, 6, true, ""},
+        {song.noteString, 7, false, "note string index"},
+        {song.noteString, 0xFF, true, ""},
+        {song.noteString, 0xFE, false, "note string index"},
+    };
+
+    for (const auto& c : cases) {
+        auto b = song.native;
+        Bytes out{1, 2, 3};
+        char why[180];
+
+        b[c.at] = c.value;
+        if (c.at == fret && c.value == 0xFF) {
+            b[finger] = 0xFF;
+        }
+
+        CHECK(Convert(b, &out, why, sizeof why) == (c.ok ? Status::Ok : Status::Bad));
+        CHECK(std::strstr(why, c.field) != nullptr);
+        CHECK_EQ(out == Bytes({1, 2, 3}), !c.ok);
+    }
+
+    auto b = song.native;  // a finger on an unplayed added string
+    Bytes out;
+    char why[180];
+
+    b[fret] = 0xFF;
+    b[finger] = 1;
     CHECK(Convert(b, &out, why, sizeof why) == Status::Bad);
 }
 

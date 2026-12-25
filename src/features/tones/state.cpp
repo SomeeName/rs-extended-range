@@ -169,6 +169,10 @@ uint32_t Object(const Arrangement& a, uint32_t session, uint32_t id, char (&key)
 }
 
 void LogOverride(uint32_t id, const char* key, bool applied) {
+    if (id == kInvalid) {
+        return;  // no slot
+    }
+
     const uint32_t slot = id == kBase ? 0 : id + 1;
     const char* extension = SlotExtension(slot);
 

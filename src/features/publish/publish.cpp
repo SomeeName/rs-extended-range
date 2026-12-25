@@ -1,4 +1,4 @@
-// The ports' prerequisites and the played-note classification over the published count (logic, values in and out).
+// The ports' prerequisites and the played-note classification over the published count.
 #include "features/publish/publish.h"
 #include "features/pitch/pitch.h"
 #include "model/slots.h"
@@ -11,15 +11,6 @@ unsigned Missing(unsigned mask) {
 
 bool PortsEnabled(bool requested, unsigned mask) {
     return requested && Missing(mask) == 0;
-}
-
-bool PublicationReady() {
-    // Every deferred reader of the stage-5 list is ported (docs/ARCHITECTURE.md): pitch 8750C0,
-    // 4E58E0, 4E6E90, 875430 (+I1 875504), 8755C0, the 1199D2C callers; FretGrid bounds, GetCellPos,
-    // 58E790, 594530, edges, 58CF90; nextgrid NN1/NN3/NN4 (spawn 7A56F0 reads cells through R1 ->
-    // PUBGP). Publication still needs the ports built (RsxrPublish_BuildCopies) and, per song, the
-    // native owners and prepared grid (hooks_song.cpp RsxrSong_WidenDetector).
-    return true;
 }
 
 int Classify(uint8_t* r, const int16_t* t, unsigned n, int midi, int initial) {

@@ -1,3 +1,4 @@
+#include "features/nslot/hooks.h"
 #include "features/nslot/match.h"
 #include "features/nslot/nslot.h"
 #include "test.h"
@@ -11,7 +12,7 @@ namespace {
 constexpr uint32_t kBendCountOffset = kBendSize - sizeof(uint32_t);
 constexpr uint32_t kLastBendValueByte = kBendCountOffset - 1;
 
-// A stock C#5-style template: string 0 fret 4 (MIDI 44), finger 3; everything else unused.
+// A stock C#5-style template. String 0 fret 4 (MIDI 44), finger 3, everything else unused.
 void StockTemplate(uint8_t* t, const char* name = "C#5") {
     std::memset(t, 0, kTplSize);
     std::memset(t + 4, 0xFF, 6);
@@ -41,7 +42,7 @@ const int32_t* Midi(const uint8_t* t8) {
 TEST(nslot_layout_constants) {
     CHECK_EQ(kT8Size, 0x80u);
     CHECK_EQ(kC8Size, 0x15A8u);
-    CHECK_EQ(sizeof(RsxrNsEntry), 32u);  // the asm lookups step 32 bytes per entry
+    CHECK_EQ(sizeof(RsxrNsEntry), 32u);  // the emulator tests write the entries by offset
 }
 
 TEST(t8_keeps_the_stock_prefix_and_copies_strings_0_to_5) {
@@ -89,19 +90,19 @@ TEST(t8_ignores_columns_beyond_the_tuning_and_applies_the_capo_rule) {
     const Col ext[2] = {{3, 2}, {5, 4}};
     const int16_t tun[7] = {};
 
-    BuildT8(t, ext, tun, 7, 3, out);  // capo 3: fret 3 becomes 0 (PostProcessNotes 0x55B4A2)
+    BuildT8(t, ext, tun, 7, 3, out);  // capo 3 makes fret 3 become 0, as in PostProcessNotes 0x55B4A2
     CHECK_EQ(Frets(out)[6], 0);
-    CHECK_EQ(Midi(out)[6], 38);  // the pitch keeps the capo (as stock midi[] does)
+    CHECK_EQ(Midi(out)[6], 38);  // the pitch keeps the capo, as stock midi[] does
     CHECK_EQ(Fingers(out)[6], 2);
     CHECK_EQ(Frets(out)[7], -1);  // only 7 tuning entries
     const int16_t tun8[8] = {};
 
-    BuildT8(t, ext, tun8, 8, 0xFF, out);  // 8 strings: both extended slots are populated
+    BuildT8(t, ext, tun8, 8, 0xFF, out);
     CHECK_EQ(Frets(out)[6], 3);
     CHECK_EQ(Frets(out)[7], 5);
     const Col big[2] = {{2, 6}, {-1, -1}};
 
-    BuildT8(t, big, tun, 7, 0xFF, out);  // fingers above 4 (pinky) are dropped: 0x58C300 has five
+    BuildT8(t, big, tun, 7, 0xFF, out);  // fingers above 4 are dropped, 0x58C300 has five
     CHECK_EQ(Fingers(out)[6], -1);
 }
 
@@ -353,39 +354,46 @@ TEST(nslot_eval_reentry_clears_previous_chord_tails_when_new_data_is_absent) {
     CHECK_EQ(eval[kEvVib67 + 8], 0x5A);
 }
 
-TEST(nslot_double_stop_span_is_stock_for_an_unregistered_vector) {
-    const uint32_t begin = 0x10000000;
-
-    // RsxrNs_TplRecord answered the stock record (vector not registered / id out of range): the stock loop.
-    const FretSpan stock = DoubleStopSpan(begin, 3, begin + 3 * kTplSize);
-
-    CHECK(stock.frets == begin + 3 * kTplSize + 4 && stock.count == 6);
-    // A T8 record: its frets[8] over the native strings.
-    const FretSpan t8 = DoubleStopSpan(begin, 3, 0x20000000 + 3 * kT8Size);
-
-    CHECK(t8.frets == 0x20000000 + 3 * kT8Size + kT8Frets && t8.count == kSlots);
-}
-
-TEST(nslot_double_stop_span_through_the_registry) {
+TEST(nslot_double_stop_count_reads_the_eight_t8_frets) {
     const uint32_t begin = 0x10000000, t8 = 0x20000000;
-    rsxrtest::Restore restore_g_rsxr_ns_5_(g_rsxr_ns[5]);
-    auto span = [](uint32_t b, uint32_t id) {
-        return DoubleStopSpan(b, id, RsxrNs_TplRecord(b, id));
-    };
-    auto isEmpty = [](FretSpan s) {
-        const auto* frets = reinterpret_cast<const uint8_t*>(s.frets);
+    rsxrtest::Restore restoreEntry(g_rsxr_ns[5]);
+    rsxrtest::Restore restoreResume(g_rsxr_resume_DS1);
 
-        return s.count == kSlots && frets[0] == 0xFF && frets[7] == 0xFF;
+    g_rsxr_resume_DS1 = 0x1234;
+
+    // DS1 leaves the first fret in EAX and the number of frets in ECX.
+    auto frets = [](uint32_t vector, uint32_t id) {
+        RsxrMid::Context c{};
+
+        c.esi = vector;
+        c.ecx = id;
+        c.edx = 0xDEAD;
+        Rsxr_Mid_DS1(c);
+        CHECK_EQ(c.ecx, uint32_t(kSlots));
+        CHECK_EQ(c.edx, 0u);
+        CHECK_EQ(c.jump, 0x1234u);
+
+        return c.eax;
+    };
+    auto isEmpty = [](uint32_t at) {
+        const auto* f = reinterpret_cast<const int8_t*>(at);
+
+        for (int s = 0; s < kSlots; ++s) {
+            if (f[s] != -1) {
+                return false;
+            }
+        }
+
+        return true;
     };
 
     g_rsxr_ns[5] = RsxrNsEntry{begin, 4, t8, 0, 0, 0, 0x5000, 0};
-    const FretSpan last = span(begin, 3);
-
-    CHECK(last.frets == t8 + 3 * kT8Size + kT8Frets && last.count == kSlots);
-    CHECK(isEmpty(span(begin, 4)));          // id == tplCount
-    CHECK(isEmpty(span(begin + 0x100, 0)));  // a vector not in the registry
+    CHECK_EQ(frets(begin, 0), t8 + kT8Frets);
+    CHECK_EQ(frets(begin, 3), t8 + 3 * kT8Size + kT8Frets);
+    CHECK(isEmpty(frets(begin, 4)));          // id == tplCount
+    CHECK(isEmpty(frets(begin + 0x100, 0)));  // vector not registered
     g_rsxr_ns[5].tplCount = 0;
-    CHECK(isEmpty(span(begin, 0)));  // tplCount 0
+    CHECK(isEmpty(frets(begin, 0)));
 }
 
 TEST(nslot_match_table_row_is_the_note_alone_outside_the_game_rows) {
@@ -394,7 +402,7 @@ TEST(nslot_match_table_row_is_the_note_alone_outside_the_game_rows) {
     CHECK(rsxrmatch::TableRow(table, 22) == reinterpret_cast<const int32_t*>(table));
     CHECK(rsxrmatch::TableRow(table, 93) == reinterpret_cast<const int32_t*>(table + 24 * 71));
 
-    for (const int note : {0, 21, 94, 127}) {  // the rows of the mod's own table (subharm.h)
+    for (const int note : {0, 21, 94, 127}) {  // the rows of the mod's own table
         const int32_t* row = rsxrmatch::TableRow(table, note);
 
         CHECK(row != nullptr);
@@ -407,5 +415,5 @@ TEST(nslot_match_table_row_is_the_note_alone_outside_the_game_rows) {
 
     CHECK(!rsxrmatch::TableRow(table, -1));
     CHECK(!rsxrmatch::TableRow(table, rsxrmatch::kMidiNotes));
-    CHECK(!rsxrmatch::TableRow(0, 40));  // table not bound
+    CHECK(!rsxrmatch::TableRow(0, 40));
 }

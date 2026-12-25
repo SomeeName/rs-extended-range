@@ -3,7 +3,7 @@
 #include <exception>
 
 namespace {
-// Runs one test; an escaping C++ exception is a failure, not a crash that loses the summary.
+// Runs one test. An escaping C++ exception is a failure, not a crash that loses the summary.
 void Run(const rsxrtest::Case& c) {
     try {
         c.fn();
@@ -17,14 +17,13 @@ void Run(const rsxrtest::Case& c) {
 
 struct Options {
     const char* filter = nullptr;  // run only the tests whose name contains this text
-    bool quiet = false;            // -q: print only failures, expected failures, skips and the summary
+    bool quiet = false;            // -q prints only failures, expected failures, skips and the summary
 };
 
 struct Totals {
     int ran = 0, expectedFailures = 0, skipped = 0;
 };
 
-// Runs one test with its retries and prints its result line.
 void RunCase(const rsxrtest::Case& c, const Options& options, Totals& totals) {
     const int before = rsxrtest::Failures(), checksBefore = rsxrtest::Checks();
 
@@ -50,8 +49,8 @@ void RunCase(const rsxrtest::Case& c, const Options& options, Totals& totals) {
 
     const bool ranChecks = rsxrtest::Checks() > checksBefore;
 
-    // A test that evaluated no CHECK and did not Skip proved nothing: its setup returned early or it lost its
-    // assertions. An expected failure must fail a real CHECK too, so this does not count as its failure.
+    // A test that evaluated no CHECK and did not Skip proved nothing. An expected failure must fail a real CHECK too,
+    // so this does not count as its failure.
     if (!ranChecks && !rsxrtest::Skipped() && !c.expectedFailure) {
         rsxrtest::Fail(__FILE__, __LINE__, "no CHECK ran (call rsxrtest::Skip for an environment skip)");
     }

@@ -72,7 +72,7 @@ The first load of a guitar or extended bass is slower because RSXR builds the he
 - By default a seven- or eight-note chord counts with up to two notes missed. See `[chords] wide_misses` in
   [Settings](docs/release/SETTINGS.md).
 
-All but the chord misses are only visual. See the [full list](docs/release/INSTALL.md#known-limitations) and the
+The [full list](docs/release/INSTALL.md#known-limitations) has the smaller ones, and developers can read the
 [technical notes](docs/architecture/13-known-limitations-and-open-risks.md#13-known-limitations-and-open-risks-10).
 
 ## Making charts

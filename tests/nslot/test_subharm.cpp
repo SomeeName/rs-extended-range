@@ -1,4 +1,4 @@
-// rsxrsubharm::Build (the mod's 128-row subharmonic table, issue #640).
+// rsxrsubharm::Build, the mod's 128-row subharmonic table.
 #include "features/nslot/nslot.h"
 #include "features/nslot/subharm.h"
 #include "test.h"
@@ -14,7 +14,7 @@ namespace {
 constexpr int kStockLast = kStockFirst + kStockRows - 1;
 constexpr int32_t kUnset = -7;  // what the output holds before a build
 
-// A game table of the expected shape: row m = {m, m - 19, m - 27, 0, 0, 0} (made up; only the shape matters).
+// A game table of the expected shape, row m = {m, m - 19, m - 27, 0, 0, 0}. Only the shape matters.
 void FillStock(Row* stock) {
     for (int i = 0; i < kStockRows; ++i) {
         const int note = kStockFirst + i;
@@ -93,7 +93,7 @@ TEST(subharm_rejects_a_table_that_is_not_the_games) {
 
     FillStock(stock);
     FillUnset(out);
-    stock[kStockRows - 1][0] = 0;  // the last row does not start with its note
+    stock[kStockRows - 1][0] = 0;  // the last row doesn't start with its note
     CHECK(!Build(stock, out));
 
     for (int note = 0; note < kRows; ++note) {
@@ -101,8 +101,8 @@ TEST(subharm_rejects_a_table_that_is_not_the_games) {
     }
 }
 
-// X_MTAB lies inside SB4's overwritten bytes: Prepare must run once, before the sites are written, and a later call
-// (a lookup that no longer finds X_MTAB) must not undo it.
+// X_MTAB lies inside SB4's overwritten bytes. Prepare must run once before the sites are written, and a later call
+// that no longer finds X_MTAB must not undo it.
 TEST(subharm_prepare_runs_once_and_a_later_call_keeps_the_table) {
     static Row stock[kStockRows];
     const uintptr_t savedTable = g_rsxr_matcher_table;
@@ -118,7 +118,7 @@ TEST(subharm_prepare_runs_once_and_a_later_call_keeps_the_table) {
 
     const uintptr_t base = g_rsxr_subharm_base;
 
-    g_rsxr_matcher_table = 0;  // X_MTAB not found a second time
+    g_rsxr_matcher_table = 0;
     RsxrSubharm_Prepare();
     CHECK(RsxrSubharm_Prepared());
     CHECK_EQ(g_rsxr_subharm_base, base);

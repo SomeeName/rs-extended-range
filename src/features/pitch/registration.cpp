@@ -1,6 +1,5 @@
-// The pitch feature's hooks, looked up by src/registry.cpp (Rsxr_FindHook) and written by the main batch. Two tables,
-// groups as before the move: the native pitch storage (group Pitch; the rows keep the `pitch` flag, which
-// Rsxr_ShouldPatch reads) and the song's 7-string mode S1 S3 I1 S4 (base 7-string sites, group Core).
+// The pitch feature's hooks, looked up by src/registry.cpp. The Pitch group is the native pitch storage, and its
+// rows keep the pitch flag. S1 S3 I1 S4 set the song's 7-string mode and belong to group Core.
 #include "features/pitch/pitch.h"
 #include "model/gates.h"
 #include "model/groups.h"
@@ -25,7 +24,7 @@ extern uintptr_t g_rsxr_target_S1, g_rsxr_resume_I1, g_rsxr_target_S4;
 
 namespace {
 const RsxrHook kHooks[] = {
-    // Native 8-entry tuning / open-MIDI storage (pitch.h).
+    // Native 8-entry tuning and open-note storage.
     Rsxr_Site("PA1").Gate(kRsxrGatePitch),
     Rsxr_Site("PA2").Gate(kRsxrGatePitch),
     Rsxr_Mid("PM0", &Rsxr_Mid_PM0, &g_rsxr_resume_PM0).Gate(kRsxrGatePitch),

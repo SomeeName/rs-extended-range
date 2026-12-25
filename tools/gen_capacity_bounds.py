@@ -87,7 +87,7 @@ def rewrite(path: Path, changes: list[tuple[str, str, str]]) -> None:
         text, n = block.subn(rf"\g<1>{new}\g<2>", text, count=1)
         if n != 1:
             raise SystemExit(f"{path.name}: could not rewrite {sid}")
-    path.write_text(text, encoding="utf-8")
+    path.write_text(text, encoding="utf-8", newline="\n")
 
 
 def main(argv: list[str]) -> int:

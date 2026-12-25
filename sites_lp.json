@@ -143,6 +143,56 @@
       "relocs": []
     },
     {
+      "id": "SongLoadStart",
+      "pattern": "C7 46 0C 01 00 00 00 89 4D F4 89 55 F8 E8 ?? ?? ?? ??",
+      "offset": 7,
+      "expect": "89 4D F4 89 55 F8",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "SongBankState",
+      "pattern": "83 F8 02 74 76 83 F8 03 74 71 56 68 ?? ?? ?? ?? 57 E8 ?? ?? ?? ??",
+      "offset": 0,
+      "expect": "83 F8 02 74 76",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "SongBankDone",
+      "pattern": "83 F8 03 74 71 56 68 ?? ?? ?? ?? 57 E8 ?? ?? ?? ??",
+      "offset": 7,
+      "expect": "30 A6 56 00",
+      "write": "",
+      "relocs": [
+        0
+      ]
+    },
+    {
+      "id": "SongBankResult",
+      "pattern": "83 F8 02 75 59 FF 46 0C 5F 5E 5B 8B 4D FC 33 CD",
+      "offset": 0,
+      "expect": "83 F8 02 75 59",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "SongBankLast",
+      "pattern": "FF 4E 0C 75 48 8B 46 08 51 8B CC 89 01 85 C0 74 0A 83 C0 04 50",
+      "offset": 5,
+      "expect": "8B 46 08 51 8B CC",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "SongChartFailed",
+      "pattern": "C7 46 08 00 00 00 00 C6 86 E0 01 00 00 01 FF 4B 1C",
+      "offset": 7,
+      "expect": "C6 86 E0 01 00 00 01",
+      "write": "",
+      "relocs": []
+    },
+    {
       "id": "S4",
       "pattern": "8B CF 89 54 24 18 E8 ?? ?? ?? ?? 85 C0 74 0B 8B F0 E8 ?? ?? ?? ?? 8B 54 24 18 8B CF E8 ?? ?? ?? ?? 85 C0 74 07 8B F2 E8 ?? ?? ?? ??",
       "offset": 39,
@@ -569,14 +619,6 @@
       "relocs": []
     },
     {
-      "id": "PSQ1",
-      "pattern": "C7 46 3A 06 00 18 19 EB 74 8D 56 20 52 68 ??",
-      "offset": 3,
-      "expect": "06",
-      "write": "07",
-      "relocs": []
-    },
-    {
       "id": "PSC1",
       "pattern": "58 01 00 00 8B C7 5B 8B E5 5D C3 CC CC CC CC CC",
       "offset": 4,
@@ -649,14 +691,6 @@
       "pattern": "00 8D 44 C8 0C 75 02 33 C0 8B 4E 08 50 8D 45 E0 E8 ?? ?? ?? ?? 8B 45 F4 8D 55 F0 3B",
       "offset": 16,
       "expect": "E8 45 B5 FE FF",
-      "write": "",
-      "relocs": []
-    },
-    {
-      "id": "X_PEGSELECT",
-      "pattern": "E8 ?? ?? ?? ?? 83 FF 05 75 0C 8B 4E",
-      "offset": 0,
-      "expect": "E8 C1 03 00 00",
       "write": "",
       "relocs": []
     },
@@ -1071,6 +1105,38 @@
       "relocs": []
     },
     {
+      "id": "X_TNUUID",
+      "pattern": "83 EC 18 8B CF 8B D4 E8 ?? ?? ?? ?? 83 EC 18 BA ?? ?? ?? ?? 8B F4 E8 ?? ?? ?? ?? 51 8B C4",
+      "offset": 7,
+      "expect": "E8 73 71 EF FF",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "LBREC",
+      "pattern": "88 85 33 FE FF FF 8D 85 33 FE FF FF 50 8D BD 70 FF FF FF E8 ?? ?? ?? ?? 8B BD 14 FE FF FF 83 C4 04",
+      "offset": 24,
+      "expect": "8B BD 14 FE FF FF",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "LBSA",
+      "pattern": "8D 44 24 1E 50 8D BC 24 D0 00 00 00 E8 ?? ?? ?? ?? 8D 8C 24 94 00 00 00 83 C4 04 3B C1",
+      "offset": 17,
+      "expect": "8D 8C 24 94 00 00 00",
+      "write": "",
+      "relocs": []
+    },
+    {
+      "id": "LBNSP",
+      "pattern": "8D 85 EF FE FF FF 83 C4 14 50 8D BD F0 FE FF FF E8 ?? ?? ?? ?? 83 C4 04 8D 75 C8",
+      "offset": 21,
+      "expect": "83 C4 04 8D 75 C8",
+      "write": "",
+      "relocs": []
+    },
+    {
       "id": "X_STRCON",
       "pattern": "8D 78 01 8A 08 40 84 C9 75 F9 2B C7 03 C2 50 52 8D 45 E4 E8 ?? ?? ?? ?? 8D 4D F4 8D 45 E4 39 4D F8 74 03 8B 45 E4 8B 15",
       "offset": 19,
@@ -1115,14 +1181,6 @@
       "pattern": "52 8B 54 24 34 8D 8C 24 04 01 00 00 51 52 8B F8 E8 ?? ?? ?? ?? 8B 8C 24",
       "offset": 16,
       "expect": "E8 AB 37 24 00",
-      "write": "",
-      "relocs": []
-    },
-    {
-      "id": "ALTF",
-      "pattern": "53 56 57 8B F9 E8 ?? ?? ?? ?? 8B F0 89 74 24 0C 83 FE 02 0F 85",
-      "offset": 5,
-      "expect": "E8 22 E1 F8 FF",
       "write": "",
       "relocs": []
     },
@@ -1447,35 +1505,11 @@
       "relocs": []
     },
     {
-      "id": "NN1",
-      "pattern": "C8 88 45 FA 66 3B 8A 00 0D 00 00 0F 82 ??",
-      "offset": 4,
-      "expect": "66 3B 8A 00 0D 00 00",
-      "write": "66 83 F9 07 90 90 90",
-      "relocs": []
-    },
-    {
       "id": "NN2",
       "pattern": "75 FA 8B 45 DC 8A 44 06 04 3C FF 0F 84 ??",
       "offset": 5,
       "expect": "8A 44 06 04",
       "write": "8A 44 06 48",
-      "relocs": []
-    },
-    {
-      "id": "NN3",
-      "pattern": "?? 84 C0 74 19 80 7D FA 06 0F 83 ?? ?? ?? ?? 8A 84 1E 30 09 00 00",
-      "offset": 5,
-      "expect": "80 7D FA 06",
-      "write": "80 7D FA 07",
-      "relocs": []
-    },
-    {
-      "id": "NN4",
-      "pattern": "?? 84 C0 74 19 80 7D FA 06 0F 83 ?? ?? ?? ?? 8A 84 1E 36 09 00 00",
-      "offset": 5,
-      "expect": "80 7D FA 06",
-      "write": "80 7D FA 07",
       "relocs": []
     },
     {
@@ -2411,6 +2445,16 @@
       ]
     },
     {
+      "id": "GRM4",
+      "pattern": "8B 4D 10 D9 81 ?? ?? ?? ?? EB 0D 8B 55 10 D9 82 ?? ??",
+      "offset": 0,
+      "expect": "8B 4D 10 D9 81 3C 9D 19 01",
+      "write": "",
+      "relocs": [
+        5
+      ]
+    },
+    {
       "id": "GSSS",
       "pattern": "32 C0 38 42 0B 76 12 0F B6 F0",
       "offset": 0,
@@ -3064,14 +3108,6 @@
       "offset": 4,
       "expect": "C0 2E 00 00",
       "write": "A0 72 00 00",
-      "relocs": []
-    },
-    {
-      "id": "FGRB",
-      "pattern": "?? ?? ?? ?? B8 02 00 00 00 5F 5E 5B 8B E5 5D C2 08 00 5F 5E B8",
-      "offset": 4,
-      "expect": "B8 02 00 00 00",
-      "write": "",
       "relocs": []
     },
     {
@@ -4176,7 +4212,7 @@
     },
     {
       "id": "PP_SNGF",
-      "pattern": "8B 07 8B 50 10 6A 04 8D 4C 24 6C 51 8B CF 89 5C 24 70 FF D2 83 7C 24 68 03 0F 85 ?? ?? ?? ?? E8 ?? ?? ?? ?? 84 C0 0F 84",
+      "pattern": "8B 07 8B 50 10 6A 04 8D 4C 24 6C 51 8B CF 89 5C 24 70 FF D2 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? E8 ?? ?? ?? ?? 84 C0 0F 84",
       "offset": 20,
       "expect": "83 7C 24 68 03 0F 85 36 06 00 00",
       "write": "",
@@ -4184,7 +4220,7 @@
     },
     {
       "id": "PP_TOC",
-      "pattern": "8B 45 8C B9 10 00 00 00 BE ?? ?? ?? ?? 8D 7D B0 F3 A5 A4 8B 7D 9C 8B 30 83 C7 E0 57 83 C6 20 FF 15 ?? ?? ?? ?? 50 6A 41 8D 4D B0 51 57 56 89 45 88 E8 ?? ?? ?? ?? 57 8B 7D 88 57 56 E8 ?? ?? ?? ?? 57 FF 15 ?? ?? ?? ?? 8B 55 8C 8B 3A 83 C4 28",
+      "pattern": "8B 45 8C ?? ?? ?? ?? ?? BE ?? ?? ?? ?? 8D 7D B0 F3 A5 A4 8B 7D 9C 8B 30 83 C7 E0 57 83 C6 20 FF 15 ?? ?? ?? ?? 50 6A 41 8D 4D B0 51 57 56 89 45 88 E8 ?? ?? ?? ?? 57 8B 7D 88 57 56 E8 ?? ?? ?? ?? 57 FF 15 ?? ?? ?? ?? 8B 55 8C 8B 3A 83 C4 28",
       "offset": 3,
       "expect": "B9 10 00 00 00",
       "write": "",

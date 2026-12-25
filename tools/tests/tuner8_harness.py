@@ -59,7 +59,7 @@ ARRAYS = [
     (0x144, 0x328, 0x18),
     (0x160, 0x348, 0x18),
 ]
-COUNT, NATIVE, ORDER = 0x368, 0x369, 0x36C
+COUNT, NATIVE, TUNED, EXTENDED_BASS, ORDER = 0x368, 0x369, 0x36A, 0x36B, 0x36C
 REGS = {
     "eax": UC_X86_REG_EAX,
     "ebx": UC_X86_REG_EBX,
@@ -213,9 +213,19 @@ class Machine:
     def get(self, a: int, fmt: str = "<I") -> int:
         return struct.unpack(fmt, self.uc.mem_read(a, struct.calcsize(fmt)))[0]
 
-    def session(self, n: int, fields: dict[int, int], arrays: list[bytes], lefty: int = 0, stock_count: int = 6):
+    def session(
+        self,
+        n: int,
+        fields: dict[int, int],
+        arrays: list[bytes],
+        lefty: int = 0,
+        stock_count: int = 6,
+        bass: bool = False,
+        tuned: int | None = None,
+    ):
         """A session with the per-string arrays `arrays` (six stock + two extra entries each), its
-        string count n, the guitar/info chain and the given dword fields."""
+        string count n, the guitar/info chain and the given dword fields. `bass` = a 5 or 6 string bass, `tuned` = the
+        strings the tuner asks for when that is not n (Emulated Bass)."""
         uc = self.uc
         uc.mem_write(SESSION, b"\0" * 0x380)
         self.put(SESSION + 0x2C, GUITAR)
@@ -235,12 +245,11 @@ class Machine:
                 uc.mem_write(SESSION + old, full[:size])
         if self.native:
             self.put(SESSION + 0x278, 0x38545552)
-            uc.mem_write(SESSION + COUNT, bytes([n, 1]))
-            uc.mem_write(SESSION + ORDER, order(n))
-            # Register the session in the DLL (TU8INIT's C entry; native_tuner=1).
+            # Register the session in the DLL (TU8INIT's C entry; native_tuner=1), then write the tail like TS does.
             self.call_dll("RsxrTuner8_InitSession", [SESSION], keep_tail=True)
-            uc.mem_write(SESSION + COUNT, bytes([n, 1]))
-            uc.mem_write(SESSION + ORDER, order(n))
+            tuned = tuned or n
+            uc.mem_write(SESSION + COUNT, bytes([n, 1, tuned, int(bass)]))
+            uc.mem_write(SESSION + ORDER, order(tuned, bass))
 
     def call_dll(self, name: str, args: list[int], keep_tail: bool = False):
         saved = bytes(self.uc.mem_read(SESSION + 0x278, 0x108)) if keep_tail else None
@@ -352,7 +361,10 @@ def with_world(m, n_gs: int, pegs: int, n_strings: int = 8):
         m.put(ent + 0x200, VTABLE)
 
 
-def order(n: int) -> bytes:
+def order(n: int, bass: bool = False) -> bytes:
+    """rsxrtu::Order: the lowest string first. A 5 or 6 string bass has its low B on string 4."""
+    if bass and n >= 5:
+        return bytes([4, 0, 1, 2, 3, 5, 6, 7])
     if n <= 6:
         return bytes(range(8))
     return bytes(list(range(n - 1, 5, -1)) + list(range(6)) + list(range(n, 8)))

@@ -1,9 +1,7 @@
 #pragma once
 #include "platform/hooktable.h"
 
-// Feature groups for failure isolation. A site that cannot be resolved / prepared / written disables only
-// its own group (Rsxr_DisableFeature); Core (the base 7-string sites, X_ refs and everything unlisted)
-// cannot be isolated: a Core failure still aborts patching.
+// Feature groups for failure isolation. A failing site disables only its own group, but a Core failure aborts patching.
 enum class RsxrFeature {
     Core,
     Colours,
@@ -13,7 +11,7 @@ enum class RsxrFeature {
     Pitch,
     Nextgrid,
     Diagrams,
-    Private,  // the private extras (src/features/extras/extras.h)
+    Private,
     Diag,
     Publish,
     Chords,
@@ -23,18 +21,17 @@ enum class RsxrFeature {
     Glow,
     MenuLoad,
     Tones,
-    TuningFilter,  // the tuning filter's extended entries in the song list (TFLL, TFLM and the two calls they use)
+    TuningFilter,       // TFLL, TFLM and the two calls they use
+    ArrangementLabels,  // LBREC, LBSA, LBNSP and the lookup X_TNUUID
+    SongLoad,           // the crash while a song loads
     Count
 };
 
-// The platform's group value of a feature (RsxrHookTable::group, platform/isolate.h).
 constexpr RsxrGroup Rsxr_Group(RsxrFeature f) {
     return RsxrGroup(f);
 }
 
 const char* Rsxr_FeatureName(RsxrFeature f);
-// The native 7-string unit (Colours, Pegs, Strings, Fretgrid, Pitch, Nextgrid, Publish, Tuner, Clite): since 1.0 there
-// is no legacy fallback for any of them, so at startup a member that fails (resolve, preparation, writing, or a
-// startup check) is handled like a core failure: nothing is patched and the game stays stock (six strings). A loss at
-// runtime (Rsxr_DisableFeature from a deferred FretGrid write) still only clears the switches the stubs read.
+// The native 7-string unit has no legacy fallback, so a member failing at startup leaves the game stock.
+// A loss at runtime only clears the switches the stubs read.
 bool Rsxr_IsSevenUnit(RsxrFeature f);

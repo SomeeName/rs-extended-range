@@ -272,7 +272,7 @@ A converted site does one of two things:
 
 ## Light mode
 
-**Use light mode for hot, integer-only callbacks.** The callback and everything it calls must avoid x87, MMX and SSE. Even struct copies or zero-initialization can generate those instructions. Register the callback in `LIGHT_CALLBACKS` so that the emulator checks it.
+**Use light mode for hot, integer-only callbacks.** The callback and everything it calls must avoid x87, MMX and SSE. Even struct copies or zero-initialization can generate those instructions. The emulator tests check every callback whose registration row says `Light`.
 
 <details markdown="1">
 <summary><b>Thunk behavior and verification</b></summary>
@@ -293,8 +293,8 @@ game's live floating-point state. In MSVC with `/arch:SSE2` that excludes more t
 excludes zero-initialized structs and arrays and struct copies, which the compiler emits as
 `xorps`/`movups`/`movq`. Several existing cold callbacks contain exactly that.
 
-Enforcement: a site listed in `LIGHT_CALLBACKS` (`tools/tests/emu_harness.py`, kept in sync with the
-registration) is built with the light builder in the emulator tests. `test_light_callbacks_use_no_fp`
+Enforcement: a site whose registration row says `Light` (`tools/tests/hook_rows.py` reads the rows) is built
+with the light builder in the emulator tests. `test_light_callbacks_use_no_fp`
 disassembles its callback and every direct callee (recursive descent). It fails on any x87/MMX/SSE
 instruction or unverifiable indirect jump.
 
@@ -308,7 +308,7 @@ against both thunks.
 
 ## Sse mode
 
-**Use SSE mode for hot callbacks that need SSE.** The thunk preserves XMM0–7 and MXCSR. Callbacks and their callees must avoid x87 and MMX. Register the callbacks in `SSE_CALLBACKS`. Use `RsxrMid::LoadSt0` when the game needs an x87 result.
+**Use SSE mode for hot callbacks that need SSE.** The thunk preserves XMM0–7 and MXCSR. Callbacks and their callees must avoid x87 and MMX. Their registration row says `Sse`. Use `RsxrMid::LoadSt0` when the game needs an x87 result.
 
 <details markdown="1">
 <summary><b>Floating-point behavior, limits and verification</b></summary>
@@ -337,7 +337,7 @@ x86 ABI returns them in ST0.
 - The gap below the entry slots is 52 bytes, so the block and the context tail stay below the eleven dwords a
   callback may `Push`.
 
-**Enforcement.** `SSE_CALLBACKS` (`tools/tests/emu_harness.py`) selects the builder in the emulator tests.
+**Enforcement.** The `Sse` in the registration row selects the builder in the emulator tests.
 `test_sse_callbacks_use_no_x87_or_mmx` runs the light check's scan, allowing XMM instructions, with no
 exemption. R2's D1 logger `Rsxr_DiagNoteHead` only queues the line (integer, a lock-free 16-slot ring). The
 full-mode diagnostic hooks D2 D3 D5, written under the same `[debug] diagnostics=1`, log it
@@ -727,8 +727,8 @@ file has more than that.
 | `features/pitch/hooks_stubs_mode.cpp` | 1 | S1 is the target of a branch, so there is no place for a mid-hook entry. The code runs often, and its helper is not safe for a light callback. |
 | `features/nextgrid/hooks_stubs.cpp` | 1 | The site NGP is a stack probe. A mid-hook thunk would write below the stack pointer before the probe has run. |
 | `features/headstock/hooks_stubs.cpp` | 1 | `Rsxr_NifHandlerStock` lets C++ call the game's original nif handler. It runs the instructions that the AL1 hook replaced and then jumps back into the game. |
-| `d3d/present.cpp`, `d3d/swap_hook.cpp` | 2 + 2 | These are the Direct3D 9 vtable thunks for Present, Reset, GetTexture and SetTexture. They forward the call and keep the COM `stdcall` frame. |
-| `features/scene/calls.cpp` | 4 | Calls of the game's entity functions with register arguments: show, fade, set scale and the read of the Euler angles. The other features call the game's entities through these wrappers. |
+| `d3d/present.cpp`, `d3d/swap_hook.cpp` | 2 + 1 | These are the Direct3D 9 vtable thunks for Present, Reset and SetTexture. They forward the call and keep the COM `stdcall` frame. |
+| `features/scene/calls.cpp` | 5 | Calls of the game's entity functions with register arguments: show, fade, set scale, set the gem span and the read of the Euler angles. The other features call the game's entities through these wrappers. |
 | `features/strings/hooks_game.cpp` | 2 | Calls of game functions with register arguments: the guitar string constructor (ESI and EAX) and the attach query (ECX). |
 | `features/headstock/hooks_game.cpp` | 1 | The PegSet calls, which take the PegSet in a register. |
 | `features/headstock/assetload_segs.cpp`, `assetload_tex.cpp`, `headstockread.cpp` | 1 + 2 + 1 | Calls of game functions with register arguments for the asset loader: the segment bind, the constructor and destructor of the file adapter (ESI, EDI and ECX) and a COM release. |
@@ -770,7 +770,7 @@ How to read the table:
 | asm reduction part 2 (stubs frozen at `72da588`, `tools/tests/fixtures/midhook_72da588.json`, `tools/tests/test_midhook_asm_sites2.py`, frozen stubs and stock bytes): the per-frame tailed expected pitch of a tracked note (PC1, PC4: light call sites, Before; `RsxrPitch_Tailed` reads the registry of tailed allocations instead of `_msize`), the standard-zero expected pitch (PUBZ0, PUBZ4-6 call sites, PUBZ1-3 jmp sites whose replay is the relocated `jmp`; one light callback for the old `Rsxr_Publish_ZeroRaw`) and the PUBAN copy's call of the expected pitch over the tail (a light call entry built at copy time, `Rsxr_Mid_PubTailPitch`, for the old `Rsxr_Pitch_Raw8`) | PC1, PC4, PUBZ0-PUBZ6 | mid-hook (`features/pitch/hooks_calls.cpp`, `features/publish/hooks_pitch.cpp`) |
 | bend direction guards (light mode); gem position log, chord frame marks (full mode, their helpers use SSE) | BD1-BD4; D5, B1 | mid-hook (refactor step 7, stubs frozen at `0cf5874`, `tools/tests/fixtures/midhook_0cf5874.json`) |
 | chord sustain bend direction vote over strings 6 and 7; note tail draw layer (light mode) | BD5, TL1 | mid-hook (`features/string7/hooks_benddir.cpp`, `features/string7/hooks_taillayer.cpp`) |
-| string 6 in the SNG section mask (song load); native pitch tails at matcher creation, detector reset, matcher tuning | N12, N13; PM0, PR0, PM1 | mid-hook, full mode (refactor step 7 batch 2, stubs frozen at `24bfba8`, `tools/tests/fixtures/midhook_24bfba8.json`) |
+| string 6 in the SNG section mask (song load); native pitch tails at matcher creation, detector reset, matcher tuning | N13; PM0, PR0, PM1 | mid-hook, full mode (N12 later became a byte site; refactor step 7 batch 2, stubs frozen at `24bfba8`, `tools/tests/fixtures/midhook_24bfba8.json`) |
 | tuner camera reference string (light) | TF1 | mid-hook (refactor step 7 batch 3, `features/tuner/hooks_camera.cpp`; stub frozen at `b8c0ed7`, `tools/tests/fixtures/midhook_b8c0ed7.json`). V2, the slide end cell stride, is now the FretGrid byte site FGR7A69C3 |
 | N-slot template / ChordNotes redirects (one callback, a per-site register table); eval arrays, tails, mask test, child slots; technique-check latches (light; TP11, DS1 on the loader thread and PL1 with its FP pluck helper: full) | TP1-TP8, TP11, TP12, CP1, CP2, DS1; WC2, CS1, CC3, CH3, PL1; UP1-UP3, PD2-PD5 | mid-hook (batch 3, `features/nslot/hooks_records.cpp`, `hooks_eval.cpp`, `hooks_latches.cpp`; `tools/tests/test_midhook_nslot.py`) |
 | N-slot sites that call game code from the live tracker state | RL1, RL2 | stub (reasons in the header of `features/nslot/hooks_stubs_tracker.cpp`) |
@@ -781,7 +781,7 @@ How to read the table:
 | per-frame driver, string-6 bends while held (full: a few hits per frame); string-6 releases (light, integer-only Rsxr_String7BendObject); inverse pitch of string 6 (full, once per analyzed mistake) | N5, N18; N19, N20; I1 | mid-hook (batch 2b, stubs frozen at `6d1a62c`, `tools/tests/fixtures/midhook_6d1a62c.json`) |
 | per-frame, per-note, audio thread, copied-function entries, custom conventions | S1 (rel32 branch target, helper not light-safe), NGP (stack probe) | stub (hot, x87 or custom ABI) |
 | cold or diagnostic, same shape as converted ones, not converted in this pass | (AT, LT1, AL1 went in batch 5) | - |
-| feature stubs of refactor step 7 batch 5: chord loops (light); next-note grid NG1 (light), NG9; FretGrid FGRB; chord diagrams DGB, DGM, DGS, TP13; tuner entries TU8H/C/A and the 21 TS8*, TU8INIT, TU8FREE, AT; publication entries PUBCL/TO/WU/NL/AN/AC, guards PUBGS/GE1/GE2, PUBGC, PUBGO, PUBEDGE (light) and PUBGB, PUBGA, PUBGF; PegSet LT1, AL1 (continues in a C wrapper); GuitarStrings entries GSFR-GSHC, GRM1, GRM2 | CLBM, CLBA, CLGU, CLGE, CLVB; NG1, NG9; FGRB; DGB, DGM, DGS, TP13; TU8H, TU8C, TU8A, TS8*, TU8INIT, TU8FREE, AT; PUB*; LT1, AL1; TICK, JUD1, JUD2, AUD1; GS* entries, GRM1, GRM2 | mid-hook (`features/*/hooks_cl.cpp`, `hooks_mid.cpp`, `hooks_entries.cpp`, `hooks_gridsites.cpp`, `hooks_build.cpp`; stubs frozen at `9c0e44f`, `tools/tests/fixtures/midhook_9c0e44f.json`, `tools/tests/test_midhook_features.py`) |
+| feature stubs of refactor step 7 batch 5: chord loops (light); next-note grid NG1 (light), NG9; chord diagrams DGB, DGM, DGS, TP13; tuner entries TU8H/C/A and the 21 TS8*, TU8INIT, TU8FREE, AT; publication entries PUBCL/TO/WU/NL/AN/AC, guards PUBGS/GE1/GE2, PUBGC, PUBGO, PUBEDGE (light) and PUBGB, PUBGA, PUBGF; PegSet LT1, AL1 (continues in a C wrapper); GuitarStrings entries GSFR-GSHC, GRM1, GRM2 | CLBM, CLBA, CLGU, CLGE, CLVB; NG1, NG9; DGB, DGM, DGS, TP13; TU8H, TU8C, TU8A, TS8*, TU8INIT, TU8FREE, AT; PUB*; LT1, AL1; TICK, JUD1, JUD2, AUD1; GS* entries, GRM1, GRM2 | mid-hook (`features/*/hooks_cl.cpp`, `hooks_mid.cpp`, `hooks_entries.cpp`, `hooks_gridsites.cpp`; stubs frozen at `9c0e44f`, `tools/tests/fixtures/midhook_9c0e44f.json`, `tools/tests/test_midhook_features.py`) |
 | the plain-PSARC unit's jmp_atomic8 sites (cold: per archive / SNG load), written by the unit with its own qword CAS next to the CDLC enabler; the unit builds their entries with `Rsxr_PrepareMid` (the whole `expect` replayed) | PP_TOC, PP_SNGF | mid-hook, full mode (asm reduction part 3, `features/psarc/hooks_mid.cpp`; stubs frozen at `fdfddcf`, `tools/tests/fixtures/midhook_fdfddcf.json`, `tools/tests/test_midhook_asm_sites3.py`) |
 
 </details>

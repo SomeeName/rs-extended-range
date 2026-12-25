@@ -1,5 +1,4 @@
-// The groups' failure state, the unit cascade and the write conditions (hook_rules.h): which site Rsxr_Startup
-// writes, given the features' switches.
+// The groups' failure state, the unit cascade and the write condition of each site.
 #include "hook_rules.h"
 #include "features/chords/chords.h"
 #include "features/clite/clite.h"
@@ -15,14 +14,17 @@
 #include "features/psarc/psarc.h"
 #include "features/publish/publish.h"
 #include "features/scene/scene.h"
+#include "features/songload/songload.h"
 #include "features/string7/string7.h"
 #include "features/strings/strings.h"
 #include "features/tones/tones.h"
 #include "features/tuner/tuner.h"
 #include "model/gates.h"
+#include "model/status.h"
 
 namespace {
 bool g_featureOff[size_t(RsxrFeature::Count)] = {};
+const char* g_handledBy[size_t(RsxrFeature::Count)] = {};
 
 static_assert(size_t(RsxrFeature::Count) <= 32, "a prerequisite mask has one bit per feature group");
 
@@ -34,11 +36,8 @@ constexpr uint32_t Bit(RsxrFeature f) {
 constexpr uint32_t kTunerNeeds = Bit(RsxrFeature::Strings) | Bit(RsxrFeature::Fretgrid) | Bit(RsxrFeature::Colours);
 constexpr uint32_t kPublishNeeds = kTunerNeeds | Bit(RsxrFeature::Pitch) | Bit(RsxrFeature::Nextgrid);
 
-// The runtime switches a group's failure clears (read by its stubs / callbacks); a group without a row has none.
-// unitName is the readable name of a member of the native 7-string unit (nullptr for other groups). The members come
-// first, in the order the startup check names a missing one. needs holds the Bit of every group whose switch must be
-// on for this one. The C-lite and publication rules that take the other half along are written out in
-// Rsxr_DisableFeature instead.
+// The runtime switches a group's failure clears. unitName names a native 7-string unit member, in the order the
+// startup check reports them. needs holds the groups that must be on. The C-lite cascade is in Rsxr_DisableFeature.
 struct GroupSwitches {
     RsxrFeature group;
     uintptr_t* a;
@@ -64,14 +63,15 @@ const GroupSwitches kGroupSwitches[] = {
     {RsxrFeature::MenuLoad, &g_rsxr_menu_retry, nullptr, nullptr, 0},
     {RsxrFeature::Tones, &g_rsxr_tones, nullptr, nullptr, 0},
     {RsxrFeature::TuningFilter, &g_rsxr_tn_filter, nullptr, nullptr, 0},
+    {RsxrFeature::ArrangementLabels, &g_rsxr_tn_labels, nullptr, nullptr, 0},
+    {RsxrFeature::SongLoad, &g_rsxr_song_load_fix, &g_rsxr_song_load_delay, nullptr, 0},
 };
 
 bool SwitchesOn(const GroupSwitches& g) {
     return *g.a && (!g.b || *g.b);
 }
 
-// Whether every group that `f` needs has its switches on. nativeStrings stands in for the native strings switch,
-// because Rsxr_ShouldPatch takes that one as a parameter.
+// Whether every group that `f` needs is on. nativeStrings stands in for the native strings switch.
 bool NeedsOn(RsxrFeature f, bool nativeStrings) {
     uint32_t needs = 0;
 
@@ -96,6 +96,10 @@ bool NeedsOn(RsxrFeature f, bool nativeStrings) {
 
 // Marks one group failed and clears its switches (no cascade).
 void MarkOff(RsxrFeature f) {
+    if (!g_featureOff[size_t(f)]) {
+        RsxrStatus_AddDisabledGroup(Rsxr_FeatureName(f));
+    }
+
     g_featureOff[size_t(f)] = true;
 
     for (const GroupSwitches& g : kGroupSwitches) {
@@ -110,6 +114,43 @@ void MarkOff(RsxrFeature f) {
         }
     }
 }
+
+// The two switches the callers of Rsxr_ShouldPatch pass in.
+struct Switches {
+    bool pegs, strings;
+};
+
+// When a gate of model/gates.h lets a site be written. `name` is what the log says is off.
+struct GateRule {
+    uint32_t gate;
+    const char* name;
+    bool (*on)(const Switches&);
+};
+
+const GateRule kGateRules[] = {
+    {kRsxrGateTestVariant, "[test] force_*", [](const Switches&) { return RsxrVariant_Any(); }},
+    {kRsxrGatePegs, "the native PegSet", [](const Switches& s) { return s.pegs; }},
+    {kRsxrGateStrings, "the native GuitarStrings", [](const Switches& s) { return s.strings; }},
+    {kRsxrGateFretgrid, "the native FretGrid", [](const Switches&) { return g_rsxr_native_fretgrid != 0; }},
+    {kRsxrGatePitch, "the native pitch storage", [](const Switches&) { return g_rsxr_native_pitch != 0; }},
+    {kRsxrGateNextgrid, "the native next-note grid", [](const Switches&) { return g_rsxr_native_nextgrid != 0; }},
+    {kRsxrGateColours, "the native colours", [](const Switches&) { return g_rsxr_native_colours != 0; }},
+    {kRsxrGateTuner, "the native tuner session",
+     [](const Switches& s) { return g_rsxr_native_tuner && NeedsOn(RsxrFeature::Tuner, s.strings); }},
+    {kRsxrGateChordloops, "the native chord loops",
+     [](const Switches& s) { return g_rsxr_native_chordloops && NeedsOn(RsxrFeature::Chords, s.strings); }},
+    {kRsxrGatePublish, "the native publication ports", [](const Switches&) { return g_rsxr_publish_ports != 0; }},
+    {kRsxrGateClite, "C-lite", [](const Switches&) { return g_rsxr_clite != 0; }},
+    {kRsxrGateString7Line, "[neck] string7_line", [](const Switches&) { return g_rsxr_string7_on != 0; }},
+    {kRsxrGateDiagrams, "[chords] diagrams7", [](const Switches&) { return g_rsxr_diagrams != 0; }},
+    {kRsxrGateGlow, "RSMods' custom glow", [](const Switches&) { return g_rsxr_glow_fix != 0; }},
+    {kRsxrGateTones, "the extra tone slots", [](const Switches&) { return g_rsxr_tones != 0; }},
+    {kRsxrGateMenuLoad, "[fixes] menu_retry", [](const Switches&) { return g_rsxr_menu_retry != 0; }},
+    {kRsxrGateSongLoad, "[fixes] song_load",
+     [](const Switches&) { return g_rsxr_song_load_fix || g_rsxr_song_load_delay; }},
+    {kRsxrGateTuningFilter, "the tuning filter", [](const Switches&) { return g_rsxr_tn_filter != 0; }},
+    {kRsxrGateArrangementLabels, "the arrangement labels", [](const Switches&) { return g_rsxr_tn_labels != 0; }},
+};
 }  // namespace
 
 const char* Rsxr_FirstMissingUnitMember() {
@@ -130,6 +171,27 @@ void Rsxr_ResetFeatureFailures() {
     for (auto& b : g_featureOff) {
         b = false;
     }
+
+    for (auto& by : g_handledBy) {
+        by = nullptr;
+    }
+
+    RsxrStatus_ClearDisabledGroups();
+}
+
+bool Rsxr_SetFeatureHandledBy(RsxrFeature f, const char* by) {
+    if (!by || !Rsxr_DisableFeature(f)) {
+        return false;
+    }
+
+    g_handledBy[size_t(f)] = by;
+    RsxrStatus_RemoveDisabledGroup(Rsxr_FeatureName(f));
+
+    return true;
+}
+
+const char* Rsxr_FeatureHandledBy(RsxrFeature f) {
+    return size_t(f) < size_t(RsxrFeature::Count) ? g_handledBy[size_t(f)] : nullptr;
 }
 
 bool Rsxr_DisableFeature(RsxrFeature f) {
@@ -139,8 +201,7 @@ bool Rsxr_DisableFeature(RsxrFeature f) {
 
     MarkOff(f);
 
-    // Native 7-string mode is both halves: C-lite (the guitar is built with the count) and the native_publish
-    // ports (the layouts that can show it). One half failing takes the other with it: a half cannot stand alone.
+    // Native 7-string mode needs both C-lite and the native_publish ports. If one half fails, the other goes too.
     if (f == RsxrFeature::Clite && g_rsxr_publish_ports) {
         MarkOff(RsxrFeature::Publish);
     }
@@ -149,22 +210,19 @@ bool Rsxr_DisableFeature(RsxrFeature f) {
         MarkOff(RsxrFeature::Clite);
     }
 
-    // The native tuner session carries copies of the GuitarStrings / FretGrid / colour edits: without any of them it
-    // must go too (its switch only; the Tuner group itself stays).
+    // The native tuner session copies the GuitarStrings, FretGrid and colour edits, so its switch goes with them.
     if (!NeedsOn(RsxrFeature::Tuner, g_rsxr_native_strings != 0)) {
         g_rsxr_native_tuner = 0;
     }
 
-    // A guitar built with 7 needs the native PegSet: GKC writes peg request 7/8 and the stock
-    // Rnd_PegSet_Load 0x59C4D0 would loop over it on the six-slot stock layout. Any loss of Pegs (startup config or a
-    // runtime isolation after the initial configuration) takes clite and the ports with it before the next round.
+    // A guitar built with 7 needs the native PegSet. GKC writes peg request 7/8, and the stock Rnd_PegSet_Load
+    // 0x59C4D0 would loop over it on the six-slot layout. Any loss of Pegs takes clite and the ports with it.
     if (!g_rsxr_native_pegset && (g_rsxr_clite || g_rsxr_publish_ports)) {
         MarkOff(RsxrFeature::Clite);
         MarkOff(RsxrFeature::Publish);
     }
 
-    // A guitar built with 7 needs the native 8-slot tuner session (docs/ARCHITECTURE.md): the stock
-    // session's per-string arrays have six slots and its loops run to info+0Bh. clite goes, and native_publish with it.
+    // A guitar built with 7 needs the 8-slot tuner session, because the stock one loops to info+0x0B.
     if (!g_rsxr_native_tuner && g_rsxr_clite) {
         MarkOff(RsxrFeature::Clite);
 
@@ -177,7 +235,7 @@ bool Rsxr_DisableFeature(RsxrFeature f) {
     if (g_rsxr_publish_ports && !NeedsOn(RsxrFeature::Publish, g_rsxr_native_strings != 0)) {
         MarkOff(RsxrFeature::Publish);
 
-        if (g_rsxr_clite) {  // ... and without the ports a guitar built with 7 strings has nothing to show it
+        if (g_rsxr_clite) {  // without the ports nothing can show a 7-string guitar
             MarkOff(RsxrFeature::Clite);
         }
     }
@@ -189,70 +247,23 @@ bool Rsxr_DisableFeature(RsxrFeature f) {
     return true;
 }
 
-// Parameters are switches the tests vary; other switches are owned by their features. Every
-// write condition comes from registration metadata, so site renames do not alter patch selection.
-bool Rsxr_ShouldPatch(const RsxrHook& h, bool diagnostics, bool privateOn, bool nativePegs, bool nativeStrings) {
-    if (g_featureOff[size_t(Rsxr_FeatureOf(h))]) {
-        return false;
-    }
-    if ((h.gates & kRsxrGateTones) && !g_rsxr_tones) {
-        return false;
-    }
-    if ((h.gates & kRsxrGateString7Line) && !g_rsxr_string7_on) {
-        return false;
-    }
-    if ((h.gates & kRsxrGateMenuLoad) && !g_rsxr_menu_retry) {
-        return false;
-    }
-    if ((h.gates & kRsxrGateTuningFilter) && !g_rsxr_tn_filter) {
-        return false;
-    }
-    if ((h.gates & kRsxrGateTuner) && (!g_rsxr_native_tuner || !NeedsOn(RsxrFeature::Tuner, nativeStrings))) {
-        return false;
-    }
-    if ((h.gates & kRsxrGatePublish) && !g_rsxr_publish_ports) {
-        return false;
-    }
-    if ((h.gates & kRsxrGateClite) && !g_rsxr_clite) {
-        return false;
-    }
-    if ((h.gates & kRsxrGateNoClite) && g_rsxr_clite) {
-        return false;
-    }
-    if ((h.gates & kRsxrGateNoPublish) && g_rsxr_publish_ports) {
-        return false;
-    }
-    if ((h.gates & kRsxrGateChordloops) &&
-        (!g_rsxr_native_chordloops || !NeedsOn(RsxrFeature::Chords, nativeStrings))) {
-        return false;
-    }
-    if ((h.gates & kRsxrGateColours) && !g_rsxr_native_colours) {
-        return false;
-    }
-    if ((h.gates & kRsxrGateTestVariant) && !RsxrVariant_Any()) {
-        return false;
-    }
-    if ((h.gates & kRsxrGateGlow) && !g_rsxr_glow_fix) {
-        return false;
-    }
-    if ((h.gates & kRsxrGateDiagrams) && !g_rsxr_diagrams) {
-        return false;
-    }
-    if ((h.gates & kRsxrGatePegs) && !nativePegs) {
-        return false;
-    }
-    if ((h.gates & kRsxrGateStrings) && !nativeStrings) {
-        return false;
-    }
-    if ((h.gates & kRsxrGateFretgrid) && !g_rsxr_native_fretgrid) {
-        return false;
-    }
-    if ((h.gates & kRsxrGatePitch) && !g_rsxr_native_pitch) {
-        return false;
-    }
-    if ((h.gates & kRsxrGateNextgrid) && !g_rsxr_native_nextgrid) {
-        return false;
+const char* Rsxr_OffReason(const RsxrHook& h, bool diagnostics, bool privateOn, bool nativePegs, bool nativeStrings) {
+    if (h.privateOnly && !privateOn) {
+        return "the private extras";
     }
 
-    return !h.ref && (diagnostics || !h.diagOnly) && (privateOn || !h.privateOnly);
+    const Switches s{nativePegs, nativeStrings};
+
+    for (const GateRule& rule : kGateRules) {
+        if ((h.gates & rule.gate) && !rule.on(s)) {
+            return rule.name;
+        }
+    }
+
+    return h.diagOnly && !diagnostics ? "diagnostics" : nullptr;
+}
+
+bool Rsxr_ShouldPatch(const RsxrHook& h, bool diagnostics, bool privateOn, bool nativePegs, bool nativeStrings) {
+    return !h.ref && !g_featureOff[size_t(Rsxr_FeatureOf(h))] &&
+           !Rsxr_OffReason(h, diagnostics, privateOn, nativePegs, nativeStrings);
 }

@@ -22,8 +22,8 @@ TEST(menu_retry_is_optional_and_failure_isolated) {
         CHECK(!Rsxr_ShouldPatch(*h, false, false, true, true));
     }
 
-    // The request call is a read-only reference, never patched; gated to this feature, so another mod's detour there
-    // isolates only the menu fix, not the core.
+    // The request call is a read-only reference, never patched. It is gated to this feature, so another mod's detour
+    // there isolates only the menu fix, not the core.
     const auto* request = Rsxr_FindHook("MenuMovieRequest");
 
     CHECK(request);

@@ -38,11 +38,9 @@ const char* StateName(RsxrCandState s) {
     return "?";
 }
 
-// The game's device from a texture in the list. SEH-guarded; the caller holds the list lock, so the
-// texture cannot be freed meanwhile. Returns the raw pointer (the game keeps the device alive) if its
-// GetTexture slot points into d3d9.dll and its SetTexture slot into d3d9.dll or to our ramp thunk. (The vtable itself
-// need not: d3d9.dll 10.0.26100 gives every device its own vtable copy in private heap memory - observed by
-// test_d3d_hook.cpp.)
+// The game's device from a listed texture. The caller holds the list lock, so the texture can't be freed. Returns it
+// if its GetTexture slot points into d3d9.dll and SetTexture into d3d9.dll or our thunk. The vtable itself may be a
+// heap copy, as d3d9 10.0.26100 gives every device its own.
 IDirect3DDevice9* DeviceOf(uintptr_t tex, uintptr_t lo, uintptr_t hi) {
     __try {
         auto* base = reinterpret_cast<IDirect3DBaseTexture9*>(tex);
@@ -61,7 +59,7 @@ IDirect3DDevice9* DeviceOf(uintptr_t tex, uintptr_t lo, uintptr_t hi) {
 
         dev->Release();
         const uintptr_t* vt = *reinterpret_cast<uintptr_t* const*>(dev);
-        constexpr unsigned kSlotGet = 64;  // GetTexture: never hooked by us, d3d9's own
+        constexpr unsigned kSlotGet = 64;  // GetTexture, never hooked by us
         const uintptr_t get = vt[kSlotGet], set = vt[rsxrswap::kSlotSet];
 
         const bool getOk = get >= lo && get < hi;
@@ -73,8 +71,8 @@ IDirect3DDevice9* DeviceOf(uintptr_t tex, uintptr_t lo, uintptr_t hi) {
     }
 }
 
-// Holds the game's list lock for the walk (and the device acquisition) and leaves it on every path,
-// a C++ exception or an SEH fault included (__finally). False: the lock stayed busy (kLockTries x kLockWaitMs).
+// Holds the game's list lock for the walk and leaves it on every path, including exceptions and SEH faults. False when
+// the lock stayed busy.
 bool LockedWalk(CRITICAL_SECTION* cs, uintptr_t head, uintptr_t lo, uintptr_t hi, RsxrTexWalk* w, bool wantDevice,
                 IDirect3DDevice9** dev) {
     bool got = false;
@@ -111,7 +109,7 @@ struct Ctx {
     DWORD d3d9Tick;
     bool hooked = false, busyLogged = false, fullLogged = false, noDeviceLogged = false;
     unsigned installFails = 0, rounds = 0, overlayTries = 0;
-    IDirect3DDevice9* dev = nullptr;  // the hooked device (the game keeps it alive)
+    IDirect3DDevice9* dev = nullptr;  // the game keeps it alive
     RsxrTexWalk walk;
     std::vector<uintptr_t> lastFound;
     std::vector<std::string> lastRejects, loggedRejects;
@@ -161,7 +159,6 @@ void LogWalkIfChanged(Ctx& x) {
     }
 }
 
-// Adds the walk's new textures to the candidate table.
 void AddCandidates(Ctx& x) {
     for (const auto& f : x.walk.found) {
         if (RsxrCand_Find(reinterpret_cast<void*>(f.d3d))) {
@@ -180,7 +177,7 @@ void AddCandidates(Ctx& x) {
     }
 }
 
-// Hooks the device's texture slots (and hands it to the overlay); retried next round on failure.
+// Hooks the device's texture slots and hands it to the overlay. Retried next round on failure.
 void InstallOnDevice(Ctx& x, IDirect3DDevice9* dev) {
     if (!dev) {
         if (!x.noDeviceLogged) {
@@ -190,13 +187,13 @@ void InstallOnDevice(Ctx& x, IDirect3DDevice9* dev) {
         return;
     }
 
-    if (RsxrSwap_InstallOn(dev)) {
+    if (x.opts.deviceOnly || RsxrSwap_InstallOn(dev)) {
         x.hooked = true;
         x.dev = dev;
 
         if (x.opts.onDevice) {
             ++x.overlayTries;
-            x.opts.onDevice(dev);  // the overlay (Present/Reset)
+            x.opts.onDevice(dev);
         }
     } else if (++x.installFails <= 5) {
         RsxrLog("ramp: install failed (%u), retrying next round", x.installFails);
@@ -209,7 +206,7 @@ void Round(Ctx& x) {
         x.hooked && x.opts.onDevice && !RsxrPresent_Installed() && x.overlayTries < kMaxOverlayTries;
     IDirect3DDevice9* dev = nullptr;
 
-    // The overlay retry takes the device from this walk (a live texture's), not the pointer cached at the install.
+    // The overlay retry takes the device from this walk, not the pointer cached at the install.
     if (!LockedWalk(x.cs, x.head, x.lo, x.hi, &x.walk, wantDevice || retryOverlay, &dev)) {
         if (!x.busyLogged) {
             RsxrLog("ramp: texture list lock busy, skipping this round");
@@ -219,22 +216,24 @@ void Round(Ctx& x) {
     }
 
     LogWalkIfChanged(x);
-    if (!x.walk.readFault && !x.walk.cycleOrCap) {
-        RsxrRamp_Reconcile(x.walk);
+
+    if (!x.opts.deviceOnly) {
+        if (!x.walk.readFault && !x.walk.cycleOrCap) {
+            RsxrRamp_Reconcile(x.walk);
+        }
+        AddCandidates(x);  // reconcile identity changes first
     }
-    AddCandidates(x);  // reconcile identity changes before deciding an address is already present
 
     if (wantDevice) {
         InstallOnDevice(x, dev);
     } else if (retryOverlay && dev && dev == x.dev) {
         ++x.overlayTries;
-        x.opts.onDevice(dev);  // the ramp hook is in, the overlay's failed: retry a few rounds on the same device
+        x.opts.onDevice(dev);  // the overlay failed, retry a few rounds on the same device
     }
 }
 
-// Between rounds once hooked: only the slot checks (8-byte SEH reads). d3d9 rewrites its vtable copy
-// at times (seen at the song load: every slot back to its entry point), and until the re-hook the ramp
-// copy and the overlay are off, so check every second, not only every 10 s round.
+// Between rounds once hooked, only the slot checks. d3d9 rewrites its vtable copy at times, like at song load, and the
+// ramp copy and overlay are off until the re-hook. So check every second.
 void RecheckGuarded(Ctx* x) {
     __try {
         RsxrSwap_Recheck();
@@ -246,9 +245,8 @@ void RecheckGuarded(Ctx* x) {
     }
 }
 
-// An SEH fault or a C++ exception from a round is counted and the worker goes on (LockedWalk has already
-// left the game's lock). Unwinding past __except runs no destructors: a fault inside Round leaks that
-// round's temporaries (vectors, strings); Ctx stays valid and is reused.
+// A fault or C++ exception in a round is counted and the worker goes on. Unwinding past __except runs no destructors,
+// so that round's temporaries leak. Ctx stays valid.
 void RoundGuarded(Ctx* x) {
     __try {
         Round(*x);
@@ -303,13 +301,16 @@ void RsxrRamp_RunWorker(const RsxrSwapCfg& cfg, DWORD d3d9SeenTick, const RsxrWo
             return;
         }
 
-        RsxrSwap_SetEngine(x.cs, x.lo, x.hi);
+        if (!opts.deviceOnly) {
+            RsxrSwap_SetEngine(x.cs, x.lo, x.hi);
+        }
         RsxrTex_Prepare(&x.walk);
 
-        RsxrLog("ramp: worker started: d3d9.dll %08X-%08X, list head %08X, lock %08X, colours %06X/%06X, "
+        RsxrLog("ramp: worker started%s: d3d9.dll %08X-%08X, list head %08X, lock %08X, colours %06X/%06X, "
                 "hook after %u s, tid %lu",
-                unsigned(x.lo), unsigned(x.hi), unsigned(x.head), unsigned(g_rsxr_texlist_cs), unsigned(cfg.rgb[0]),
-                unsigned(cfg.rgb[1]), unsigned(kInstallDelayMs / 1000), GetCurrentThreadId());
+                opts.deviceOnly ? " (device only: no ramps)" : "", unsigned(x.lo), unsigned(x.hi), unsigned(x.head),
+                unsigned(g_rsxr_texlist_cs), unsigned(cfg.rgb[0]), unsigned(cfg.rgb[1]),
+                unsigned(kInstallDelayMs / 1000), GetCurrentThreadId());
 
         for (;;) {
             RoundGuarded(&x);
@@ -325,7 +326,6 @@ void RsxrRamp_RunWorker(const RsxrSwapCfg& cfg, DWORD d3d9SeenTick, const RsxrWo
             }
         }
     } catch (...) {
-        // The setup above (Ctx, RsxrTex_Prepare's reserve, logging) may throw std::bad_alloc; the rounds catch
-        // their own (RoundGuarded, RecheckGuarded). Never let an exception end the game's process from this thread.
+        // The setup above may throw std::bad_alloc, and that must never end the game's process from this thread.
     }
 }

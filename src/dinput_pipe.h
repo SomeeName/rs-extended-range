@@ -1,18 +1,16 @@
 #pragma once
 #include <windows.h>
 #include <cstddef>
+#include <cstdint>
 
 struct DIDEVICEOBJECTDATA;  // dinput.h
 
-// The key pipe of background test driving: \\.\pipe\rsxr takes lines "k <DIK hex> <1 down|0 up>"
-// (scripts/rsdrive.py) and overlay commands "o ..." (overlay/overlaycmd.h, tools/rsoverlay.py). The keys go into an
-// injected keyboard state and event queue that the DirectInput wrapper (dinput_wrap.cpp) adds to the game's reads.
+// The key pipe for background test driving. \\.\pipe\rsxr takes key lines "k <DIK hex> <1 down|0 up>"
+// and overlay commands "o ...". The keys are added to the game's DirectInput reads.
 
-// Splits the bytes read from the pipe into lines. A '\r' is dropped. A line longer than the buffer is passed on in
-// parts, and the byte that did not fit starts the next part.
+// Splits pipe bytes into lines and drops '\r'. A line longer than the buffer is passed on in parts.
 class RsxrPipeLineSplitter {
 public:
-    // Calls onLine(const char*) for every complete line in data[0..len).
     template <class OnLine>
     void Feed(const char* data, size_t len, OnLine&& onLine) {
         for (size_t i = 0; i < len; ++i) {
@@ -45,10 +43,12 @@ private:
     size_t n_ = 0;
 };
 
-// Sets up the injected keyboard and starts the pipe thread, once per process. Later calls do nothing.
+// Sets up the injected keyboard and starts the pipe thread, once per process.
 void RsxrDinputPipe_Start();
-// ORs the injected key state into a keyboard GetDeviceState result of `cb` bytes.
+// One injected key press or release. The pipe thread calls it for each key line.
+void RsxrDinputPipe_Push(uint8_t dik, bool down);
+// Adds the injected keys to a DirectInput keyboard state of cb bytes.
 void RsxrDinputPipe_OrKeys(void* data, DWORD cb);
-// Appends queued injected events to out[used..cap) (only counts them when `out` is nullptr) and removes them from the
-// queue unless `peek`. Returns the new count of events in `out`.
+// Appends queued injected events to out[used..cap) and removes those unless `peek`. Like DirectInput, a null `out`
+// counts all of them without a limit, and without `peek` also removes them. Returns the new event count.
 DWORD RsxrDinputPipe_ReadEvents(DIDEVICEOBJECTDATA* out, DWORD used, DWORD cap, bool peek);

@@ -6,7 +6,7 @@ caught PUBGE2 (test_publish_grid_emu.py). The cases are those modules' cases; wh
 
 Each site is one rule: `expect(case)` is None where the hook must behave exactly like the stock bytes (six-string
 input), otherwise the exact intended difference (W: which observables differ and the hook's values). Helpers stubbed
-(`real=False`) are void here, so those references check the hook's registers, stack, exits and memory, not the helpers'
+(`real=False`) do nothing here but return the case's value (I1), so those references check the hook's registers, stack, exits and memory, not the helpers'
 own effects. The feature and N-slot sites: test_midhook_stock_features.py.
 """
 
@@ -18,6 +18,7 @@ import struct
 
 import pytest
 from unicorn.x86_const import UC_X86_REG_EAX as EAX_REG
+from unicorn.x86_const import UC_X86_REG_EBX as EBX_REG
 from unicorn.x86_const import UC_X86_REG_ECX as ECX_REG
 from unicorn.x86_const import UC_X86_REG_ESI as ESI_REG
 
@@ -105,16 +106,22 @@ def bend_guard(sid: str):
     return expect
 
 
+def dimmed(value: int, slots) -> dict:
+    """The dimming byte +70h of the string objects in `slots`. They are the case's memory ranges 2 to 9."""
+    return {f"mem{2 + i}": (0x70, bytes([value])) for i in slots}
+
+
 def gs_start(c: Case):
     """GSSS on a native GuitarStrings object: the dimming pass covers the loaded count (8 slots)."""
     if not (v(c, "native") == "1" and v(c, "info") == "1" and v(c, "loaded") == "1"):
         return None
     count, stock = int(v(c, "count")), v(c, "stock")
     if stock == "0":
-        return W("mem", "writes") if count else None
+        return W("mem", "writes", at=dimmed(1, range(count))) if count else None
     if not count:
         return W("eip", "regs", eip=0x19, regs={"eax": 0})
-    return W("eip", "mem", "regs", "writes", eip=0x19, regs={"eax": count, "esi": cold.STR + cold.OBJ * (count - 1)})
+    regs = {"eax": count, "esi": cold.STR + cold.OBJ * (count - 1)}
+    return W("eip", "mem", "regs", "writes", eip=0x19, regs=regs, at=dimmed(1, range(count)))
 
 
 def gs_end(c: Case):
@@ -122,10 +129,11 @@ def gs_end(c: Case):
     if v(c, "native") != "1":
         return None
     bl, stock = h(c, "bl"), int(v(c, "stock"))
+    written = dimmed(bl, {"all": range(8), "holes": (0, 2, 5, 7), "lastnull": range(7)}[c.id.rpartition("-")[2]])
     if bl < stock:  # the stock loop would continue: the hook finished it
         last = 0 if c.id.endswith("lastnull") else cold.STR + cold.OBJ * 7
-        return W("eip", "mem", "regs", "writes", eip=0x16, regs={"eax": 8, "edi": last})
-    return W("mem", "regs", "writes", regs={"eax": 8})
+        return W("eip", "mem", "regs", "writes", eip=0x16, regs={"eax": 8, "edi": last}, at=written)
+    return W("mem", "regs", "writes", regs={"eax": 8}, at=written)
 
 
 def mask_test(sid: str):
@@ -178,10 +186,19 @@ def psr1_cases(spec, cases):
     return spec, out
 
 
+def psl2_cases(spec, cases):
+    """PSL2 with g_rsxr_native_pegset on, as shipped, and off, past the store the game repeats after the site."""
+    return dataclasses.replace(spec, exits=(("resume", 4),)), [
+        dataclasses.replace(c, id=f"{c.id}-native{native}", words={"g_rsxr_native_pegset": native})
+        for c in cases
+        for native in (0, 1)
+    ]
+
+
 REFS: dict[str, Ref] = {
     # ---- cold: tuner, SNG load (void helpers stubbed: they read live tuner / stream objects) ----
     "TK": Ref(real=False),
-    "TS": Ref(),
+    "TS": Ref(native=False),
     "TUT": Ref(real=False),
     "XB1": Ref(real=False),
     # ---- pool counts and free sizes ----
@@ -264,7 +281,7 @@ REFS: dict[str, Ref] = {
             variant=tf1_cases,
         )
     ),
-    "N5": Ref(),
+    "N5": Ref(native=False),
     **{sid: Ref() for sid in ("N18", "N19", "N20")},
 }
 
@@ -321,11 +338,17 @@ REFS.update(
         "PC3": Ref(),
         # The hook stores the stock `mov byte [ebx+8],1` after the call itself (the game repeats it): the stock run goes
         # past it too.
-        "PSL2": Ref(variant=lambda spec, cases: (dataclasses.replace(spec, exits=(("resume", 4),)), cases)),
+        "PSL2": Ref(
+            **ruled(
+                lambda c: W("writes", writes={c.regs[EBX_REG] + 0x1CD: 0}) if c.words["g_rsxr_native_pegset"] else None,
+                NATIVE_PEGSET + ": Rsxr_PegSetLoaded stores the loaded count (none here) in its tail",
+                variant=psl2_cases,
+            )
+        ),
     }
 )
 
-# Stubbed helpers (all void): the reference covers the hook's glue, not the helper's own work.
+# Stubbed helpers: the reference covers the hook's glue, not the helper's own work.
 GLUE_ONLY = sorted(sid for sid, ref in REFS.items() if not ref.real)
 NO_REFERENCE: dict[str, str] = {}
 

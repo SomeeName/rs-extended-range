@@ -22,13 +22,13 @@ const wchar_t* g_name = nullptr;
 DWORD g_ssn = 0;
 volatile LONG g_done = 0;
 
-// Swaps the first 5 bytes in one 8-byte exchange: no thread can run half a jump.
 FARPROC NtdllExport(const char* name) {
     const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
 
     return ntdll ? GetProcAddress(ntdll, name) : nullptr;
 }
 
+// Swaps the first 5 bytes in one 8-byte exchange, so no thread can run half a jump.
 void Unhook() {
     auto* fn = reinterpret_cast<uint8_t*>(NtdllExport("NtProtectVirtualMemory"));
 

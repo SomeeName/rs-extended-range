@@ -19,9 +19,8 @@ struct Batch {
     rsxrtest::Restore<uintptr_t> colours{g_rsxr_native_colours};
     rsxrtest::Restore<uintptr_t> managerRef{g_rsxr_colormgr};
     void* manager = nullptr;
-    // The fake game code gets its own allocation. The checked ranges reach 0x585 bytes below bytes[0] and past
-    // the last patched byte, so in shared heap or stack memory any live pointer to a neighbour (the callee object,
-    // the sanitizer's thread data) could land in them and refuse the batch, depending on the allocator's layout.
+    // The fake game code gets its own allocation. In shared heap or stack memory a live pointer to a neighbor could
+    // land in the checked ranges and refuse the batch, depending on the allocator.
     rsxrtest::CodePage code{kCodeBytes};
     uint8_t* const bytes = code.p + kCodeOffset;
     const RsxrHook core = Rsxr_Site("batch-core");
@@ -62,7 +61,7 @@ HANDLE g_targetThread = nullptr;  // the test's own handle: the freeze's handles
 
 int ConstructorContext(void* thread, unsigned long tid, void* raw) {
     if (g_exitTarget && tid == g_targetTid) {
-        // The target is suspended here and cannot exit by itself: end it, then report the failed context read.
+        // The target is suspended and can't exit by itself, so end it and report the failed context read.
 #pragma warning(push)
 #pragma warning(disable : 6258)
         TerminateThread(g_targetThread, 0);
@@ -103,7 +102,7 @@ struct FrozenCallee {
     HANDLE ready = rsxrtest::Must(CreateEventW(nullptr, TRUE, FALSE, nullptr), "callee ready");
     HANDLE thread = rsxrtest::Must(CreateThread(nullptr, 0, Run, this, 0, &g_targetTid), "callee thread");
 
-    // The words are deliberately on this thread's real stack: the scan must walk past 64 KiB of it.
+    // The words are on this thread's real stack, because the scan must walk past 64 KiB of it.
 #pragma warning(push)
 #pragma warning(disable : 6262)
 
@@ -220,7 +219,7 @@ TIMING_TEST(colour_startup_refuses_allocator_return_into_creation_before_any_wri
     FrozenCallee& callee = *calleeOwned;
 
     RsxrColour_CheckManager(GetTickCount());
-    // Model the allocator's return into creation beyond the former 64 KiB scan budget.
+    // The allocator returns into creation beyond the old 64 KiB scan budget.
     callee.stack[FrozenCallee::kStackBytes / sizeof(uintptr_t) - 1] =
         reinterpret_cast<uintptr_t>(&batch.bytes[Batch::kAlloc]) + 10;
     CHECK(batch.manager == nullptr);
@@ -268,8 +267,8 @@ TIMING_TEST(colour_startup_refuses_unreadable_callee_stack_before_any_write) {
     SYSTEM_INFO system{};
 
     GetSystemInfo(&system);
-    // Keep the guard inside the initialized buffer, beyond 64 KiB. Protecting its unaligned start also guards
-    // the callee's active call frame: ready signals before SetEvent returns and the wait has been entered.
+    // Keep the guard inside the initialized buffer, beyond 64 KiB. Protecting its unaligned start also guards the
+    // callee's active call frame.
     const uintptr_t page = system.dwPageSize;
     const uintptr_t address =
         (reinterpret_cast<uintptr_t>(callee.stack) + FrozenCallee::kStackBytes / 2 + page - 1) / page * page;
@@ -312,7 +311,7 @@ TIMING_TEST(colour_startup_ignores_a_confirmed_exited_thread) {
     const auto calleeOwned = std::make_unique<FrozenCallee>();
     Batch& batch = *owned;
 
-    // Its context cannot be read, but it has exited: it runs no game code, so it must not refuse the batch.
+    // Its context can't be read, but it has exited and runs no game code, so it must not refuse the batch.
     g_exitTarget = true;
     RsxrColour_CheckManager(GetTickCount());
     CHECK(batch.Write() == RsxrPatchResult::Ok);

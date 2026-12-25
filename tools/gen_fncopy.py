@@ -65,9 +65,7 @@ class Fn:
     count: str | None = None  # "active" / "loaded": every byte [reg+0Bh] -> the native count
     arrays: bool = True  # every dword [reg+idx*4+4h / +1Ch] -> +40h / +60h
     edits: dict = field(default_factory=dict)  # va -> ("bytes", expect, write) | ("call", sym, length)
-    #       | ("imm32", sym, offset in insn)
     calls: dict = field(default_factory=dict)  # callee va -> DLL symbol (rel32 calls retargeted)
-    skip: tuple = ()  # instruction vas the automatic rules must leave alone
 
 
 FNS = [
@@ -168,7 +166,7 @@ def fnv1a(data: bytes) -> int:
 @dataclass
 class Edit:
     off: int
-    kind: str  # bytes / call / imm32
+    kind: str  # bytes / call
     expect: bytes
     write: bytes = b""
     sym: str = ""
@@ -268,7 +266,6 @@ def operand_edits(fn: Fn, i, off: int, edits: list[Edit]):
             b[dispoff] = GS_MAIN if m.disp == 4 else GS_GHOST
             text = f"{i.mnemonic} {i.op_str}  [{'main' if m.disp == 4 else 'ghost'}]"
             add_edit(fn, edits, Edit(off, "bytes", bytes(i.bytes), bytes(b), text=text))
-    # data symbol edits could go here (imm32); none needed so far
 
 
 def entry_length(fn: Fn, insns: list) -> int:
@@ -294,7 +291,7 @@ def build(fn: Fn, text: bytes, base: int):
     explicit_edits(fn, code, starts, edits)
     for i in insns:
         off = i.address - fn.start
-        if i.address in fn.skip or any(e.off <= off < e.off + len(e.expect) for e in edits):
+        if any(e.off <= off < e.off + len(e.expect) for e in edits):
             continue
         if not branch_fixup(fn, i, off, starts, edits, rel32):
             operand_edits(fn, i, off, edits)

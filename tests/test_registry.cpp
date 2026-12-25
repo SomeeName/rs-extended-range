@@ -34,7 +34,7 @@ TEST(every_site_has_a_hook_with_the_variables_its_kind_needs) {
 
         CHECK(!h->ref);
 
-        if (s.kind == RsxrKind::Bytes) {  // in-place byte patch: no stub, nothing to bind
+        if (s.kind == RsxrKind::Bytes) {  // in-place byte patch, nothing to bind
             CHECK(h->stub == nullptr && h->resume == nullptr && h->target == nullptr);
             CHECK(s.write && std::strlen(s.write) == std::strlen(s.expect));
             continue;
@@ -49,20 +49,19 @@ TEST(every_site_has_a_hook_with_the_variables_its_kind_needs) {
         if (h->IsMid()) {
             CHECK(s.kind == RsxrKind::Jmp || s.kind == RsxrKind::JmpAtomic8 || s.kind == RsxrKind::Call);
             CHECK(h->stub == nullptr);  // resume / target stay bound for callbacks that set ctx.jump
-            CHECK(s.kind != RsxrKind::Call || wrap || h->target != nullptr);  // the callee (a Wrap entry calls it)
+            CHECK(s.kind != RsxrKind::Call || wrap || h->target != nullptr);  // the callee, which a Wrap entry calls
             continue;
         }
 
         CHECK(h->stub != nullptr);
         if ((h->gates & kRsxrGatePublish) && h->resume == nullptr) {
-            continue;  // copied entries / fixed-ABI tail wrappers
+            continue;  // copied entries and fixed-ABI tail wrappers
         }
 
-        // TA ends SelectString itself (`mov esp,ebp; pop ebp; ret`): no resume.
-        // GS* entries of the copied functions (features/strings/strings.h) jump to their copy or trampoline instead.
+        // TA ends SelectString itself, and the GS* entries jump to their copy or trampoline, so neither has a resume.
         const bool gsEntry = (h->gates & kRsxrGateStrings) != 0 && h->resume == nullptr;
         if (h->gates & kRsxrGateTuner) {
-            continue;  // whole-function copy, no resume variable
+            continue;
         }
 
         if (s.kind == RsxrKind::Jmp && std::strcmp(s.id, "TA") != 0 && std::strcmp(s.id, "PE") != 0 && !gsEntry) {
@@ -89,37 +88,14 @@ TEST(ref_sites_are_never_written) {
         CHECK(h && !Rsxr_ShouldPatch(*h, true) && !Rsxr_ShouldPatch(*h, false));
     }
 
-    CHECK_EQ(refs,
-             14 + kRsxrPrivateRefSites);  // X_CM, X_TCS, X_THEAD, X_DT (7th string line), X_WTHR (W's threshold)
-                                          // + the private extras' refs (src/features/extras/extras.h)
-                                          // + X_TMGR, X_FADEMGR (tuner; the B-phase refs went in 1.0)
-                                          // + X_DDSH (the 7-string model's textures)
-                                          // + X_MCMP, X_MTAB (the N-slot chord matcher) + X_PEGNAMES (N-slot PegSet)
-                                          // + ToneManager (extended tone apply)
-                                          // + ToneContext (stock Tone Plan custom overrides)
-                                          // + X_TBASS (the tuner's bass open MIDI table, extended bass)
-    CHECK_EQ(callRefs, 44);  // MenuMovieRequest (menu loading retry) + X_SPAWN, X_ADV3 (neck targets, N9) + the string
-                             // object calls the native strings use
-                             // + X_WORLD, X_ROOT (entity root nodes, features/scene)
-                             // + X_SETSCALE (F1/F2 fret bars), X_EULER (peg placement)
-                             // + X_PEGSELECT, X_PEGPLACE, X_PEGLAYER (N-slot PegSet)
-                             // + ToneRegisterCall, ToneResourceDestroy (extended tone registration)
-                             // + X_VINTGROW, X_VSTRINS (the tuning filter's extended entries)
-                             // + X_LNT (linkNext target search for the extended chord columns)
-                             // + X_PULSE, X_LSPAWN, X_DESPAWN, X_BLACK, X_PEGRESET, X_MSG, X_FADEIN,
-                             //   X_FADEOUT (tuner) + X_FIXSTR, X_STRPARAMS (edited headstock)
-                             // + X_DETACH (the 7th string's ghost, issue #16)
-                             // + X_NFCTOR, X_NFDTOR (the NiFile adapter for the model's textures)
-                             // + X_SST (M4 chord frames, B2)
-                             // + X_STRCON, X_STRASG, X_LOC, X_STRDTOR (tuning names, issue #15)
-                             // + X_MSORT, X_MINS1, X_MINS2 (the N-slot chord matcher's sort)
-                             // + X_EVREL (the tracker's eval release, RL1/RL2)
-                             // + X_ATTACH (native GuitarStrings, issue #18 stage 4), ToneApply (26 tone slots)
+    // The counts grow with every new Ref or CallRef site in sites.json.
+    CHECK_EQ(refs, 15 + kRsxrPrivateRefSites);
+    CHECK_EQ(callRefs, 44);
 }
 
 TEST(r7_r7b_n9_are_gone_the_native_grid_replaces_them) {
     CHECK(Rsxr_FindHook("R7") == nullptr);
-    CHECK(Rsxr_FindHook("R7b") == nullptr && Rsxr_FindHook("N9") == nullptr);  // 1.0
+    CHECK(Rsxr_FindHook("R7b") == nullptr && Rsxr_FindHook("N9") == nullptr);
     CHECK(Rsxr_FindHook("NG9") != nullptr);
 }
 
@@ -128,8 +104,7 @@ TEST(unknown_id_has_no_hook) {
 }
 
 namespace {
-// A group of sites whose write switch another test checks. A row matches a hook by any of its gate bits, by an
-// ID prefix, or by an exact ID. The owner column names the test that covers the group.
+// A group of sites whose write switch another test checks, matched by gate bits, ID prefix or exact ID.
 struct OwnedSites {
     uint32_t gates;
     const char* prefix;
@@ -197,14 +172,14 @@ TEST(only_r2_d2_d3_d5_are_diag_only_among_ungated_sites) {
 
         diagOnly += h->diagOnly ? 1 : 0;
         CHECK_EQ(h->diagOnly, diag);
-        CHECK(Rsxr_ShouldPatch(*h, true));             // diagnostics=1: every site is written
-        CHECK_EQ(Rsxr_ShouldPatch(*h, false), !diag);  // diagnostics=0: R2/D2/D3/D5 resolved, not written
+        CHECK(Rsxr_ShouldPatch(*h, true));
+        CHECK_EQ(Rsxr_ShouldPatch(*h, false), !diag);  // diagnostics=0: R2/D2/D3/D5 are resolved but not written
     }
 
-    CHECK_EQ(diagOnly, RSXR_PRIVATE ? 4 : 1);  // D2/D3/D5 are private extras; R2 (the D1 probe) is in string7
+    CHECK_EQ(diagOnly, RSXR_PRIVATE ? 4 : 1);  // D2/D3/D5 are private extras, R2 is in string7
 }
 
-#if RSXR_PRIVATE  // the test variants are private extras
+#if RSXR_PRIVATE
 TEST(test_variant_hooks_are_off_by_default) {
     CHECK(!RsxrVariant_Any());
 
@@ -235,7 +210,7 @@ TEST(eight_sites_are_always_written) {
     CHECK_EQ(count, 24);
 }
 
-TEST(diagram_hooks_are_all_unpatched_by_default_and_enabled_together) {
+TEST(diagram_hooks_follow_the_diagram_setting) {
     rsxrtest::Restore restore_g_rsxr_diagrams(g_rsxr_diagrams);
 
     for (const char* id : {"DGM", "DGS", "DGB", "TP13"}) {
@@ -266,12 +241,14 @@ TEST(peg_hooks_follow_native_pegset) {
 
         CHECK_EQ((h->gates & kRsxrGatePegs) != 0, isNative);
         native += isNative;
+
         if (h->gates & kRsxrGatePegs) {
-            CHECK_EQ(Rsxr_ShouldPatch(*h, true, false, true), isNative);
+            CHECK(Rsxr_ShouldPatch(*h, true, false, true));
+            CHECK(!Rsxr_ShouldPatch(*h, true, false, false));
         }
     }
 
-    CHECK_EQ(native, 18);  // + PSS1 (seats of pegs 7/8 on the stock frames)
+    CHECK_EQ(native, 17);
 }
 
 TEST(string_hooks_follow_native_strings) {
@@ -295,7 +272,7 @@ TEST(string_hooks_follow_native_strings) {
         }
     }
 
-    CHECK_EQ(native, 27);  // includes GIP1: profile assignment caps incomplete native allocations
+    CHECK_EQ(native, 28);  // GIP1 caps incomplete native allocations at profile assignment
 }
 
 TEST(integrated_side_hooks_follow_both_string_modes) {
@@ -348,7 +325,7 @@ TEST(fretgrid_hooks_follow_native_fretgrid) {
         }
 
         const bool isFg = !std::strncmp(h->id, "FGR", 3) || !std::strcmp(h->id, "FGHK") ||
-                          !std::strcmp(h->id, "FGCT");  // FGR<va> in-place patches, FGRB, the FGHK mid-hook
+                          !std::strcmp(h->id, "FGCT");  // FGR<va> in-place patches and the two mid-hooks
 
         CHECK_EQ((h->gates & kRsxrGateFretgrid) != 0, isFg);
         if (!isFg) {
@@ -357,13 +334,13 @@ TEST(fretgrid_hooks_follow_native_fretgrid) {
 
         ++n;
         g_rsxr_native_fretgrid = 0;
-        CHECK(!Rsxr_ShouldPatch(*h, true, true, true, true));  // default: not a single FretGrid site is written
+        CHECK(!Rsxr_ShouldPatch(*h, true, true, true, true));
         g_rsxr_native_fretgrid = 1;
-        CHECK(Rsxr_ShouldPatch(*h, false, false, false, false));  // independent of the other switches
+        CHECK(Rsxr_ShouldPatch(*h, false, false, false, false));
         CHECK(Rsxr_ShouldPatch(*h, false, false, true, true));
     }
 
-    CHECK_EQ(n, 74);
+    CHECK_EQ(n, 73);
 }
 
 TEST(pitch_hooks_follow_native_pitch) {
@@ -379,7 +356,7 @@ TEST(pitch_hooks_follow_native_pitch) {
         ++n;
         CHECK_EQ(h->id[0], 'P');
         g_rsxr_native_pitch = 0;
-        CHECK(!Rsxr_ShouldPatch(*h, true, true, true, true));  // default: never written
+        CHECK(!Rsxr_ShouldPatch(*h, true, true, true, true));
         g_rsxr_native_pitch = 1;
         CHECK(Rsxr_ShouldPatch(*h, true, false, false, false));
         CHECK(Rsxr_ShouldPatch(*h, false, false, true, true));
@@ -409,7 +386,7 @@ TEST(nextgrid_hooks_follow_native_nextgrid) {
         ++n;
 
         for (bool strings : {false, true}) {
-            g_rsxr_native_nextgrid = 0;  // refused at startup: no NG site (and then nothing at all, 7-string unit)
+            g_rsxr_native_nextgrid = 0;  // refused at startup, so no NG site is written
             CHECK(!Rsxr_ShouldPatch(*h, true, true, true, strings));
             g_rsxr_native_nextgrid = 1;
             CHECK(Rsxr_ShouldPatch(*h, false, false, false, strings));

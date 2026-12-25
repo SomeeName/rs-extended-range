@@ -16,10 +16,8 @@ extern "C" int RsxrGs_ExtraReady(uint8_t*) { return 0; }
 extern "C" int RsxrGs_ExtraWhy(uint8_t*) { return 1; }
 int rsxrfg::FillExtraCells(uint8_t*, uint32_t) { return 0; }
 int main() {
-    uint8_t grid[16] = {}, guitar[0x30] = {}, info[0x44] = {}, gs[16] = {};
-    *reinterpret_cast<uint8_t**>(guitar + 0x24) = info;
-    *reinterpret_cast<uint8_t**>(guitar + 0xC) = gs;
-    // A fault after a prior ordinary wait shares its original deadline.
+    uint8_t grid[16] = {};
+    // The null guitar makes GridBuild fault. A fault after a prior ordinary wait shares its original deadline.
     nowMs = 1000;
     if (NotReady(grid, 2) != 1) return 1;
     nowMs = 5999;

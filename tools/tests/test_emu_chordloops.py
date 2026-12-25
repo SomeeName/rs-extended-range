@@ -4,7 +4,7 @@ import struct
 
 import pytest
 from unicorn.x86_const import *
-from emu_harness import Emu, CODE, DATA, STACK, RET_MAGIC, site_va, FLAGS_MASK, DLL, SNAPSHOT
+from emu_harness import Emu, CODE, DATA, STACK, RET_MAGIC, site_va, FLAGS_MASK
 from game_requirements import requires_emu
 
 pytestmark = requires_emu

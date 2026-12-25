@@ -1,22 +1,16 @@
-// Publication of the colour palette into the game's ColourManager, and which thread may do it: CMINIT / CMBUILD
-// (the manager's ctor end and build) record the manager's thread; every other caller only requests.
+// Publishes the palette into the game's ColourManager. CMINIT and CMBUILD record the manager's thread, and every
+// other caller only requests a publish.
 #include "features/colours/state.h"
 #include "model/groups.h"
 #include "platform/log.h"
 #include "platform/safecopy.h"
 #include "platform/seh.h"
 
-// Publish() reads the stock colour pointers out of the manager. The game thread builds the manager (CMINIT,
-// CMBUILD); publishing from any other thread can meet a half-built manager -> access violation on that thread
-// (seen in a 7-string test log: the ramp thread died and the game hung).
-// Rules (docs/ARCHITECTURE.md):
-//  - only the manager's thread (State::cmTid, recorded by CMINIT / CMBUILD) writes into the manager;
-//  - every other caller only sets State::dirty (RequestPublish). The ramp worker never calls PublishCurrent:
-//    StoreV6 (rampstate.cpp) requests, and the game thread drains in CMBUILD, FGHK (0x592AC0, every guitar
-//    update) and the SetTexture hook (render thread) via DrainPending;
-//  - PublishCurrent (settings overlay, Present thread) still publishes directly when it runs on that thread,
-//    and logs once + defers when it does not (the "assert").
-// An SEH guard stays as the last net.
+// Publish() reads the stock color pointers out of the manager, which the game thread builds. Publishing from another
+// thread can meet a half-built manager and crash. A seven-string test once killed the ramp thread and hung the game.
+// So only the manager's thread (cmTid) writes into the manager. Every other caller sets dirty, and the game thread
+// drains it in CMBUILD, FGHK 0x592AC0 and the SetTexture hook. PublishCurrent publishes directly only on that thread,
+// else it logs once and defers. An SEH guard is the last safety net.
 
 namespace {
 using rsxrcolour::g_colour;
@@ -72,10 +66,6 @@ void rsxrcolour::RequestPublish() {
     InterlockedExchange(&g_colour.dirty, 1);
 }
 
-bool rsxrcolour::PublishPending() {
-    return g_colour.dirty != 0;
-}
-
 void rsxrcolour::DrainPending() {
     if (!g_colour.dirty || !g_rsxr_native_colours || !g_rsxr_colormgr) {
         return;
@@ -115,7 +105,7 @@ void __cdecl RsxrColour_CMINIT(RsxrMid::Context& c) {
     SetManagerThread();
     g_colour.built = nullptr;
     g_colour.publishFailures = 0;
-    g_colour.bassSwapped = false;  // a new manager (maybe at the old one's address): its slot 4 is stock
+    g_colour.bassSwapped = false;  // a new manager, maybe at the old address, has a stock slot 4
     void* const mgr = reinterpret_cast<void*>(c.esi);
 
     if (g_colour.loggedInit != mgr) {  // once per manager
@@ -138,9 +128,8 @@ void __cdecl RsxrColour_CMBUILD(RsxrMid::Context& c) {
         RsxrLog("colour: CMBUILD %p tid %lu", static_cast<void*>(mgr), GetCurrentThreadId());
     }
 
-    // With bassLowB on, CMINIT's Publish swapped slots 4 and 5. The build in between rewrote them (CONFIRMED, 0x518AF0
-    // writes slots 0 to 5 of every state it fills), so this Publish keeps the build's entries and restores only the
-    // ones that still hold the swap's values (native.cpp RestoreBassSlots).
+    // With bassLowB on, CMINIT's Publish swapped slots 4 and 5, and the build rewrote them. CONFIRMED: 0x518AF0 writes
+    // slots 0 to 5 of every state it fills. So we only restore entries that still hold the swap's values.
     g_colour.built = mgr;
     g_colour.publishFailures = 0;
     rsxrcolour::RequestPublish();

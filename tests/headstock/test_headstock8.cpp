@@ -1,5 +1,4 @@
-// The 8-peg headstock ([neck] eight=1): model choice, PSL1 load count, the raised peg count, the extra segments
-// shown per guitar and the extra pegs' colour palette.
+// The 8-peg headstock. Model choice, PSL1 load count, peg count, extra segments and peg colors.
 #include "features/colours/colours.h"
 #include "features/headstock/assetload.h"
 #include "features/headstock/assetload_head.h"
@@ -59,14 +58,14 @@ TEST(headstock8_missing_8_peg_model_falls_back_to_the_7_peg_model) {
 
 TEST(headstock8_load_count_seats_the_eighth_peg_only_on_the_8_peg_model) {
     CHECK_EQ(LoadCount(8, true, true, 7, 8, 1), 8u);
-    CHECK_EQ(LoadCount(8, true, true, 7, 7, 1), 7u);   // the 7-peg model: no Locator_Peg_8
+    CHECK_EQ(LoadCount(8, true, true, 7, 7, 1), 7u);   // the 7-peg model has no Locator_Peg_8
     CHECK_EQ(LoadCount(7, true, true, 7, 8, 1), 7u);   // a 7-string guitar on the 8-peg model
-    CHECK_EQ(LoadCount(6, true, true, 7, 8, 1), 7u);   // headstock_peg: peg 7 loaded, culled
-    CHECK_EQ(LoadCount(6, true, true, 7, 8, 2), 6u);   // six-string bass: only its six pooled pegs
-    CHECK_EQ(LoadCount(6, true, false, 7, 8, 1), 6u);  // headstock_peg=0
-    CHECK_EQ(LoadCount(4, true, true, 7, 8, 2), 4u);   // bass
+    CHECK_EQ(LoadCount(6, true, true, 7, 8, 1), 7u);   // a 6-string guitar loads peg 7 and culls it
+    CHECK_EQ(LoadCount(6, true, true, 7, 8, 2), 6u);   // a 6-string bass uses only its six pooled pegs
+    CHECK_EQ(LoadCount(6, true, false, 7, 8, 1), 6u);  // g_rsxr_head_on = 0 loads the stock count
+    CHECK_EQ(LoadCount(4, true, true, 7, 8, 2), 4u);
     CHECK_EQ(LoadCount(9, true, true, 7, 12, 1), 8u);  // never past the native capacity
-    CHECK_EQ(LoadCount(8, false, true, 7, 8, 1), 8u);  // a stock PegSet: the stock count
+    CHECK_EQ(LoadCount(8, false, true, 7, 8, 1), 8u);  // a stock PegSet keeps the stock count
 }
 
 TEST(headstock8_ready_count_raises_every_consecutive_seated_extra_peg) {
@@ -77,16 +76,16 @@ TEST(headstock8_ready_count_raises_every_consecutive_seated_extra_peg) {
 
     CHECK_EQ(ReadyCount(eight.data()), 8u);
     CHECK_EQ(ReadyCount(seven.data()), 7u);  // slot 7 seated but not loaded
-    CHECK_EQ(ReadyCount(gap.data()), 7u);    // no Locator_Peg_8: peg 8 stays hidden
+    CHECK_EQ(ReadyCount(gap.data()), 7u);    // without Locator_Peg_8, peg 8 stays hidden
     CHECK_EQ(ReadyCount(none.data()), 6u);
     std::memset(Slot(eight.data(), 6) + kSlotLocator, 0, sizeof(void*));
-    CHECK_EQ(ReadyCount(eight.data()), 6u);  // consecutive only: no peg 8 without peg 7
+    CHECK_EQ(ReadyCount(eight.data()), 6u);  // no peg 8 without peg 7
 }
 
 TEST(headstock8_extra_segments_follow_the_guitars_string_count) {
     CHECK(!rsxrasset::ExtraShown(0, 6));
     CHECK(rsxrasset::ExtraShown(0, 7));
-    CHECK(!rsxrasset::ExtraShown(1, 7));  // the 8-peg model on a 7-string guitar: string_size_8 culled
+    CHECK(!rsxrasset::ExtraShown(1, 7));  // the 8-peg model on a 7-string guitar culls string_size_8
     CHECK(rsxrasset::ExtraShown(1, 8));
 }
 
@@ -131,16 +130,16 @@ TEST(headstock8_stock_in_line_frames_seat_the_extra_pegs_past_the_tip) {
 
     float threeThree[6][3] = {{0, 0, 0}, {1, 0, 0}, {2, 0, 0}, {0, 3, 0}, {1, 3, 0}, {2, 3, 0}};
 
-    CHECK(!InLineStep(threeThree, 6, step));  // 3+3: no natural seat
+    CHECK(!InLineStep(threeThree, 6, step));  // 3+3 has no natural seat
 
     float same[6][3] = {};
 
-    CHECK(!InLineStep(same, 6, step));   // no step at all
-    CHECK(InLineStep(inLine, 4, step));  // a stock 4-in-line bass frame: the same step from its 4th locator
+    CHECK(!InLineStep(same, 6, step));
+    CHECK(InLineStep(inLine, 4, step));  // a stock 4-in-line bass frame gives the same step from its 4th locator
     CHECK_EQ(step[0], -1.5f);
 
     float twoTwo[4][3] = {{0, 0, 0}, {1, 0, 0}, {0, 3, 0}, {1, 3, 0}};
 
-    CHECK(!InLineStep(twoTwo, 4, step));  // 2+2 bass: no natural seat
-    CHECK(!InLineStep(inLine, 1, step));  // one locator: no step
+    CHECK(!InLineStep(twoTwo, 4, step));  // 2+2 bass has no natural seat
+    CHECK(!InLineStep(inLine, 1, step));
 }

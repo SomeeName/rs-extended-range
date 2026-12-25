@@ -1,7 +1,7 @@
 """Old-vs-new equivalence of the feature sites converted from naked stubs to C++ mid-hooks
 (stubs frozen at 9c0e44f, tools/tests/fixtures/midhook_9c0e44f.json): the chord loops (features/chords), the
 next-note grid (features/nextgrid), the FretGrid build (features/fretgrid), the chord diagrams (features/diagrams),
-plain PSARC (features/psarc), the tuner (features/tuner) and the publication ports (features/publish).
+the tuner (features/tuner) and the publication ports (features/publish).
 
 What is compared: midhook_oracle.py. Every case runs under 3 incoming EFLAGS patterns (the last has DF set) and 2 stack
 alignments.
@@ -158,13 +158,6 @@ register(
         for r, n in itertools.product((0xFFFFFFFF, 0, 5), (0, 3))
     ],
     always=True,  # Rsxr_NeckRow6N runs every frame; Rsxr_NeckLog only for a spawned target
-)
-
-# ---- features/fretgrid: FGRB (the build's "complete" exit) --------------------------------------------------------
-register(
-    Spec("FGRB", 5, helpers={"RsxrFg_BuildExtra": Helper(2)}, flags="dead"),
-    [Case(f"grid{g:x}", ebp={8: g, 0x0C: 0x6E6E0000}) for g in (0, D + 0x100)],
-    always=True,
 )
 
 # ---- features/diagrams: DGB / DGM / DGS (helper + replay) and TP13 (the T8 record) --------------------------------

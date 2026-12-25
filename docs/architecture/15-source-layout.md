@@ -55,6 +55,10 @@ src/
                       for the game, isolated features, resolve, bind, 7-string unit checks, patch rounds, report,
                       device worker); feature steps are the features' own Rsxr<X>_Start / _Configure / _Prepare
   startup_sites.cpp   the main batch: site writers, isolated patch rounds, deferred FretGrid sites, per-site log
+  startup_notices.cpp the sources of the startup notices (model/notices.h): start outcome, features switched off;
+                      the overlay shows them once in the main menu (overlay/notice.cpp)
+  d3d/devscan.cpp     finds the game's device without game code (a throwaway device's vtable as the reference, a
+                      memory scan, Present adopts the device) for the notice-only overlay on an unsupported build
 ```
 
 Inside a feature:
@@ -69,8 +73,8 @@ Inside a feature:
 | Folder | Contents |
 |---|---|
 | `platform/` | patch, pattern, resolve, protect, sites, midhook (+ `midhook_wrap`, the MASM thunks), fncopy, log, retry, safecopy, config (ini helpers), settings (the store, no keys), uilayout, freeze, spinprobe, hooktable (`RsxrHook` / `RsxrHookTable` and the lookup), isolate (the patch rounds; groups are plain integers, `RsxrGroup`). The few remaining naked stubs live in their features ("Remaining stubs", [chapter 14](14-mid-hook-contract-and-cold-site-conversion.md#remaining-stubs)). |
-| `model/` | instrument (the game's instrument record and the extended-count checks), slots (string counts and slot ranges), tuning, stringcolour, extblock (extension block), nativesng and nativemanifest (the converters of the [native format](../NATIVE-FORMAT.md)), status (overlay status board), groups (`RsxrFeature`, `Rsxr_Group`, the 7-string unit). |
-| `features/` | arrangements, bass, chords, clite, colours, console, diagrams, extras, fretgrid, frets, headstock, menuload, native, nextgrid, nslot, pitch, psarc, publish, scene, spacing, string7, strings, tuner. |
+| `model/` | instrument (the game's instrument record and the extended-count checks), slots (string counts and slot ranges), tuning, stringcolour, extblock (extension block), extendedsongs (the songs with an extended arrangement), nativesng and nativemanifest (the converters of the [native format](../NATIVE-FORMAT.md)), manifest (the game's manifest JSON objects), memoryfile, gamestring and detectinput (game structures), objtable (tables keyed by object address), uistate (the current menu state), status and notices (the overlay's status board and notices), switches (the hook switches), gates and groups (`RsxrFeature`, `Rsxr_Group`, the 7-string unit). |
+| `features/` | arrangements, bass, chords, clite, colours, console, diagrams, extras, fretgrid, frets, headstock, menuload, native, nextgrid, nslot, pitch, psarc, publish, scene, songload, spacing, string7, strings, tones, tuner. |
 | App layer | `startup.cpp` / `startup_sites.cpp`, `registry.cpp` (table list, `Rsxr_FindHook`, `kRsxrGroups`), `hook_rules.cpp` (`Rsxr_DisableFeature` cascade as a table, `Rsxr_ShouldPatch`), `settings_tables.cpp`, `settings_removed.cpp`, `dinput_wrap`, `d3d/`, `overlay/`. `api.cpp` is the host interface (`include/rsxr_api.h`) that starts all of this. |
 | Proxy shell | `dllmain.cpp`, `proxy.cpp` and `proxy.def` build `dinput8.dll` (`rsxr.vcxproj`). |
 

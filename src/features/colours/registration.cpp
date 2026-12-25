@@ -1,5 +1,4 @@
-// The colour feature's hooks: looked up by src/registry.cpp (Rsxr_FindHook) and written by the main batch, the CM*
-// sites only with g_rsxr_native_colours, GLW only with g_rsxr_glow_fix (Rsxr_ShouldPatch).
+// The color hooks. The CM* sites are written only with g_rsxr_native_colours, and GLW only with g_rsxr_glow_fix.
 #include "features/colours/colours.h"
 #include "model/gates.h"
 #include "model/groups.h"
@@ -15,8 +14,8 @@ constexpr RsxrHook kColourRows[] = {
     Rsxr_Mid("CBSTR", &Rsxr_Mid_CBUV).Light(),
     Rsxr_Mid("CBNFX", &Rsxr_Mid_CBNFX).Light(),
 };
-// Every generated colour row and the bass ports share this gate. Apply it here, where the
-// registration is owned, without changing the generated ABI/site definitions.
+// Every generated color row and the bass ports share this gate. It is applied here so the generated site
+// definitions stay unchanged.
 constexpr auto kColourHooks = [] {
     std::array<RsxrHook, std::size(kColourRows)> rows{};
 
@@ -27,11 +26,10 @@ constexpr auto kColourHooks = [] {
     return rows;
 }();
 const RsxrHook kGlowHooks[] = {
-    // GLW: RSMods' custom colours give a pure red string a near-black glow (Rsxr_GlowFixPtr).
+    // RSMods' custom colors give a pure red string a near-black glow.
     Rsxr_Mid("GLW", &Rsxr_Mid_GLW).Gate(kRsxrGateGlow),
 };
-// The colour manager and the NiTexture list (the ramp swap, d3d/worker.cpp; the headstock textures): data
-// references, group Core.
+// Data references to the color manager and the NiTexture list, used by the ramp painter and the headstock textures.
 const RsxrHook kRefHooks[] = {
     Rsxr_Ref("X_CM", &g_rsxr_colormgr),
     Rsxr_Ref("X_TCS", &g_rsxr_texlist_cs),

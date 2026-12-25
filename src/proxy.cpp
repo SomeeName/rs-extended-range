@@ -1,5 +1,4 @@
-// dinput8.dll proxy: every export forwards to the system dinput8.dll (SysWOW64 for this
-// 32-bit process). The game only imports DirectInput8Create; the rest exist for completeness.
+// dinput8.dll proxy. Every export forwards to the system dinput8.dll. The game only imports DirectInput8Create.
 #include "rsxr_api.h"
 #include <windows.h>
 #include <unknwn.h>

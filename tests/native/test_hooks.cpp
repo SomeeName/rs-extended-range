@@ -1,6 +1,6 @@
-// The native chart hooks (features/native/hooks.cpp). XI1: an SNXR body is converted in place before the stock
-// parser; one that cannot be converted continues at the loader's failure exit; any other body is left alone. JM1: a
-// manifest text with native arrangements is parsed from a rewritten copy. PN1: the PSXR package magic becomes PSAR.
+// The native chart hooks. XI1 converts an SNXR body in place before the stock parser, sends one it cannot convert to
+// the loader's failure exit and leaves other bodies alone. JM1 parses a manifest with native arrangements from a
+// rewritten copy. PN1 turns the PSXR package magic into PSAR.
 #include "features/native/hooks.h"
 #include "platform/midhook.h"
 #include "test.h"
@@ -16,7 +16,7 @@ uint32_t Addr(const void* p) {
     return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p));
 }
 
-// The stock bytes around the site: `jne rel32` (to code + 40h), `mov ebx,[ebp+8]`, the two displaced LEAs, resume.
+// The stock bytes around the site are `jne rel32` to code + 0x40, `mov ebx,[ebp+8]`, the two displaced LEAs, resume.
 struct Site {
     uint8_t code[0x48]{};
     uint32_t failure;
@@ -32,7 +32,7 @@ struct Site {
     }
 };
 
-// One hit with `body` as the loader's inflated buffer: the stream object is at ESP + 14h (+10h buffer, +18h size).
+// One hit with `body` as the loader's inflated buffer. The stream object is at ESP + 0x14, buffer +0x10, size +0x18.
 uint32_t Hit(Bytes& body) {
     uint32_t stack[16]{};
     RsxrMid::Context c{};
@@ -46,7 +46,7 @@ uint32_t Hit(Bytes& body) {
     return c.jump;
 }
 
-// An empty six-string guitar chart: header, 14 empty sections, MetaData with six tuning entries, writer padding.
+// An empty six-string guitar chart with header, 14 empty sections, MetaData with six tuning entries, writer padding.
 Bytes EmptyNative() {
     const uint8_t header[] = {'S', 'N', 'X', 'R', 1, 0, 6, 0};
     Bytes b(header, std::end(header));
@@ -83,7 +83,7 @@ TEST(native_hook_fails_the_load_of_a_bad_native_body) {
     const Site site;
     Bytes body = EmptyNative();
 
-    body[9] = 9;  // nine strings: no such instrument
+    body[9] = 9;  // nine strings, no such instrument
     const Bytes before = body;
 
     CHECK(Hit(body) == site.failure);
@@ -96,7 +96,7 @@ TEST(native_hook_fails_the_load_of_a_bad_native_body) {
 }
 
 namespace {
-// One JM1 hit: the parser's cdecl frame at its entry (return address, output, 0, pointer to the text cursor).
+// One JM1 hit. The parser's cdecl frame at entry holds the return address, output, 0 and a pointer to the text cursor.
 const char* ParsedText(const char* text) {
     const char* cursor = text;
     uint32_t stack[4]{0, 0, 0, Addr(&cursor)};
@@ -115,7 +115,9 @@ TEST(native_hook_json_without_native_arrangements_is_parsed_as_it_is) {
     const char stock[] = "{\"Tuning\": {\"string0\": 0, \"string1\": 0}}";
 
     CHECK(ParsedText(stock) == stock);
-    CHECK(ParsedText("") != nullptr);
+    const char empty[] = "";
+
+    CHECK(ParsedText(empty) == empty);
 }
 
 TEST(native_hook_json_with_a_native_arrangement_is_parsed_from_the_rewritten_text) {
@@ -130,7 +132,7 @@ TEST(native_hook_json_with_a_native_arrangement_is_parsed_from_the_rewritten_tex
 }
 
 TEST(native_hook_package_magic_becomes_the_stock_one) {
-    uint32_t frame[0x20]{};  // EBP - 70h is the header the loader copies into the table of contents
+    uint32_t frame[0x20]{};  // EBP - 0x70 is the header the loader copies into the table of contents
     RsxrMid::Context c{};
 
     c.ebp = Addr(frame) + 0x70;
@@ -139,7 +141,7 @@ TEST(native_hook_package_magic_becomes_the_stock_one) {
     Rsxr_Mid_PN1(c);
     CHECK(c.eax == 0x50534152 && frame[0] == 0x50534152);
 
-    c.eax = 0x50534152;  // "PSAR": untouched
+    c.eax = 0x50534152;  // "PSAR" stays untouched
     frame[0] = 0x11111111;
     Rsxr_Mid_PN1(c);
     CHECK(c.eax == 0x50534152 && frame[0] == 0x11111111);

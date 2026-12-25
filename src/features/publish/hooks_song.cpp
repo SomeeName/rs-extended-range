@@ -1,4 +1,4 @@
-// Song setup (S4): widen the song's detector to a 7/8-string guitar's count (RsxrSong_WidenDetector, publish.h).
+// Song setup S4 widens the song's detector to a 7/8-string guitar's count.
 #include "features/pitch/pitch.h"
 #include "features/publish/publish.h"
 #include "features/strings/strings.h"
@@ -11,7 +11,7 @@ namespace {
 using rsxrmem::UncheckedField;
 }  // namespace
 
-// Lifecycle log line (capped). Exported so the emulator tests can stub it (no Win32 there).
+// Lifecycle log line, capped. Exported so the emulator tests can stub it.
 extern "C" __declspec(dllexport) __declspec(noinline) void __cdecl RsxrSong_Note(const char* what, const void* info,
                                                                                  unsigned a, unsigned b) {
     static volatile long lines = 0;
@@ -34,16 +34,11 @@ void RsxrSong_WidenDetector(void* session, void* detector, const RsxrInt16Vec* v
     }
 
     const size_t n = (end - begin) / sizeof(int16_t);
-    if (n != 4 && n != 6 && n != 7 && n != 8) {
-        return;
-    }
-
+    const unsigned count = rsxr::GuitarStrings(n);
     auto* det = static_cast<uint8_t*>(detector);
-    const bool bass = rsxr::IsBassKind(UncheckedField<int>(det, rsxr::kDetInstrument));
-    const unsigned count = rsxrpubstate::Count(n, bass);
 
     RsxrPitch_SetSongCount(det, 0);  // a previous song of this detector does not carry over
-    if (count == 6 || bass) {
+    if (count == rsxr::kStockGuitarStrings || rsxr::IsBassKind(UncheckedField<int>(det, rsxr::kDetInstrument))) {
         return;  // the stock width: nothing to widen
     }
 
@@ -55,8 +50,7 @@ void RsxrSong_WidenDetector(void* session, void* detector, const RsxrInt16Vec* v
         return;
     }
 
-    // GridBuild gave up on this guitar's cells 6/7 (5 s timeout): no neck geometry for the extra strings, so
-    // the song stays at the stock width instead of scoring strings that cannot be drawn.
+    // GridBuild gave up on cells 6/7 after 5 s, so the extra strings have no neck. Keep the stock width.
     if (RsxrPublish_NeckFailed(guitar)) {
         RsxrSong_Note("not widened: the neck of this guitar failed (GridBuild timed out without cells 6/7)", info,
                       count, 0);
@@ -81,7 +75,7 @@ void RsxrSong_WidenDetector(void* session, void* detector, const RsxrInt16Vec* v
         tuning[i] = v->begin[i];
     }
 
-    const int lowest = rsxrpubstate::Lowest(tuning, count, false);
+    const int lowest = rsxrpubstate::Lowest(tuning, count);
 
     RsxrPitch_SetSongCount(det, count);
     UncheckedField<uint32_t>(det, rsxrp::kDetCount) = count;

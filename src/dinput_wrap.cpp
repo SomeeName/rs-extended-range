@@ -3,6 +3,7 @@
 #include "dinput_pipe.h"
 #include <cstring>
 #define DIRECTINPUT_VERSION 0x0800
+#include "features/arrangements/arrangements.h"
 #include "features/extras/extras.h"
 #include "platform/log.h"
 #include "platform/vtpatch.h"
@@ -18,9 +19,8 @@ DWORD RsxrDinput_CoopFlags(DWORD devType, DWORD flags, bool background) {
 }
 
 namespace {
-// vtable slots: IDirectInput8 3 = CreateDevice; IDirectInputDevice8 3 = GetCapabilities,
-// 7 = Acquire, 9 = GetDeviceState, 10 = GetDeviceData, 13 = SetCooperativeLevel (same layout
-// for the A and W interfaces; one vtable is shared by all devices of an interface).
+// vtable slots. IDirectInput8 3 = CreateDevice. IDirectInputDevice8 3 = GetCapabilities, 7 = Acquire,
+// 9 = GetDeviceState, 10 = GetDeviceData, 13 = SetCooperativeLevel. A and W interfaces share the layout.
 constexpr int kCreateDevice = 3, kGetCaps = 3, kAcquire = 7, kGetState = 9, kGetData = 10, kSetCoop = 13;
 
 using CreateDevice_t = HRESULT(WINAPI*)(void*, REFGUID, void**, LPUNKNOWN);
@@ -30,13 +30,11 @@ using Acquire_t = HRESULT(WINAPI*)(void*);
 using GetState_t = HRESULT(WINAPI*)(void*, DWORD, void*);
 using GetData_t = HRESULT(WINAPI*)(void*, DWORD, DIDEVICEOBJECTDATA*, DWORD*, DWORD);
 
-// One entry per patched vtable (the A and W interfaces have their own).
 RsxrVtSlot g_create[2], g_coop[2], g_acquire[2], g_state[2], g_data[2];
 volatile LONG g_logBudget = 16;
 
-// The game's keyboard device, which also returns the keys injected through the pipe (dinput_pipe.h).
 void* volatile g_kbd;
-volatile LONG g_injectLogged;
+volatile LONG g_stateLogged, g_dataLogged;
 
 void** Vt(void* obj) {
     return *static_cast<void***>(obj);
@@ -73,7 +71,7 @@ HRESULT WINAPI GetStateHook(void* dev, DWORD cb, void* data) {
         return hr;
     }
 
-    if (InterlockedExchange(&g_injectLogged, 1) == 0) {
+    if (RsxrLog_Once(&g_stateLogged)) {
         RsxrLog("dinput: the game reads the keyboard with GetDeviceState");
     }
 
@@ -85,6 +83,13 @@ HRESULT WINAPI GetStateHook(void* dev, DWORD cb, void* data) {
     RsxrDinputPipe_OrKeys(data, cb);
 
     return hr;
+}
+
+// The page keys of the arrangement list when the overlay is off.
+void PassPageKeys(const DIDEVICEOBJECTDATA* out, DWORD n, DWORD flags) {
+    if (!(flags & DIGDD_PEEK)) {
+        RsxrArr_DeviceEvents(out, n);
+    }
 }
 
 HRESULT WINAPI GetDataHook(void* dev, DWORD cbObj, DIDEVICEOBJECTDATA* out, DWORD* inOut, DWORD flags) {
@@ -101,12 +106,13 @@ HRESULT WINAPI GetDataHook(void* dev, DWORD cbObj, DIDEVICEOBJECTDATA* out, DWOR
 
         if (SUCCEEDED(stock)) {
             *inOut = RsxrDinputMask_Events(dev, out, *inOut);
+            PassPageKeys(out, *inOut, flags);
         }
 
         return stock;
     }
 
-    if (InterlockedExchange(&g_injectLogged, 2) == 0) {
+    if (RsxrLog_Once(&g_dataLogged)) {
         RsxrLog("dinput: the game reads the keyboard with GetDeviceData");
     }
     const DWORD cap = *inOut;
@@ -115,6 +121,7 @@ HRESULT WINAPI GetDataHook(void* dev, DWORD cbObj, DIDEVICEOBJECTDATA* out, DWOR
 
     hr = DI_OK;
     *inOut = RsxrDinputPipe_ReadEvents(out, used, cap, (flags & DIGDD_PEEK) != 0);
+    PassPageKeys(out, *inOut, flags);
 
     return hr;
 }
@@ -156,8 +163,7 @@ HRESULT WINAPI SetCoopHook(void* dev, HWND hwnd, DWORD flags) {
                         RsxrVt_Patch(g_acquire, vt, kAcquire, reinterpret_cast<void*>(&AcquireHook));
 
         if (ok) {
-            // The lock, queue and pipe thread are set up once; the device follows the game's
-            // latest keyboard (it can recreate the device, e.g. after a device reset).
+            // Set up once. The device follows the game's latest keyboard, because the game can recreate it.
             RsxrDinputPipe_Start();
             g_kbd = dev;
         }

@@ -3,9 +3,12 @@
 #include "features/tones/tones.h"
 #include "json_fixture.h"
 #include "model/gamestring.h"
+#include "platform/log.h"
 #include "test.h"
 #include "testutil.h"
 #include <array>
+#include <string>
+#include <vector>
 
 extern "C" uintptr_t g_rsxr_tone_context;
 extern "C" uintptr_t g_rsxr_resume_TonePlanField, g_rsxr_resume_TonePlanExtension, g_rsxr_resume_TonePlanBound;
@@ -14,6 +17,7 @@ extern "C" void Rsxr_Mid_TonePlanAfter(RsxrMid::Context&);
 extern "C" void Rsxr_Mid_TonePlanField(RsxrMid::Context&);
 extern "C" void Rsxr_Mid_TonePlanExtension(RsxrMid::Context&);
 extern "C" void Rsxr_Mid_TonePlanBound(RsxrMid::Context&);
+extern "C" void Rsxr_Mid_TonePlanEdit(RsxrMid::Context&);
 
 TEST(toneplan_uses_only_arrangements_with_extra_names_and_preserves_sparse_letters) {
     rsxrtest::Restore<uintptr_t> restore(g_rsxr_tones);
@@ -123,4 +127,37 @@ TEST(toneplan_override_reads_the_stock_player_context_and_retains_the_object) {
     CHECK_EQ(rsxrtones::Override(0, 5), 0u);
     CHECK_EQ(echo.refs, 0u);
     CHECK_EQ(zulu.refs, 0u);
+}
+
+namespace {
+std::vector<std::string> g_editLines;
+
+void CaptureEdit(const char* text) {
+    g_editLines.emplace_back(text);
+}
+}  // namespace
+
+TEST(toneplan_edit_logs_the_extra_slots_only) {
+    uint32_t frame[0x40]{};
+    tonetest::Node key("echo");
+    RsxrMid::Context c{};
+
+    c.esp = tonetest::Addr(frame);
+    std::memcpy(frame + 0x94 / 4, key.gameString, sizeof key.gameString);
+
+    for (const char* slot : {"ToneBase", "ToneD", "ToneE", "ToneZ", "Tone["}) {
+        const tonetest::Node extension(slot);
+
+        std::memcpy(frame + 0x4C / 4, extension.gameString, sizeof extension.gameString);
+        RsxrLog_SetSink(CaptureEdit);
+        Rsxr_Mid_TonePlanEdit(c);
+        RsxrLog_SetSink(nullptr);
+    }
+
+    CHECK_EQ(g_editLines.size(), size_t(2));
+
+    if (g_editLines.size() == 2) {
+        CHECK(g_editLines[0].find("slot=E key='echo'") != std::string::npos);
+        CHECK(g_editLines[1].find("slot=Z key='echo'") != std::string::npos);
+    }
 }

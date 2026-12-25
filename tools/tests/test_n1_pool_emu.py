@@ -3,9 +3,8 @@ hold 8 instances (a pool of 7 left the 8th take null and held every song load: t
 
 import struct
 import pytest
-from unicorn import UC_HOOK_CODE
-from unicorn.x86_const import *
-from emu_harness import Emu, DATA, STACK, DLL, SNAPSHOT, site_va
+from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_ESP
+from emu_harness import Emu, DATA, STACK, site_va
 from game_requirements import requires_emu
 
 pytestmark = requires_emu

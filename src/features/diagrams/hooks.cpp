@@ -1,5 +1,4 @@
-// Chord-diagram glue: the DGB / DGM / DGS callbacks (hooks_mid.cpp) write the keys through the game's own
-// dictionary functions (X_D* refs) and bind each SNG song's attribute dictionary to it.
+// Chord-diagram glue. DGB, DGM and DGS write keys with the game's dictionary functions and bind song dictionaries.
 #include "features/clite/clite.h"
 #include "features/colours/colours.h"
 #include "features/diagrams/diagrams.h"
@@ -30,15 +29,13 @@ void RsxrDiagram_Disable() {
 }
 
 namespace {
-// The filter of RefOp, which has always caught access violations only. It stays narrower than Rsxr_FaultFilter
-// because widening it would change which faults are swallowed, and that needs its own decision.
+// RefOp's filter catches access violations only. Widening it would change which faults are swallowed.
 int AccessViolationOnly(unsigned long code) {
     return code == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH;
 }
 
-// AddRef (0) / Release (4) through the object's vtable. Guarded: RsxrDiagram_Bind / _Drop call it while holding
-// g_bindingLock, and a fault caught further up (RsxrMid_Guard) would leave the lock held. Returns false when the call
-// faulted, and true for a null object, which needs no reference.
+// AddRef (0) or Release (4) through the vtable. Guarded because callers hold g_bindingLock, and a fault caught
+// further up would leave it held. False when the call faulted, true for a null object.
 bool RefOp(void* p, int offset) {
     if (!p) {
         return true;
@@ -55,8 +52,7 @@ struct Binding {
 Binding g_bindings[kRsxrNsEntries];
 SRWLOCK g_bindingLock = SRWLOCK_INIT;
 
-// The game objects below are reached from mid-hook callbacks (asm thunks, no SEH frame): every vtable call and raw
-// read sits in an __try so a stale or foreign object yields "not found" instead of a crash.
+// Mid-hook callbacks have no SEH frame, so every vtable call and raw read below sits in an __try.
 void* Dictionary(void* p) {
     if (!p) {
         return nullptr;
@@ -65,7 +61,7 @@ void* Dictionary(void* p) {
     return Rsxr_GuardedVCall<Rsxr_FaultFilter, void*>(p, 0x5c);
 }
 
-// A dictionary node's number object (node vtable +54h); null for a null node or a fault.
+// A dictionary node's number object (node vtable +0x54), null for a null node or a fault.
 void* NodeNumberObject(void* node) {
     if (!node) {
         return nullptr;
@@ -74,12 +70,12 @@ void* NodeNumberObject(void* node) {
     return Rsxr_GuardedVCall<Rsxr_FaultFilter, void*>(node, 0x54);
 }
 
-// The chord's "ChordId" node (chord vtable +18h); null for a fault.
+// The chord's "ChordId" node (chord vtable +0x18), null for a fault.
 void* ChordIdNode(void* chord) {
     return Rsxr_GuardedVCall<Rsxr_FaultFilter, void*>(chord, 0x18, "ChordId");
 }
 
-// A dictionary node's number (node vtable +54h, the double at +8) as an integer in [-1, max].
+// A dictionary node's number (node vtable +0x54, the double at +8) as an integer in [-1, max].
 bool NodeNumber(void* node, double max, int* out) {
     void* number = NodeNumberObject(node);
     if (!number) {
@@ -139,7 +135,7 @@ bool LoadedManifest(void* attributes, void* chord, rsxrdiagram::Shape* shape) {
     return ok;
 }
 
-// CONFIRMED: same key/numeric/dictionary ABI used at 757313..7573F6.
+// CONFIRMED: same key/numeric/dictionary ABI used at 0x757313..0x7573F6.
 void GamePut(void* object, const char* text, int value) {
     void* key = nullptr;
 
@@ -170,10 +166,8 @@ void GamePut(void* object, const char* text, int value) {
     }
 }
 
-// An extended bass's chord diagram in co-op with a guitar player (#621): the stock push
-// (UI_PushChordDiagramStringColors 0x758100, CONFIRMED: its argument is the diagram object these hooks add keys to)
-// gave the low B column the guitar's B string colour and the high C the high e. Overwrites them with the bass's own
-// (rsxrcolour::BassDiagramColours). Solo bass and every guitar song keep the stock push.
+// #621: in co-op, the stock push 0x758100 gives an extended bass's diagram the guitar's B and high e colors.
+// This overwrites them with the bass's own. CONFIRMED that the push's argument is this diagram object.
 void BassColours(void* object, const void* song) {
     if (!object || !song) {
         return;
@@ -191,8 +185,7 @@ void BassColours(void* object, const void* song) {
     GamePut(object, "HighE_Color", int(rgb[1]));
 }
 
-// The registered song (g_rsxr_ns) whose stock template vector or T8 array holds record `tpl` (DGS's template), or
-// nullptr. Every song the loader reads is registered, with or without an extension block (RsxrNs_OnSngLoaded).
+// The registered song whose template vector or T8 array holds record `tpl`, or nullptr.
 const void* TplSong(const void* tpl) {
     using rsxrns::kT8Size;
     using rsxrns::kTplSize;
@@ -217,8 +210,7 @@ const void* TplSong(const void* tpl) {
     return nullptr;
 }
 
-// The song bound to the attribute dictionary of `attributes` (DGB), or nullptr. The song stays alive while its
-// binding exists (RsxrDiagram_Drop runs from the song's destructor).
+// The song bound to the dictionary of `attributes`, or nullptr. RsxrDiagram_Drop runs from the song's destructor.
 const void* BoundSong(void* attributes) {
     void* dictionary = Dictionary(attributes);
     const void* song = nullptr;
@@ -241,12 +233,9 @@ const void* BoundSong(void* attributes) {
     return song;
 }
 
-// #626: the song-wide bass swap (rsxrcolour::SetBassLowB) stays after an extended-bass song until the next song or
-// tuner sets it up, and the stock push (UI_PushChordDiagramStringColors 0x758100, CONFIRMED called at 0x757693 just
-// before DGM) then gives a guitar diagram the low B's grey on its B row and the B string's colour on its high e row.
-// A diagram with no song (the Chord Book's Common Chords, route 0x757710, CONFIRMED no attributes) or of a bound song
-// that is not an extended bass gets the stock slot 4 and 5 colours back. A song chord whose song is not bound keeps
-// the stock push: it may be the extended bass's own diagram, which the swap colours correctly.
+// #626: the bass color swap outlives an extended-bass song, so the stock push 0x758100, CONFIRMED called at 0x757693
+// before DGM, gives a guitar diagram wrong B and high e colors. Diagrams with no song or of a bound non-bass song get
+// the stock slot 4 and 5 colors back. An unbound song chord keeps the stock push, it may be the extended bass's own.
 void GuitarColours(void* object, void* attributes) {
     if (attributes) {
         const void* song = BoundSong(attributes);
@@ -288,8 +277,7 @@ bool ArrayNumber(void* array, int i, int* value) {
 }  // namespace
 
 namespace {
-// The string count of player 1's built guitar (C-lite's build count, the GKL answer): 7/8, else 6 (bass, six-string
-// guitar, no guitar manager yet, C-lite off).
+// The string count of player 1's built guitar, 7 or 8, else 6.
 unsigned BuiltGuitarStrings() {
     return g_rsxr_clite ? rsxrclite::BuildCountOf(g_rsxr_clite_mgr, 0) : rsxr::kStockGuitarStrings;
 }
@@ -350,9 +338,8 @@ extern "C" void __cdecl RsxrDiagram_Manifest(void* object, void* frets, void* fi
     }
 
     if (shape.count == int(rsxr::kStockGuitarStrings) && !LoadedManifest(attributes, chord, &shape)) {
-        // No attributes = the content panel's non-song route 0x757710 (CONFIRMED: it pushes 0 at 0x757799; the
-        // song route 0x7583E0 passes the song's attributes), which shows the chord database in the Chord Book's
-        // Common Chords. Song chords without extension data stay six rows: padding them could hide a real note.
+        // No attributes means the non-song route 0x757710 (CONFIRMED, it pushes 0 at 0x757799), which shows Common
+        // Chords. Song chords without extension data stay six rows, since padding them could hide a real note.
         if (attributes || !rsxrdiagram::PadMuted(&shape, g_builtStrings())) {
             return;
         }

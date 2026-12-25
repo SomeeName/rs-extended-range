@@ -1,10 +1,8 @@
 #pragma once
 #include <cstddef>
 
-// A small fixed table of per-object state keyed by an object address (Key{} = a free entry): find, insert or replace,
-// erase one, clear all. A full table replaces its entries in turn (round robin). The turn only advances on an eviction,
-// so an entry that refilled a freed slot can be the next one evicted. No heap and no locks: each caller keeps its own
-// threading rule.
+// A small fixed table of per-object state keyed by object address, with Key{} marking a free entry. A full table
+// evicts round robin. No heap and no locks, each caller keeps its own threading rule.
 
 namespace rsxr {
 template <class Key, class Value, size_t N>
@@ -15,7 +13,6 @@ public:
         Value value;
     };
 
-    // The value stored for `key`, or nullptr (also for Key{}).
     Value* Find(Key key) {
         if (key == Key{}) {
             return nullptr;
@@ -32,8 +29,7 @@ public:
 
     const Value* Find(Key key) const { return const_cast<ObjTable*>(this)->Find(key); }
 
-    // Stores `value` for `key` in its own entry, else the first free one, else the next one in turn. Key{} (the free
-    // marker) is not stored: the value goes to a scratch slot outside the table.
+    // Uses the key's entry, else a free one, else the next in turn. Key{} goes to a scratch slot.
     Value& Put(Key key, const Value& value) {
         if (key == Key{}) {
             scratch_ = value;
@@ -69,7 +65,7 @@ public:
         return slot->value;
     }
 
-    // Frees the entry of `key` (its value is reset to Value{}); nothing for an unknown key or Key{}.
+    // The value is reset to Value{}.
     void Erase(Key key) {
         if (key == Key{}) {
             return;
@@ -82,14 +78,12 @@ public:
         }
     }
 
-    // Frees every entry. The eviction turn carries on where it was.
     void Clear() {
         for (Entry& e : entries_) {
             e = Entry{};
         }
     }
 
-    // Every entry, free ones included (key == Key{}).
     Entry* begin() { return entries_; }
 
     Entry* end() { return entries_ + N; }

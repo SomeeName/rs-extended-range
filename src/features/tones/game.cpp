@@ -54,9 +54,9 @@ uint32_t Member(uint32_t object, const char* key, size_t offset = 0x14) {
     }
 }
 
-// CONFIRMED: 0x7D3D64 reads [ESI]; ret 0Ch. Stack = manager, player, activation kind (stock uses 3).
+// CONFIRMED: 0x7D3D64 reads [ESI]; ret 0x0C. Stack = manager, player, activation kind (stock uses 3).
 void ApplyEntry(RsxrMid::Context& c) {
-    // The game's custom ABI takes ESI as input and leaves it untouched. Restore the C++ caller's ESI after ret 0Ch.
+    // The game's custom ABI takes ESI as input and leaves it untouched. Restore the C++ caller's ESI after ret 0x0C.
     g_bridge.esi = c.esi;
     g_bridge.ret = RsxrMid::Dword(c.esp);
     const uint32_t done = static_cast<uint32_t>(g_applyDone.Entry());
@@ -79,13 +79,13 @@ uint32_t Read(uint32_t base, size_t offset) {
 }
 
 uint32_t Attributes(uint32_t arrangement) {
-    // CONFIRMED: 0x889CA0 resolves an object member through virtual +18h, then +5Ch.
+    // CONFIRMED: 0x889CA0 resolves an object member through virtual +0x18, then +0x5C.
     return Virtual(Member(arrangement, "Attributes", 0x18), 0x5C);
 }
 
 bool Name(uint32_t attributes, const char* key, char* text, size_t size) {
-    // CONFIRMED: manifest reader 0x8899F0 uses virtual +60h, then value+8 -> game string.
-    // +64h belongs to the automatic consumer's different JSON access path (0x465119).
+    // CONFIRMED: manifest reader 0x8899F0 uses virtual +0x60, then value+8 -> game string.
+    // +0x64 belongs to the automatic consumer's different JSON access path (0x465119).
     const uint32_t value = Virtual(Member(attributes, key), 0x60);
 
     return value && rsxr::ReadGameString(reinterpret_cast<const void*>(uintptr_t(Read(value, 8))), text, size);
@@ -106,8 +106,8 @@ bool Reference(uint32_t object, bool retain) {
 }
 
 uint32_t Definition(uint32_t collection, const char* key) {
-    // CONFIRMED: 0x7D3790 scans the JSON collection at +10h/+14h, unwraps each value through +34h,
-    // compares Key case-insensitively, then returns the canonical object through virtual +5Ch.
+    // CONFIRMED: 0x7D3790 scans the JSON collection at +0x10/+0x14, unwraps each value through +0x34,
+    // compares Key case-insensitively, then returns the canonical object through virtual +0x5C.
     const uint32_t begin = Read(collection, 0x10), end = Read(collection, 0x14);
     if (!begin || end < begin || (end - begin) % 4 || (end - begin) / 4 > 4096) {
         return 0;
@@ -174,8 +174,8 @@ uint32_t Override(uint32_t player, uint32_t slot) {
         return 0;
     }
 
-    // CONFIRMED: 0x41B310 resolves CustomTone/<decimal player> from manager+14h's context at +20h.
-    // Stock playback 0x464BDD and registration 0x7E9B83 then resolve the slot member through +18h/+5Ch.
+    // CONFIRMED: 0x41B310 resolves CustomTone/<decimal player> from manager+0x14's context at +0x20.
+    // Stock playback 0x464BDD and registration 0x7E9B83 then resolve the slot member through +0x18/+0x5C.
     uint32_t context = Read(Read(Read(static_cast<uint32_t>(g_rsxr_tone_context)), 0x14), 0x20);
 
     context = Virtual(Member(context, "CustomTone", 0x18), 0x5C);

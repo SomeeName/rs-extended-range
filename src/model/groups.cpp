@@ -22,7 +22,9 @@ const char* Rsxr_FeatureName(RsxrFeature f) {
                                     "RSMods glow correction",
                                     "menu loading retry",
                                     "26 tone slots",
-                                    "tuning filter entries"};
+                                    "tuning filter entries",
+                                    "arrangement labels",
+                                    "song loading fix"};
     static_assert(std::size(n) == size_t(RsxrFeature::Count), "one name per RsxrFeature");
 
     return size_t(f) < size_t(RsxrFeature::Count) ? n[size_t(f)] : "?";

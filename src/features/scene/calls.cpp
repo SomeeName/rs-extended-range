@@ -1,5 +1,5 @@
-// The game's entity calls, shared by the strings, frets, pegs and headstock glue. The inline assembly keeps the
-// register conventions of the callees (EAX or ESI/EDI entity arguments) and their differing stack cleanup.
+// The game's entity calls, shared by the strings, frets, pegs and headstock code. The inline asm keeps each callee's
+// register conventions and stack cleanup.
 #include "features/scene/scene.h"
 
 void rsxrscene::ShowEntity(uint8_t* entity, uint32_t show) {
@@ -98,7 +98,7 @@ void rsxrscene::DetachEntity(uint8_t* entity, uint32_t detach) {
     }
 }
 
-void rsxrscene::EulerDegrees(const uint8_t* rot, float* e) {  // 0x8FCAA0 (radians, then scaled like 0x59C680..)
+void rsxrscene::EulerDegrees(const uint8_t* rot, float* e) {  // 0x8FCAA0 gives radians, scaled like 0x59C680
     constexpr float kRadToDegNeg = -57.2957763671875f;        // 0x12246D8 (double), used by 0x59C67D..0x59C6A5
     float* e0 = e;
     float* e1 = e + 1;

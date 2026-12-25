@@ -7,8 +7,7 @@
 
 namespace rsxrext {
 
-// The wire limits of the spec match the game model: extended columns follow the six stock guitar strings, an
-// extended bass has the model's 5 or 6 strings in the six stock tuning entries of the SNG.
+// Extended columns follow the six stock guitar strings. An extended bass uses the six stock tuning entries.
 constexpr int kStockGuitar = int(rsxr::kStockGuitarStrings);
 constexpr uint32_t kBassTuningEntries = rsxr::kStockGuitarStrings;
 static_assert(kMaxBassStrings == int(rsxr::kMaxBassSlots), "extension block bass limit = model bass slots");
@@ -43,8 +42,7 @@ bool Block::TemplateColumn(uint32_t t, int string, int* fretOut, int* fingerOut)
 }
 
 bool Block::NeedsChordNotes(uint32_t t, int32_t chordNotes, uint32_t noteMask) const {
-    // The technique bits the game tests per string (0x200, 0x20, 0x40, 0x400, 0x2000, 0x4000) and its string-mask
-    // tests (0x10, 0x10000).
+    // The technique bits the game tests per string, and its string-mask tests 0x10 and 0x10000.
     constexpr uint32_t kTechniques = 0x200 | 0x20 | 0x40 | 0x400 | 0x2000 | 0x4000 | 0x10 | 0x10000;
     const size_t n = strings.size();
 
@@ -124,7 +122,6 @@ bool Id(const uint8_t* id, const char* s) {
     return std::memcmp(id, s, 4) == 0;
 }
 
-// The song counts a block is checked against, the block being filled and where a failure's reason goes.
 struct Context {
     uint32_t templates, chordNotes, tuning;
     Block* out;
@@ -137,7 +134,6 @@ struct Header {
     uint32_t blockSize, count;
 };
 
-// One node per validated header, bounded by the input size; logarithmic even for adversarial ids.
 using Seen = std::set<uint32_t>;
 
 Status ReadHeader(const uint8_t* p, size_t n, Header* h, char* why, size_t whyLen) {
@@ -165,8 +161,7 @@ Status ReadHeader(const uint8_t* p, size_t n, Header* h, char* why, size_t whyLe
     return Status::Ok;
 }
 
-// Extended bass (spec 2.3, instrument 1): strings 4 (low B) and 5 (high C) live in the six stock tuning / note slots,
-// so the block only marks the arrangement: 5 or 6 strings, six tuning entries, no extended columns.
+// Extended bass strings live in the six stock tuning and note slots, so the block only marks the arrangement.
 Status ParseBassStrs(const Context& x, const uint8_t h[4]) {
     if (h[1] < kMinBassStrings || h[1] > kMaxBassStrings) {
         return Fail(Status::Invalid, x.why, x.whyLen, "bass with %u strings", h[1]);
@@ -260,7 +255,7 @@ Status ParseChdt(const Context& x, Cursor& c) {
     return Status::Ok;
 }
 
-// One CHNT cell: mask, slides, vibrato and its bends. `record` is the ChordNotes record it belongs to.
+// `record` is the ChordNotes record the cell belongs to.
 Status ParseTech(const Context& x, Cursor& c, size_t record, Tech& t) {
     uint8_t bends;
     if (!c.Get(&t.mask) || !c.Get(&t.slideTo) || !c.Get(&t.slideUnpitchTo) || !c.Get(&t.vibrato) || !c.Get(&bends)) {
@@ -296,8 +291,7 @@ Status ParseChnt(const Context& x, Cursor& c) {
         return Fail(Status::Invalid, x.why, x.whyLen, "CHNT has %u records, the SNG %u", rows, x.chordNotes);
     }
 
-    // Every cell has nine fixed bytes, even with no bends. Bound both the wire
-    // count and the in-memory Tech array before any product or allocation.
+    // Every cell has nine fixed bytes. Bound the count and the Tech array before any product or allocation.
     const size_t columns = out->strings.size();
     if (!columns || rows > (c.n - c.at) / (columns * 9) || rows > SIZE_MAX / sizeof(Tech) / columns) {
         return Fail(Status::Invalid, x.why, x.whyLen, "CHNT size");
@@ -317,7 +311,6 @@ Status ParseChnt(const Context& x, Cursor& c) {
     return Status::Ok;
 }
 
-// Section `s` at *at: checks its header and order, parses a known v1 section and skips an unknown one.
 Status ParseSection(const Context& x, const uint8_t* p, uint32_t bsize, uint32_t s, size_t* at, Seen* seen) {
     if (bsize - *at < kSectionHeader) {
         return Fail(Status::Invalid, x.why, x.whyLen, "section %u: header past the end", s);

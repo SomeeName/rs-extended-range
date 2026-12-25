@@ -38,10 +38,10 @@ struct EmptyRecords {
 
 constexpr EmptyRecords kEmptyRecords;
 
-// The write sequence of each registry entry (a seqlock; g_rsxr_ns keeps its 32-byte layout for the asm lookups). It is
-// odd while a writer changes the entry. RsxrNs_ReadEntry reads it before and after the fields and treats a change as
-// a miss, so a reader never combines a begin, array and count from different builds. The depth lets the guarded
-// writers nest (ClearLocked calls DropArraysLocked); it is only touched under the writer lock.
+// The write sequence of each registry entry (a seqlock). It is odd while a writer changes the entry. RsxrNs_ReadEntry
+// reads it before and after the fields and treats a change as a miss, so a reader never combines a begin, array and
+// count from different builds. The depth lets the guarded writers nest (ClearLocked calls DropArraysLocked); it is only
+// touched under the writer lock.
 volatile LONG g_seq[kRsxrNsEntries] = {};
 int g_depth[kRsxrNsEntries] = {};
 

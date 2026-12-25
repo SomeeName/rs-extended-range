@@ -56,9 +56,10 @@ others yourself.
 1. Format and layout check. It fails if a source file is not formatted (`scripts\format.ps1 -Check`). Fix that
    with `.\scripts\format.ps1` ([Formatting](#formatting)). The same step runs the layout check
    (`tools\check_layout.py`, see [Code structure](agents/code-structure.md)).
-2. Regenerates `src/generated/sites.generated.h` from `sites.json`.
-3. Builds both projects with `/p:PlatformToolset=v145` and `/p:PostBuildEventUseInBuild=false`, and runs the
-   unit tests.
+2. Regenerates `src/generated/sites.generated.h` from `sites.json` and `src/generated/addrmap.generated.h` from
+   `addrmap_lp.json`.
+3. Builds the DLL and the unit tests with `/p:PlatformToolset=v145` and `/p:PostBuildEventUseInBuild=false`, and runs
+   the unit tests.
 4. Copies the headstock packages and the `chord-diagrams` folder next to the DLL.
 5. Runs MSVC static analysis.
 6. Optional: ASan tests (`-Asan`) and fuzzing (`-Fuzz`).
@@ -79,15 +80,15 @@ Without the VS 2026 Build Tools path, MSBuild comes from `vswhere`.
 `scripts/`. It never formats `third_party/` and `*.generated.h`. It needs `clang-format`, on PATH or in Visual
 Studio.
 
-**Compiler warnings.** Both projects compile at `/W4` with warnings as errors (`/WX`, `TreatWarningAsError` in
-both `.vcxproj` files). Any new compiler warning fails the build. `third_party/` (Dear ImGui) compiles with
+**Compiler warnings.** The library, the DLL and the unit tests compile at `/W4` with warnings as errors (`/WX`,
+`TreatWarningAsError`). Any new compiler warning fails the build. `third_party/` (Dear ImGui) compiles with
 warnings off.
 
 - Fix a warning instead of disabling it.
 - If a fix would change behavior, for example an intentional `alignas` padding, disable only that warning code.
   Put `#pragma warning(push/disable/pop)` around the code and add a comment that says why.
 
-**Static analysis.** Both projects compile again with `/analyze`. This uses `analyze.props`, switched on by
+**Static analysis.** The library, the DLL and the unit tests compile again with `/analyze`. This uses `analyze.props`, switched on by
 `/p:RsxrAnalyze=true`, in its own `obj\analyze` folder. It covers `src/` and `tests/`, not `third_party/`. Then
 `tools\check_analyze.py` compares the findings (keyed `file::function::Cnnnn`) with `tools\analyze_baseline.json`.
 Like the layout baseline, this baseline may only shrink.
@@ -107,8 +108,9 @@ and `bin\Asan` folders). The DLL is never built with ASan.
 - A test whose inline asm uses EBX (ASan's frame pointer, C5073) is declared with `TEST_NO_ASAN` instead of `TEST`.
 
 **Timing tests.** A unit test that depends on how Windows schedules threads is declared with `TIMING_TEST`.
-Examples are deadlines of a few milliseconds and the startup freeze tests. It gets up to three attempts, and each
-failed attempt is printed as `RETRY`. Use it only for scheduling, never to hide a logic failure.
+Examples are deadlines of a few milliseconds and the startup freeze tests. If its threads are not ready before the
+code under test runs (`rsxrtest::Ready`), it starts again, up to three attempts in all, and each new attempt is
+printed as `RETRY`. A failed `CHECK` or an exception fails the test at once.
 
 **Public build.** `-Public` leaves out the private extras (`src/features/extras/extras.h`: `/p:RsxrPrivate=false`,
 `private.props`, `RSXR_PRIVATE=0`, their sites via `gen_sites.py --without`). A tree without them (the public
@@ -153,6 +155,8 @@ needs no game files:
   native unit tests, the unit tests under ASan)
 - `tools\check_exports.py`
 - `pytest tools\tests` with `RSXR_GAME_FILES` pointing at an empty folder
+- the public build (`build.ps1 -Public`)
+- the docs site (`mkdocs build --strict`)
 
 **How the game files are found.** `tools/rsxrlib/game_files.py` looks in that folder for your own files:
 
@@ -170,6 +174,15 @@ that call only.
 with MSVC 14.51, and the hosted images ship another MSVC. Make it required once they match. `sitecheck.py` and the
 emulator tests run only locally. clang-format is pinned to the version the sources are formatted with.
 
+**RSMods watch.** `.github/workflows/rsmods-watch.yml` runs every Monday and on demand. It checks out the `develop`
+branch of [RSMods](https://github.com/Lovrom8/RSMods) and runs `tools/rsmods_watch.py`. The tool reads every address
+literal in RSMods' sources and compares it with `site_addrs.json`, which lists where each of our sites sits in both
+builds and which game addresses its fixed bytes hold. A literal within 16 bytes of a site, or equal to one of those
+addresses, is a finding. A site without an address in one of the builds is reported too. Reviewed findings are listed with a reason in `tools/rsmods_watch_allow.json`. Any other
+finding opens an issue labelled `rsmods-watch`, or updates the open one, and names the RSMods commit that was checked.
+RSMods' byte-pattern scans are not covered. Run the same check locally with
+`uv run python tools\rsmods_watch.py <RSMods checkout>`.
+
 ## Fuzzing
 
 The parsers of untrusted input have libFuzzer targets in `fuzz\`. They build into one exe,
@@ -184,13 +197,16 @@ their vtables, so there is no byte input without the game.
 | `extblock` | extension block (`model/extblock`), with the song's template / ChordNotes / tuning counts |
 | `settings` | `RsxrSet_SetText` for every key, then `RsxrSet_Format` |
 | `ini` | the bytes as `rsxr.ini`: every feature's startup read and `RsxrSet_InitFromIni` (a seed covers the over-long value rule: more than 259 characters is rejected) |
-| `text` | pipe commands, hotkeys, DirectInput key lines, colors, string spacing, the private extras' parsers |
+| `text` | pipe commands, hotkeys, DirectInput key lines, colors, string spacing, and in a private build the private extras' parsers |
 | `package` | headstock build package manifest (`rsxrhs::Manifest`) |
 | `nif` | texture names in a NIF (`RsxrAsset_DdsNames`) |
 | `dds` | DXT1 darkening of a `.dds` (`RsxrAsset_ScaleDxt1`) |
 | `recipe` | chord-diagram recipe against a movie (`rsxrdiagram::SwapMovie`; the fuzz build skips its SHA-256 checks) |
 | `nslot` | stock chord template + extension block into the N-slot T8 / C8 records, eval tails and the chord diagram's shape (`features/nslot/records`, `rsxrdiagram::FromT8` / `Emit`) |
 | `plain` | plain SNG copy (`Rsxr_Stub_PP_SNGD` for SNG flags 1; other flags are the game's decrypt and are skipped) |
+| `pattern` | byte pattern text and a buffer to search (`Rsxr_ParsePattern`, `Rsxr_FindAll`) |
+| `tuningname` | the tuning-name composers (`features/tuner/tuningname.h`) |
+| `redact` | the log redactor with fuzzed names, and with known names that must be gone from the result (`RsxrLog_Redact`) |
 | `nativesng` | native chart body into the internal form (`rsxrnative::Convert`, [NATIVE-FORMAT.md](NATIVE-FORMAT.md)) |
 | `nativemanifest` | native manifest text: its extent and the rewrite (`rsxrnative::JsonExtent`, `RewriteManifest`) |
 
@@ -268,6 +284,9 @@ copies, native layout patches, tuner session copies and publish ports.
 - The Learn & Play tables (`sites_lp.json`, `addrmap_lp.json`, `fncopy_lp.json`, `code_lp.json`) come from the
   Learn & Play image. Regenerate them after you change a site, an address in the source or a generated copy
   ([Learn & Play](architecture/learn-and-play.md#generating-the-tables)). `test_lp_tables.py` fails until you do.
+- `site_addrs.json` comes from the unpacked and analysis exes of both builds (`tools/gen_site_addrs.py`). It holds
+  addresses only, for the RSMods watch. Regenerate it after you change a site. `test_rsmods_watch.py` fails until
+  you do.
 - `tools/audit_eight.py` writes `docs/eight-audit.tsv` (ignored by Git). This is a full text search for literal 7s
   and string-6 special cases in the sources.
 - `tools/audit_eight_sites.py [GITREF ...]` lists byte patches whose written bytes bound a string loop at 7 or 8.
@@ -316,21 +335,25 @@ if the ledger is missing.
 ## Developer and test settings
 
 The player keys are in [SETTINGS.md](release/SETTINGS.md). The keys below still work, but the release template
-(`scripts/package.ps1`, `$devOnly`) leaves them out, and the overlay has no control for them. Set them in the file or
-with `o set <section.key> <value>` over the pipe (`tools/rsoverlay.py`).
+(`scripts/package.ps1`, `$devOnly`) leaves them out, and the overlay has no control for them. Set them in the
+file. In a private build with `[window] background=1` you can also use `o set <section.key> <value>` over the pipe
+(`tools/rsoverlay.py`).
 
 | Key | Default | Use |
 |---|---|---|
 | `[debug] tuner_autotune=N` | `0` | Reports each string tuned N seconds (1-30) after selection (test driving without a guitar). Live. |
 | `[debug] veh_log=1` | `0` | Logs the first 40 exceptions, plus a separate budget of 40 in the game, through a vectored exception handler. Startup-only. |
 | `[debug] skip_sites=ID,...` | empty | Test bisection: the listed site IDs are resolved but not written. Startup-only. |
+| `[debug] fail_sites=ID,...` | empty | Tests of the failure paths: the listed site IDs count as not found (diagnostics, feature isolation, startup notices). A core site makes the start fail. Startup-only. |
+| `[debug] pretend_unknown_build=1` | `0` | Tests of the unsupported-build path on a supported exe: the build counts as unknown, so nothing is patched, the overlay finds the device with the device scan (`src/d3d/devscan.h`) and shows only the unsupported-version notice. The exe is not changed. Startup-only. |
 | `[debug] diagrams_trace=1` | `0` | Logs chord-diagram recipe loading and movie swaps (with `[chords] diagrams7=1`). Startup-only. |
 | `[debug] spin_probe=1` | `0` | A watchdog that samples busy threads (suspends and resumes them briefly). Startup-only. |
 | `[debug] plain_delay_ms=N` | `0` | Starts the plain-PSARC patches N ms late (at most 30000), so an enabler with its own plain-PSARC support patches first; RS Extended Range then logs `provided by the CDLC enabler`. Startup-only. |
+| `[debug] song_load_delay_ms=N` | `0` | Makes the game's main thread wait N ms (at most 10000) after each sound bank request of a song, so the bank finishes before the game counts it. With `[fixes] song_load=0` this shows the stock crash, with the fix the song plays. Startup-only. |
 | `[debug] publish_trace=1` | `0` | Logs the GridBuild readiness waits of the native layouts (a guitar built with 7/8 strings). Startup-only. |
 
 **Live or startup-only.** You can switch the color and spacing keys and `[chords] wide_misses` live in the
-overlay. Keys that decide which hooks exist, or that size pools at guitar load (`string7_line`, ...), are
+overlay. Keys that decide which hooks exist or what they do from the start (`string7_line`, ...) are
 startup-only. Their label ends in ` *`, and a changed one shows "restart required".
 
 ## Overlay (F9)
@@ -346,13 +369,13 @@ The overlay is a Dear ImGui window. It has one tab bar below the save bar and th
 
 - The default window height is computed from the longest player tab.
 - The keys with an overlay control are the "F9" column in [SETTINGS.md](release/SETTINGS.md).
-- `o tab <name>` selects a technical tab (and opens Advanced), `advanced`, or a player tab (`seventh-string`,
+- `o tab <name>` selects a technical tab (and opens Advanced), `advanced`, or a player tab (`extra-strings`,
   `guitar`, `menu`). Use `player-tuner` for the player Tuner tab, because plain `tuner` is the technical one.
 
 ### Pipe commands
 
-The overlay renders while the window is unfocused. It takes commands over the `\\.\pipe\rsxr` named pipe. In
-private builds the pipe also carries the test keys.
+The overlay renders while the window is unfocused. In a private build with `[window] background=1`, it takes commands
+over the `\\.\pipe\rsxr` named pipe, which also carries the test keys. The public build has no pipe.
 
 ```powershell
 uv run python tools\rsoverlay.py show | hide | toggle | save | status
@@ -370,8 +393,8 @@ unknown key>`.
   `src/settings_tables.cpp`.
 - The DLL has its own ImGui context (RSMods has another in `xinput1_3.dll`). It has no `imgui.ini`, no XInput and
   no imm32/shell32 imports (`src/overlay/imconfig_rsxr.h`).
-- d3d9 sometimes rewrites the game device's vtable (seen at song load). The worker re-checks slots 16/17 and 64/65
-  every second and logs `slots were reset ... hooked again`.
+- d3d9 sometimes rewrites the game device's vtable (seen at song load). The worker re-checks slots 16, 17 and 65
+  every second and logs `reset to d3d9's entry point ... hooked again`.
 
 ## Site families
 
@@ -382,13 +405,16 @@ you find your way:
 |---|---|
 | S1-S4 | Detection: tuning at song setup, expected pitch. |
 | R*, BD*, NG* | Lanes, gems, bends, neck targets (the native next-note grid). |
-| N1-N21, GS*, GR*, PS*, PG*, PH* | Seventh string line, ghost, bends, native GuitarStrings and PegSet, peg tint. |
+| N1-N21, GS*, GR*, PS*, PG* | Seventh string line, ghost, bends, native GuitarStrings and PegSet, peg tint. |
 | F1, B1/B2 | Fret bars, chord frames. |
 | AL1, X_DDSH, X_NF* | Headstock model merge, texture registration. |
-| T*, TS*, TS8*, TU8*, L1/L2, PK/PE | Tuner (legacy phases and the native session copies). |
+| TE1/TE2, TF1/TF2, TK, TS, TS8*, TU8* | Tuner (retune check, camera, tuning lookup and the native session copies). |
+| `Tone*` | The 26 tone slots and the Tone Plan editor ([26 tone slots](agents/tones-notes.md)). |
 | TJ, TU/TUT, TN | Tuning names. |
 | TSUM, TFLT | Song list sort, group headers and tuning filter for extended charts. |
 | TFLL, TFLM | Extended entries in the Nonstop Play tuning filter (issue #620). |
+| LBREC, LBSA, LBNSP | String count in the arrangement labels (issue #692). |
+| SongLoadStart, SongBankState, SongBankResult, SongBankLast, SongChartFailed | Song load fix, see [Architecture](ARCHITECTURE.md#song-load-fix-songload). |
 | TP*, CP*, NR*, NS*, CT*, MD*, RQ*, AM*, EV*, BT1/CS1, AG*, UP*, PD*, XB1 | Native N-slot chords and extension block. |
 | PN1, JM1, XI1 | Native package format: package magic, manifest text, chart body ([NATIVE-FORMAT.md](NATIVE-FORMAT.md)). |
 | FGR*, PUB*, NG*, PA*, PM*, PC*, PE0 | Native FretGrid, publication, next-note grid, pitch. |
@@ -424,4 +450,5 @@ only moved.
 ## Release
 
 See [RELEASING.md](RELEASING.md) (`scripts/release.ps1`, `scripts/package.ps1`). The package script uses an
-allowlist, so it refuses game and Ubisoft file types.
+allowlist, so it refuses game and Ubisoft file types. Releases also carry a symbols zip (`dinput8.pdb`) for crash
+addresses: [Crash symbols](RELEASING.md#crash-symbols) shows how to use it and what `rsxr.log` prints on a fault.

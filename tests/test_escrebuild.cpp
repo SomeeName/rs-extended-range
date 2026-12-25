@@ -8,24 +8,25 @@
 #include <cstdint>
 #include <cstring>
 
-// fix/escrebuild: Esc in a 7-string pre-song tuner crashed (hs33 .mdmp: the live tuner applied transforms to the
-// guitar a mode-entry rebuild had just freed).
+// Esc in a 7-string pre-song tuner crashed because the live tuner applied transforms to a guitar that a mode-entry
+// rebuild had just freed.
 
 TEST(escrebuild_tuner_cancel_is_not_a_mode_entry) {
+    constexpr uint32_t kTunerCancel = 0x74236F;  // the tuner cancel stores the mode again
     using rsxrclite::RebuildTarget;
 
-    CHECK(rsxrclite::ModeEntry(rsxrclite::kRetTunerCancel) == nullptr);
-    CHECK_EQ(RebuildTarget(rsxrclite::kRetTunerCancel, 0, 6, 7), 0u);
-    CHECK_EQ(RebuildTarget(rsxrclite::kRetTunerCancel, 0, 6, 8), 0u);
+    CHECK(rsxrclite::ModeEntry(kTunerCancel) == nullptr);
+    CHECK_EQ(RebuildTarget(kTunerCancel, 0, 6, 7), 0u);
+    CHECK_EQ(RebuildTarget(kTunerCancel, 0, 6, 8), 0u);
     CHECK_EQ(sizeof rsxrclite::kRetModeEntries / sizeof rsxrclite::kRetModeEntries[0], size_t(8));
 
     for (const auto& entry : rsxrclite::kRetModeEntries) {
         const uint32_t r = entry.ret;
 
-        CHECK(r != rsxrclite::kRetTunerCancel);
+        CHECK(r != kTunerCancel);
     }
 
-    // Session / Guitarcade / Lessons / Technique hub keep their protection.
+    // Session, Guitarcade, Lessons and the Technique hub keep their protection.
     const uint32_t kept[] = {0x60726C, 0x60C7D5, 0x613928, 0x6DBD09, 0x6DBD63, 0x6F44BE, 0x6F44FA, 0x73D904};
 
     for (uint32_t r : kept) {
@@ -62,7 +63,7 @@ TEST(escrebuild_tuners_holding_reads_the_manager_slots) {
     std::memcpy(mgr + rsxrclite::kTunerMgrSlots + 2 * 4, &p2, 4);
     CHECK_EQ(rsxrclite::TunersHolding(m, &g), 1u);
     CHECK_EQ(g, guitar);
-    // An unreadable tuner pointer counts as held (no rebuild is the safe side).
+    // An unreadable tuner pointer counts as held, because no rebuild is the safe side.
     const uintptr_t bad = 0x10;
 
     std::memcpy(mgr + rsxrclite::kTunerMgrSlots, &bad, 4);
@@ -88,12 +89,12 @@ TEST(escrebuild_guitar_gone_drops_every_per_guitar_state) {
     CHECK_EQ(RsxrAsset_LiveHeads(), 2);
     Rsxr_GuitarGone(guitar);
     CHECK_EQ(RsxrAsset_LiveHeads(), 1);  // the other guitar keeps its slot
-    Rsxr_GuitarGone(guitar);             // idempotent
+    Rsxr_GuitarGone(guitar);
     Rsxr_GuitarGone(nullptr);
     CHECK_EQ(RsxrAsset_LiveHeads(), 1);
     RsxrAsset_ForgetGuitar(other);
     CHECK_EQ(RsxrAsset_LiveHeads(), 0);
-#if RSXR_PRIVATE  // the allocation counters are private extras
+#if RSXR_PRIVATE
     CHECK_EQ(RsxrAlloc_Live(kAkHeadSlots), 0);
     RsxrAlloc_ResetForTests();
 #endif

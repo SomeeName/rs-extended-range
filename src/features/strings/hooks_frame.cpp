@@ -1,5 +1,4 @@
-// Per frame (from N5, Rsxr_GuitarFrame, game thread): shows or hides the added string objects of a native GuitarStrings
-// by raising or lowering its active count (strings.h "Counts").
+// Per frame on the game thread. Shows or hides the added strings.
 #include "features/headstock/headstock.h"
 #include "features/strings/hooks.h"
 #include "model/instrument.h"
@@ -11,8 +10,8 @@
 using namespace rsxrgs;
 
 namespace {
-// Shown again; its fade state = the strings' (+39h faded in, +38h faded out, else still un-faded like them: the
-// coming stock FadeIn covers it, it is in the active count now).
+// Shown again, with the fade state of the strings. +0x39 is faded in, +0x38 faded out, else the coming FadeIn covers
+// it.
 void ShowLikeStrings(uint8_t* gs, uint8_t* obj) {
     if (uint8_t* e = Entity(obj)) {
         GameShow(e, 1);
@@ -24,7 +23,7 @@ void ShowLikeStrings(uint8_t* gs, uint8_t* obj) {
     }
 }
 
-// Culls a string and its ghost (the ghost also leaves the scene).
+// Culls a string and its ghost.
 void Hide(uint8_t* main, uint8_t* ghost) {
     if (uint8_t* e = Entity(main)) {
         GameShow(e, 0);
@@ -36,14 +35,14 @@ void Hide(uint8_t* main, uint8_t* ghost) {
     }
 }
 
-// C-lite keeps the build count for gameplay; string7_line only changes the added objects' visibility.
-// The first frame after a load starts from the stock width, so the added strings fade in with the stock ones.
+// C-lite keeps the build count for gameplay, string7_line only changes visibility. The first frame after a load
+// starts from the stock width, so the added strings fade in with the stock ones.
 void FrameBuildCount(uint8_t* guitar, uint8_t* gs, uint8_t* info) {
     const bool bass = rsxr::IsBassKind(UncheckedRead<uint8_t>(info, rsxr::kInfoKind));
     const uint8_t stock = uint8_t(rsxr::StockStrings(bass));
     const uint8_t now = g_rsxr_string7_on ? UncheckedRead<uint8_t>(info, kInfoActive) : stock;
     uint8_t& shown = UncheckedField<uint8_t>(gs, kTailShown);
-    const uint8_t before = shown ? shown : stock;  // first frame: the stock width
+    const uint8_t before = shown ? shown : stock;
     const bool loaded = UncheckedRead<uint8_t>(gs, kTailCulledGen) != UncheckedRead<uint8_t>(gs, kTailLoadGen);
 
     if (now != before && RsxrLog_Upto(&g_strings.logRaise, 6)) {
@@ -64,41 +63,21 @@ void FrameBuildCount(uint8_t* guitar, uint8_t* gs, uint8_t* info) {
     UncheckedField<uint8_t>(gs, kTailCulledGen) = UncheckedRead<uint8_t>(gs, kTailLoadGen);
 }
 
-// Without the publication (a runtime loss of the Publish group) no string is added. A guitar that still shows more
-// than it loads is lowered to that count after kLowerFrames frames, as the native PegSet does, and string 6 is culled
-// after every load.
+// Without the publication no string is added. The load un-culls string 6 (0x595B40), so it is culled after every load.
 void FrameWithoutPublication(uint8_t* guitar, uint8_t* gs, uint8_t* info) {
-    const uint8_t stock = UncheckedRead<uint8_t>(info, rsxr::kInfoStrings);
-    const uint8_t loaded = UncheckedRead<uint8_t>(info, kInfoLoaded);
-    const uint8_t before = UncheckedRead<uint8_t>(info, kInfoActive);
-    const uint8_t lo = stock < loaded ? stock : loaded;
-    uint8_t& unwanted = UncheckedField<uint8_t>(gs, kTailUnwanted);
+    const uint8_t loadGen = UncheckedRead<uint8_t>(gs, kTailLoadGen);
+    uint8_t& culledGen = UncheckedField<uint8_t>(gs, kTailCulledGen);
 
-    if (unwanted < kLowerFrames) {
-        ++unwanted;
-    }
-    const uint8_t now = before > lo && unwanted < kLowerFrames ? before : lo;
-    uint8_t* m6 = Child(gs, kStock, false);
-
-    if (now < before) {
-        UncheckedField<uint8_t>(info, kInfoActive) = now;
-        _InterlockedIncrement(&g_strings.lowered);
-        _InterlockedDecrement(&g_strings.active7);
-        Hide(m6, Child(gs, kStock, true));
-        if (RsxrLog_Upto(&g_strings.logLower, 6)) {
-            RsxrLog("gsnative: guitar %p hides the 7th string (active %u -> %u)", guitar, before, now);
-        }
+    if (UncheckedRead<uint8_t>(info, kInfoActive) > kStock || culledGen == loadGen) {
+        return;
     }
 
-    // Inactive: the load's take un-culled string 6 (0x595B40); cull it after every load.
-    if (now <= kStock && UncheckedRead<uint8_t>(gs, kTailCulledGen) != UncheckedRead<uint8_t>(gs, kTailLoadGen)) {
-        UncheckedField<uint8_t>(gs, kTailCulledGen) = UncheckedRead<uint8_t>(gs, kTailLoadGen);
-        if (uint8_t* e = Entity(m6)) {
-            GameShow(e, 0);
-        }
-        if (RsxrLog_Upto(&g_strings.logLoad, 4)) {
-            RsxrLog("gsnative: guitar %p loaded, 7th string culled (not shown)", guitar);
-        }
+    culledGen = loadGen;
+    if (uint8_t* e = Entity(Child(gs, kStock, false))) {
+        GameShow(e, 0);
+    }
+    if (RsxrLog_Upto(&g_strings.logLoad, 4)) {
+        RsxrLog("gsnative: guitar %p loaded, 7th string culled (not shown)", guitar);
     }
 }
 }  // namespace

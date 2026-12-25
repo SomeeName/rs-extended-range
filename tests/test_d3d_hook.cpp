@@ -1,7 +1,7 @@
-// The vtable hook: install and recheck of slot 65 (SetTexture only), overlay draws, other devices, faults.
-// clang-format off: initguid.h must come before d3d9.h (sorting would put it after)
+// The vtable hook. Install and recheck of slot 65 (SetTexture), overlay draws, other devices, faults.
+// clang-format off: initguid.h must come before d3d9.h, and sorting would move it after.
 #include <windows.h>
-#include <initguid.h>   // this file only: defines the SDK's IIDs for iid_texture9_matches_the_sdk
+#include <initguid.h>   // defines the SDK's IIDs for iid_texture9_matches_the_sdk
 #include <d3d9.h>
 // clang-format on
 #include "d3d/iids.h"
@@ -83,19 +83,18 @@ TEST(d3d_install_patches_slot_65_only_and_is_idempotent) {
     Capturing cap;
 
     CHECK(RsxrSwap_InstallOn(d.dev));
-    CHECK(vt[64] == o64);  // GetTexture stays d3d9's: nothing is swapped, nothing to hide
+    CHECK(vt[64] == o64);  // GetTexture stays d3d9's because nothing is swapped
     CHECK(vt[65] == reinterpret_cast<void*>(&Rsxr_Thunk_SetTexture));
     CHECK(Logged("-> hooked; RSMods (xinput1_3.dll) absent", "(body d3d9.dll)"));
     CHECK(RsxrSwap_InstallOn(d.dev));
     CHECK(vt[65] == reinterpret_cast<void*>(&Rsxr_Thunk_SetTexture));
-    CHECK_EQ(Lines().size(), size_t(1));  // the second install changes and logs nothing
+    CHECK_EQ(Lines().size(), size_t(1));
     End(d.dev);
     CHECK(vt[64] == o64 && vt[65] == o65);
 }
 
-// d3d9.dll 10.0.26100 gives each device its own vtable copy (heap, read-write), so the slot patch reaches
-// only the hooked device. A runtime with one shared class vtable would send other devices through the
-// hook as well: that path is driven here by calling the thunk directly.
+// d3d9.dll 10.0.26100 gives each device its own vtable copy, so the slot patch reaches only the hooked device. With
+// one shared class vtable other devices would go through the hook too. That path is driven here by calling the thunk.
 TEST(d3d_install_reaches_only_the_hooked_device) {
     Device d1, d2;
     if (!rsxrd3d::Have(d1) || !rsxrd3d::Have(d2)) {
@@ -137,7 +136,7 @@ TEST(d3d_other_device_is_never_painted_from) {
     CHECK(RsxrCand_Find(s2)->state == RsxrCandState::Pending);  // painted only from the hooked device's thread
     Add(s1);
     d1.dev->SetTexture(1, s1);
-    CHECK(RsxrCand_Find(s1)->state == RsxrCandState::Painted || RsxrCand_Find(s2)->state == RsxrCandState::Painted);
+    CHECK(RsxrCand_Find(s1)->state == RsxrCandState::Painted);
     d2.dev->SetTexture(1, nullptr);
     End(d1.dev);
     s2->Release();
@@ -158,7 +157,7 @@ TEST(d3d_recheck_rehooks_only_when_d3d9_restored_the_slot) {
     RsxrSwap_InstallOn(d.dev);
     Capturing cap;
 
-    RsxrSwap_Recheck();  // ours: nothing to do
+    RsxrSwap_Recheck();  // ours, nothing to do
     CHECK(Lines().empty());
     vt[65] = o65;  // the runtime rewrote its copy
     RsxrSwap_Recheck();
@@ -166,7 +165,7 @@ TEST(d3d_recheck_rehooks_only_when_d3d9_restored_the_slot) {
     CHECK(Logged("slot 65 was reset", "hooked again"));
     void* const foreign = o64;
 
-    vt[65] = foreign;  // someone else's hook: left alone
+    vt[65] = foreign;  // someone else's hook, left alone
     RsxrSwap_Recheck();
     CHECK(vt[65] == foreign);
     CHECK(Logged("not ours, not d3d9's"));
@@ -195,7 +194,7 @@ TEST(d3d_hook_survives_a_fault) {
     CHECK(Has(Stats(), "faults=1"));
     CHECK(RsxrCand_Find(stock)->state == RsxrCandState::Refused);
     RsxrSwap_InjectFaultForTests(false);
-    d.dev->SetTexture(1, stock);  // refused: left as it is from now on, no second fault
+    d.dev->SetTexture(1, stock);  // refused, left as it is from now on with no second fault
     CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(stock), Stock(1)));
     CHECK(Has(Stats(), "faults=1"));
     End(d.dev);

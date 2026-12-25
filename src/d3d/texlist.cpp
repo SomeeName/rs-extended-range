@@ -4,16 +4,15 @@
 #include <cstring>
 
 namespace {
-constexpr size_t kPathMax = sizeof(RsxrTexFound::path);  // 120: up to 119 chars + NUL
-constexpr size_t kSeenSlots = 2 * rsxrtex::kMaxNodes;    // open addressing, load <= 1/2 (power of two)
+constexpr size_t kPathMax = sizeof(RsxrTexFound::path);  // up to 119 chars + NUL
+constexpr size_t kSeenSlots = 2 * rsxrtex::kMaxNodes;    // open addressing, load <= 1/2
 constexpr size_t kWhyMax = 64;
 
 bool U32(const RsxrMemReader& m, uintptr_t a, uint32_t* v) {
     return m.Read(a, v, sizeof *v);
 }
 
-// Reads a NUL-terminated string of at most kPathMax-1 chars at the pointer stored at `ptrAddr`.
-// False if the pointer is null/unreadable, the string unreadable or not terminated in time.
+// Reads a string of at most kPathMax-1 chars at the pointer stored at `ptrAddr`. False if unreadable or unterminated.
 bool Str(const RsxrMemReader& m, uintptr_t ptrAddr, char out[kPathMax]) {
     out[0] = '\0';
     uint32_t p = 0;
@@ -59,8 +58,8 @@ bool IEquals(const char* a, const char* b) {
     }
 }
 
-// Validates the renderer data of source texture `obj` (any size). True: rd/d3d/w/h/fmt filled.
-// False: why = "<check> (<value>)". No allocation (it runs under the game's list lock).
+// Validates the renderer data of source texture `obj`. False with why = "<check> (<value>)". No allocation, because it
+// runs under the game's list lock.
 struct RdInfo {
     uint32_t rd = 0, d3d = 0, w = 0, h = 0, fmt = 0;
 };
@@ -108,7 +107,7 @@ bool IsSource(uint32_t vt) {
     return vt == rsxrtex::kVtSource54 || vt == rsxrtex::kVtSource50;
 }
 
-// True if `node` was already in the table (a cycle); inserts it otherwise. False also when full.
+// True if `node` was already in the table, a cycle. Inserts it otherwise. False also when full.
 bool SeenBefore(std::vector<uint32_t>& tab, uint32_t node) {
     const size_t mask = tab.size() - 1;
 
@@ -123,7 +122,7 @@ bool SeenBefore(std::vector<uint32_t>& tab, uint32_t node) {
         }
     }
 
-    return false;  // cannot happen: kMaxNodes stops the walk first
+    return false;  // kMaxNodes stops the walk first
 }
 
 void AddEmbedded(RsxrTexWalk* w, uint32_t node, const RdInfo& rd) {
@@ -184,7 +183,7 @@ void RsxrTex_WalkInto(const RsxrMemReader& m, uintptr_t headAddr, uintptr_t lo, 
     w->rejects.clear();
     w->anyD3d = 0;
     if (w->seen.size() != kSeenSlots) {
-        w->seen.assign(kSeenSlots, 0);  // not prepared: allocates here
+        w->seen.assign(kSeenSlots, 0);  // not prepared, so it allocates here
     } else {
         std::fill(w->seen.begin(), w->seen.end(), 0u);
     }
@@ -220,14 +219,14 @@ void RsxrTex_WalkInto(const RsxrMemReader& m, uintptr_t headAddr, uintptr_t lo, 
             const char* path = hasPlat && plat[0] ? plat : file;
             RdInfo rd;
             char why[kWhyMax];
-            const bool valid = CheckRd(m, node, lo, hi, &rd, why);  // device acquisition: any size
+            const bool valid = CheckRd(m, node, lo, hi, &rd, why);  // device acquisition, any size
 
             if (valid && !w->anyD3d) {
                 w->anyD3d = rd.d3d;
             }
 
-            // A NIF model's own texture has no file name; a 256x128 one may be a ramp (the content check is the
-            // render thread's, RsxrFamily::Embedded). Never past the reserved capacity: no allocation under the lock.
+            // A NIF model's own texture has no file name, and a 256x128 one may be a ramp. The render thread checks the
+            // content. Never past the reserved capacity, so no allocation under the lock.
             const bool embedded = !match && vt == kVtSource50 && !(hasFile && file[0]) && !(hasPlat && plat[0]) &&
                                   valid && rd.w == 256 && rd.h == 128 && w->found.size() < w->found.capacity();
 
@@ -249,7 +248,7 @@ void RsxrTex_WalkInto(const RsxrMemReader& m, uintptr_t headAddr, uintptr_t lo, 
                     char line[kPathMax + kWhyMax + 32];
 
                     std::snprintf(line, sizeof line, "obj=%08X '%s': %s", unsigned(node), path, why);
-                    w->rejects.emplace_back(line);  // rare: only a ramp name that fails a check allocates
+                    w->rejects.emplace_back(line);  // rare, only a ramp name that fails a check allocates
                 } else {
                     RsxrTexFound f{};
 
@@ -259,7 +258,7 @@ void RsxrTex_WalkInto(const RsxrMemReader& m, uintptr_t headAddr, uintptr_t lo, 
                     f.family = fam;
                     f.fmt = rd.fmt;
                     std::memcpy(f.path, path, kPathMax);
-                    w->found.push_back(f);  // capacity checked above: no reallocation under the lock
+                    w->found.push_back(f);  // capacity checked above
                 }
             }
         }

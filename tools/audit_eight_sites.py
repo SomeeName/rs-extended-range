@@ -5,7 +5,7 @@ Default refs: HEAD. Reads sites.json at each ref with `git show REF:sites.json`.
 
 A "bound" is an instruction in the written bytes (capstone) - cmp/mov/lea/sub with an
 immediate or displacement of 7 (seven-bound) or 8 (eight-wide) - that the stock `expect` bytes
-do not contain, or a single changed byte 06 -> 07/08 (data/count bytes such as PSQ1).
+do not contain, or a single changed byte 06 -> 07/08 (a data or count byte).
 Other sites (jmp/call stubs) keep their bounds in C++/asm and are covered by tools/audit_eight.py (eight-audit.tsv).
 Output: TSV on stdout: ref, id, bound, instruction, note.
 """

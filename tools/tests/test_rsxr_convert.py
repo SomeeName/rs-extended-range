@@ -155,6 +155,63 @@ def test_failures_leave_everything_in_place(tmp_path, capsys, broken):
         assert [p.name for p in tmp_path.iterdir()] == ["song_p.psarc"]
 
 
+def bad_package(path, kind, monkeypatch):
+    """Write one package the converter can't handle."""
+    manifest = "manifests/songs/a.hsan"
+    if kind == "entries":
+        package(path, **{manifest: b'{"Entries": null}'})
+    elif kind == "manifest":
+        package(path, **{manifest: b"[]"})
+    elif kind == "attributes":
+        package(path, **{manifest: b'{"Entries": {"a": {"Attributes": {"Tuning": {}, "ExtendedRange": 1}}}}'})
+    elif kind == "table":
+        data = bytearray(package(path))
+        data[20:24] = (999).to_bytes(4, "big")
+        path.write_bytes(data)
+    elif kind == "unreadable":
+        package(path)
+        opened = rc.Path.open
+
+        def refuse(self, *arguments, **options):
+            if self == path:
+                raise PermissionError(13, "Permission denied")
+            return opened(self, *arguments, **options)
+
+        monkeypatch.setattr(rc.Path, "open", refuse)
+    else:  # an error nobody thought of
+        package(path)
+        convert_package = rc.native_chart.convert_package
+
+        def fail(source, *arguments):
+            if source == path:
+                raise KeyError
+            return convert_package(source, *arguments)
+
+        monkeypatch.setattr(rc.native_chart, "convert_package", fail)
+
+
+@pytest.mark.parametrize("kind", ["entries", "manifest", "attributes", "table", "unreadable", "unforeseen"])
+def test_a_bad_package_does_not_stop_the_others(tmp_path, capsys, monkeypatch, kind):
+    package(tmp_path / "a_p.psarc")
+    bad_package(tmp_path / "b_p.psarc", kind, monkeypatch)
+    package(tmp_path / "c_p.psarc")
+
+    assert run(tmp_path) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split()[:2] for line in lines[:3]] == [
+        ["converted", "a_p.psarc"],
+        ["failed", "b_p.psarc"],
+        ["converted", "c_p.psarc"],
+    ]
+    assert not lines[1].endswith("()")  # a reason is given
+    assert "2 converted, 0 left alone, 1 failed." in lines
+    assert sorted(p.name for p in tmp_path.iterdir() if p.is_file()) == [
+        "a_rsxr_p.psarc",
+        "b_p.psarc",
+        "c_rsxr_p.psarc",
+    ]
+
+
 def test_without_arguments_it_explains_itself(capsys):
     assert rc.main(["--no-pause"]) == 1
     assert "drag files or a folder" in capsys.readouterr().out

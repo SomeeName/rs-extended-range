@@ -2,23 +2,23 @@
 #include "platform/hooktable.h"
 #include <cstdint>
 
-// Native N-string charts (docs/NATIVE-FORMAT.md). The game and the rest of the mod consume the internal form (a
-// stock six-string chart plus the extension block and the RsxrString manifest keys), so three hooks translate a native
-// package as the game loads it:
-//   PN1  the package: the PSARC magic "PSXR" is accepted where a stock game requires "PSAR"
-//   JM1  the manifest and header files: native Tuning objects are rewritten before the game's JSON parser reads them
-//   XI1  the chart: an SNXR body is converted in place before the game's first section parser reads it
+// Native N-string charts (docs/NATIVE-FORMAT.md). The game and the rest of the mod use the internal form, a stock
+// six-string chart plus the extension block and the RsxrString manifest keys. Three hooks translate a native package
+// while the game loads it:
+//   PN1  accepts the PSARC magic "PSXR" where the game expects "PSAR"
+//   JM1  rewrites native Tuning objects before the game's JSON parser reads them
+//   XI1  converts an SNXR chart body in place before the game parses it
 extern const RsxrHookTable kRsxrNativeHooks;
 
 namespace rsxrnative {
-// "PSAR" and "PSXR" as the loader compares them (the header's first four bytes, read big-endian).
+// "PSAR" and "PSXR" as the loader compares them, the first four header bytes read big-endian.
 constexpr uint32_t kStockMagic = 0x50534152, kPackageMagic = 0x50535852;
 }  // namespace rsxrnative
 
 extern "C" {
-// XI1's work: the body buffer of an SNG being loaded. False: the body is SNXR and could not be converted.
+// Converts the body buffer of an SNG being loaded. Returns false if the body is SNXR and couldn't be converted.
 bool __cdecl RsxrNative_OnBody(uintptr_t buffer, uint32_t size);
-// JM1's work: *cursor is the JSON text about to be parsed. A text with native arrangements is rewritten into a
-// buffer of the calling thread and *cursor moved there; the buffer stays valid until that thread's next rewrite.
+// Rewrites a JSON text with native arrangements into a buffer of the calling thread and moves *cursor there.
+// The buffer stays valid until that thread's next rewrite.
 void __cdecl RsxrNative_OnJson(const char** cursor);
 }

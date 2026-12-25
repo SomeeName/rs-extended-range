@@ -2,37 +2,27 @@
 #include "platform/hooktable.h"
 #include <cstdint>
 
-// Songs with more than five arrangements. The Learn a Song page (las_songoptions.gfx) has four authored
-// "other arrangements" buttons, altArrangementsP1_slot1..4: one selected arrangement plus four alternates.
-// The page builder 0x63E6B0 formats altArrangementsP1_slot%d for every alternate without a bound, and asking
-// for slot 5+ leaves Scaleform with a bogus display node that crashes the renderer (misaligned MULPS at
-// 0xCBCBC9). ALTS shows a window of four alternates from a scroll position (0 = the stock first four); songs with
-// five or fewer arrangements show every alternate, as before. Enter on an entry starts that arrangement. Arrow Down
-// on the last entry shown / Up on the first (and the mouse wheel, the same focus steps) scroll the window like the
-// game's own lists: the page vtable's focus steps +DCh / +E0h are swapped (hooks.cpp, the focused id at page +1FCh);
-// PageDown / PageUp (window messages, RsxrArr_KeyDown) scroll too. ALTF resets the window on page entry, and ALTL marks
-// the edge entries with the number of hidden alternates.
-// A scroll re-runs the builder: it fills a fresh clone of the view definition, so the shown slots are removed first,
-// ALTR merges the previous definition (song header) into the clone, the page keeps its focus lists (the builder's
-// differ, and Play looks the focus up in them), and a stock focus step away and back redraws the entries.
-//   ALTF 0x63DDF9 after the page update's base call (EDI = page, game thread; only while the page opens).
-//   ALTR 0x63E6D3 after 0x5C6C40 at the builder's start (EBX = page) took the new definition root (page +1A0h).
-//   ALTL 0x63E9A0 the call 0x882810 that sets an entry's "Label" from the game string in EDI (not an MSVC std::string).
-//   ALTS 0x63E868 in the alternate loop, after the "not the selected arrangement" test: EBX = page object
-//        (+388h/+38Ch record vector, 0FCh stride; +3A0h selected index), [esp+34h] = record index,
-//        [esp+6Ch] = slots filled so far. Hidden: skip to the loop latch (the target of the JZ just
-//        before the site).
+// Songs with more than five arrangements. The Learn a Song page (las_songoptions.gfx) has four "other arrangements"
+// buttons. The page builder 0x63E6B0 formats a slot name for every alternate without a bound, and slot 5 or more
+// crashes the renderer (misaligned MULPS at 0xCBCBC9). So ALTS shows a window of four alternates that arrow keys,
+// the mouse wheel and PageUp/PageDown scroll. ALTL marks the edge entries.
+// A scroll re-runs the builder on a fresh clone of the view definition. ALTR merges the old song header into it, and
+// the page keeps its own focus lists because Play looks the focus up in them. When the game itself runs the builder,
+// ALTR moves the window to the top. This has to happen before the slots are built, because the game fills the focus
+// lists from them and a later rebuild doesn't change those lists.
+//   ALTR 0x63E6D3 after 0x5C6C40 took the new definition root (EBX = page, root at +0x1A0).
+//   ALTL 0x63E9A0 replaces the call 0x882810 that sets an entry's label from the game string in EDI.
+//   ALTS 0x63E868 in the alternate loop (EBX = page, +0x388 record vector with stride 0xFC, +0x3A0 selected index,
+//        [esp+0x34] = record index, [esp+0x6C] = slots filled). A hidden record skips to the loop latch.
 
 namespace rsxrarr {
-constexpr uint32_t kAltSlots = 4;  // altArrangementsP1_slot1..4 in las_songoptions.gfx
+constexpr uint32_t kAltSlots = 4;
 
-// Whether one more alternate fits on the page after `filled` slots.
 inline bool AltSlotFits(uint32_t filled) {
     return filled < kAltSlots;
 }
 
-// Whether record `index` (not the selected one) falls in the kAltSlots alternates shown from scroll position
-// `offset`: alternates are the records without `selected`, in record order.
+// Whether record `index` is one of the alternates shown from scroll position `offset`. The selected record is skipped.
 inline bool AltInWindow(uint32_t index, uint32_t selected, uint32_t offset) {
     if (index == selected) {
         return false;
@@ -43,8 +33,7 @@ inline bool AltInWindow(uint32_t index, uint32_t selected, uint32_t offset) {
     return rank >= offset && rank - offset < kAltSlots;
 }
 
-// The scroll position after one input: down moves the window while alternates remain below it, up while alternates
-// remain above.
+// The scroll position after one input. It moves while alternates remain beyond the window.
 inline uint32_t Scroll(uint32_t offset, uint32_t alternates, bool down, bool up) {
     if (down && offset + kAltSlots < alternates) {
         return offset + 1;
@@ -56,53 +45,63 @@ inline uint32_t Scroll(uint32_t offset, uint32_t alternates, bool down, bool up)
     return offset;
 }
 
-// Edge markers. The first shown alternate's label ends in " (-N)" when N alternates are above the window, the last
-// one's in " (+N)" when N are below. This text is an interface: RSMods 2.0's "More than five arrangements" Learn a
-// Song movie (las_songoptions.gfx, RsmArrReadLabel) reads it from the label, removes it and draws a scroll bar and a
-// "first-last / total" range. Its parser skips trailing spaces, wants a final ')', the last " (" after a non-empty
-// name, then '-' or '+' and a number other than 0. Keep the format as it is; tests/arrangements pins it.
+// The scroll window of the page being shown.
+struct AltWindow {
+    uint32_t offset = 0;
+    uint32_t alternates = 0;
+
+    // Call at the start of every build. Only a build started by a scroll keeps the position.
+    void BeginBuild(bool scrolling) {
+        if (!scrolling) {
+            *this = {};
+        }
+    }
+};
+
+// Edge markers " (-N)" and " (+N)" count the alternates above and below the window. RSMods 2.0's Learn a Song movie
+// parses them out of the label to draw a scroll bar, so keep the format as it is (tests/arrangements pins it).
 constexpr char kMarkerAbove = '-';
 constexpr char kMarkerBelow = '+';
 constexpr char kMarkerFormat[] = " (%c%u)";
 
-// The space a rebuild appends to every changed label (ALTL in hooks.cpp), so the movie redraws it. RSMods' parser
-// skips it.
+// A rebuild appends this space to every label so the movie redraws it. RSMods' parser skips it.
 constexpr char kRedrawPad[] = " ";
 
-// Writes the edge marker for `count` hidden alternates on side `sign` (kMarkerAbove or kMarkerBelow): " (-2)",
-// " (+3)". Writes at most `n` bytes including the terminator.
 void EdgeMarker(char sign, uint32_t count, char* out, size_t n);
 
-// The label suffix of alternate slot `slot` (1..kAltSlots): the kMarkerAbove marker on the first slot with alternates
-// above the window, the kMarkerBelow marker on the last slot with alternates below, else "". Writes at most `n` bytes
-// including the terminator.
+// The marker for alternate slot `slot` (1..kAltSlots), or "". At most `n` bytes including the terminator.
 void LabelTag(uint32_t slot, uint32_t offset, uint32_t alternates, char* out, size_t n);
 
-// The co-op arrangement list (coop.cpp): every record in one column, of which about nine fit the panel. Songs with
-// more than kCoopRows arrangements show a window of kCoopRows records from a scroll position.
+// The co-op arrangement list has one column with room for about nine. Longer lists show a scrolling window.
 constexpr uint32_t kCoopRows = 8;
 
-// Whether record `index` of `count` is shown from scroll position `offset`.
 inline bool CoopInWindow(uint32_t index, uint32_t count, uint32_t offset) {
     return count <= kCoopRows || (index >= offset && index - offset < kCoopRows);
 }
 
-// The scroll position that shows record `selected`: `offset` kept inside the records and moved just far enough
-// (page entry: the selected record; a focus step: the record it moves to).
 uint32_t CoopWindowFor(uint32_t offset, uint32_t count, uint32_t selected);
 
-// The record a focus step of `steps` (negative: up) moves to from record `index`, stopping at the ends.
+// The record a focus step of `steps` moves to, stopping at the ends. Negative is up.
 inline uint32_t CoopStep(uint32_t index, uint32_t count, int steps) {
     const int target = int(index) + steps;
 
     return target < 0 ? 0 : uint32_t(target) >= count ? count - 1 : uint32_t(target);
 }
 
-// The record index of a focused button id that names "arrangement<N>" (the builder's node names), or -1.
 int CoopFocusIndex(const char* focus);
+
+// VK_NEXT or VK_PRIOR if a DirectInput event (dwOfs, dwData) is PageDown or PageUp going down, else 0. No mouse or
+// gamepad object has the offset of these two keys.
+unsigned PageKeyOf(uint32_t offset, uint32_t data);
 }  // namespace rsxrarr
 
 extern const RsxrHookTable kRsxrArrangementHooks;
 
-// A key press from the game window's procedure (overlay.cpp, the game's main thread): PageDown / PageUp scroll.
+// A key press from the game's window procedure, on the main thread. PageDown and PageUp scroll.
 void RsxrArr_KeyDown(unsigned vk);
+
+struct DIDEVICEOBJECTDATA;  // dinput.h
+// Without the overlay no window procedure passes the keys on, so take them from the DirectInput events the game reads.
+void RsxrArr_UseDeviceKeys();
+// The `n` events a GetDeviceData call of the game returned, on the main thread. Ignored before RsxrArr_UseDeviceKeys.
+void RsxrArr_DeviceEvents(const DIDEVICEOBJECTDATA* events, unsigned n);

@@ -1,5 +1,5 @@
-"""Native tuner sites: written only with the native tuner and its layouts. The legacy B-phase tuner sites
-were removed in 1.0. A native tuner that is off leaves every other written site set unchanged."""
+"""Native tuner sites are written only with the native tuner and its layouts, and the tuner switch changes no other
+site."""
 
 import itertools
 
@@ -19,7 +19,7 @@ def _effective(state):
 def test_native_tuner_sites_require_the_switch_and_its_layouts_in_every_configuration():
     sites = _sites()
     native = [s for s in sites if s.tuner == "native"]
-    assert len(native) == 7 + 31 and not [s for s in sites if s.tuner == "legacy"]
+    assert len(native) == 7 + 31
     assert all(s.id.startswith(("TU8", "TS8")) for s in native)
     for bits in itertools.product((False, True), repeat=len(sitecheck.SWITCH_NAMES)):
         state = dict(zip(sitecheck.SWITCH_NAMES, bits))
@@ -27,11 +27,11 @@ def test_native_tuner_sites_require_the_switch_and_its_layouts_in_every_configur
             assert sitecheck.written_under(site, state) == _effective(state)
 
 
-def test_switch_off_leaves_the_existing_written_site_sets_unchanged():
+def test_the_switch_changes_only_the_tuner_sites():
     sites = _sites()
     old_names = tuple(n for n in sitecheck.SWITCH_NAMES if n != "tuner")
     for bits in itertools.product((False, True), repeat=len(old_names)):
         state = dict(zip(old_names, bits))
-        before = {s.id for s in sites if s.tuner != "native" and sitecheck.written_under(s, {**state, "tuner": False})}
-        after = {s.id for s in sites if sitecheck.written_under(s, {**state, "tuner": False})}
-        assert after == before
+        on = {s.id for s in sites if s.tuner != "native" and sitecheck.written_under(s, {**state, "tuner": True})}
+        off = {s.id for s in sites if sitecheck.written_under(s, {**state, "tuner": False})}
+        assert off == on

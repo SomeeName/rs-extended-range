@@ -1,4 +1,4 @@
-// The tuner teardown hook TU8TD (issue #583), apart from test_tuner8.cpp for its size.
+// The tuner teardown hook TU8TD, split from test_tuner8.cpp for its size.
 #include "bytes.h"
 #include "features/strings/strings.h"
 #include "features/tuner/hooks.h"
@@ -14,7 +14,7 @@ extern "C" void __cdecl Rsxr_Mid_TU8TD(RsxrMid::Context& c);
 namespace {
 using rsxrtest::Put;
 
-// A session whose guitar has a native GuitarStrings and InstrumentInfo (the checks of RsxrTuner8_Use).
+// A session whose guitar has a native GuitarStrings and InstrumentInfo, as RsxrTuner8_Use checks.
 struct Objects {
     rsxrtest::Restore<uintptr_t> strings{g_rsxr_native_strings};
     uint8_t session[0x278]{}, guitar[0x38]{}, owner[0x38]{};
@@ -37,8 +37,8 @@ struct Objects {
 };
 }  // namespace
 
-// Issue #583: the tuner teardown 0x5AF080 clears the highlight of the stock count's strings only. TU8TD clears it on
-// the extra native strings (guitar 6 / 7, bass 4 / 5) that have an entity, and leaves every other string to the game.
+// The tuner teardown 0x5AF080 clears the highlight of the stock count's strings only. TU8TD clears it on the extra
+// native strings that have an entity and leaves every other string to the game.
 TEST(tuner8_teardown_clears_the_extra_strings_highlight) {
     Objects o;
     constexpr int kObjSize = 0x110;
@@ -64,8 +64,8 @@ TEST(tuner8_teardown_clears_the_extra_strings_highlight) {
     }
 
     CHECK_EQ(objs[6][rsxrgs::kObjHighlight], 0);
-    CHECK_EQ(objs[7][rsxrgs::kObjHighlight], 1);  // no entity: not a loaded string
-    CHECK_EQ(c.jump, 0u);                         // the replay runs
+    CHECK_EQ(objs[7][rsxrgs::kObjHighlight], 1);  // no entity, not a loaded string
+    CHECK_EQ(c.jump, 0u);
 
     reset(-1);
     o.info[rsxr::kInfoKind] = rsxr::kKindBass;
@@ -76,7 +76,7 @@ TEST(tuner8_teardown_clears_the_extra_strings_highlight) {
     CHECK_EQ(objs[6][rsxrgs::kObjHighlight], 1);  // past the bass slots
 
     reset(-1);
-    Put(o.gs, rsxrgs::kMarkerOff, uint16_t(0));  // a stock GuitarStrings: nothing to do
+    Put(o.gs, rsxrgs::kMarkerOff, uint16_t(0));  // a stock GuitarStrings, nothing to do
     RsxrTuner8_ClearExtraHighlights(o.session);
     CHECK_EQ(objs[4][rsxrgs::kObjHighlight], 1);
     CHECK_EQ(objs[6][rsxrgs::kObjHighlight], 1);

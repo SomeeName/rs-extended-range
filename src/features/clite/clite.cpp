@@ -1,5 +1,4 @@
-// C-lite string-count logic (features/clite/clite.h): values in, values out. Game glue: hooks.cpp; log-only
-// rebuild timing thread: watcher.cpp.
+// C-lite string-count logic without game access. The hooks are in hooks.cpp, the timing watcher in watcher.cpp.
 #include "features/clite/clite.h"
 #include "features/clite/clite_internal.h"
 #include "model/slots.h"

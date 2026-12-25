@@ -1,12 +1,12 @@
-// The extension block per loaded song (nslot.h): XB1 hands the SNG body's trailing bytes to the parser
-// (model/extblock.h) and keeps the result for the song's T8 / C8 build (hooks.cpp), the chord diagrams and the leak
+// The extension block per loaded song (nslot.h). XB1 hands the trailing bytes of the SNG body to the parser
+// (model/extblock.h) and keeps the result for the song's T8/C8 build (hooks.cpp), the chord diagrams and the leak
 // audit.
 //
-// The stock loader SNG_Song_Load 0x558BD0 inflates the whole body (only check: inflated size == header size,
-// 0x558DC9), reads the stock sections from a memory stream and returns after MetaData.maxDifficulty (0x55922A)
-// without comparing the stream position with its size: trailing bytes are never read (CONFIRMED, static + in
-// game). XB1 (0x55922C, before the stream's destructor frees the body) hands us the stream: the bytes between its
-// position and size are the block.
+// SNG_Song_Load 0x558BD0 inflates the whole body, checking only that the inflated size equals the header size
+// (0x558DC9). It reads the stock sections from a memory stream and returns after MetaData.maxDifficulty (0x55922A)
+// without comparing the stream position with its size, so trailing bytes are never read. CONFIRMED statically and in
+// game. XB1 at 0x55922C, before the stream's destructor frees the body, takes the bytes between the stream's position
+// and size as the block.
 #include "features/nslot/hooks.h"
 #include "features/nslot/nslot.h"
 #include "platform/log.h"
@@ -151,8 +151,8 @@ extern "C" void __cdecl RsxrExt_OnSngLoaded(void* song, const void* stream) {
             RsxrNs_OnSngLoaded(song);  // the native N-slot templates (hooks.cpp)
         }
     } catch (...) {
-        // A recycled song must not retain native arrays when the load failed before
-        // RsxrNs_OnSngLoaded could invalidate them. Cleanup/logging must not escape either.
+        // A recycled song must not keep native arrays when the load failed before RsxrNs_OnSngLoaded could
+        // invalidate them. Cleanup and logging must not throw either.
         try {
             if (song) {
                 RsxrNs_OnSongFree(song);
@@ -193,10 +193,9 @@ std::shared_ptr<const rsxrext::Block> RsxrExt_Find(const void* song) {
     return b;
 }
 
-// XB1 - 0x55922C at the end of SNG_Song_Load 0x558BD0 (loader thread), after the last MetaData read and
-// before the body's memory stream is destroyed: song = [EBP+8], stream = the site's ESP + 14h. A C++ mid-hook
-// callback (equivalence against the frozen stub: tools/tests/test_midhook_cold.py); the two stock instructions
-// (`lea ecx,[esp+14h]; call 0x9D8B10`) are replayed by the thunk. Must not throw.
+// XB1 - 0x55922C at the end of SNG_Song_Load 0x558BD0 (loader thread), after the last MetaData read and before the
+// body's memory stream is destroyed. song = [EBP+8], stream = the site's ESP + 0x14. The thunk replays the two stock
+// instructions `lea ecx,[esp+14h]; call 0x9D8B10`. Must not throw.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_XB1(RsxrMid::Context& c) {
     const RsxrMid::GameFcw fcw(c);  // game code runs below: the game's x87 control word
 
@@ -204,9 +203,9 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_XB1(RsxrMid::Context& c) 
                         reinterpret_cast<const void*>(c.esp + 0x14));
 }
 
-// FX1 - 0x55D7D2 in SNG_Level_FixupChordNotes 0x55D490 (loader thread, once per chord note and level), before the
-// test of the game's "no string needs ChordNotes" flag [EBP-99Eh]. The game sets it from the six stock strings only, so
-// a chord on extended strings only lost its chord panel bit and ChordNotes link (issue #518). Clear the flag when an
+// FX1 - 0x55D7D2 in SNG_Level_FixupChordNotes 0x55D490 (loader thread, once per chord note and level), before the test
+// of the game's "no string needs ChordNotes" flag [EBP-0x99E]. The game sets it from the six stock strings only, so a
+// chord on extended strings only lost its chord panel bit and ChordNotes link (#518). We clear the flag when an
 // extended string needs them (rsxrext::Block::NeedsChordNotes). Must not throw.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_FX1(RsxrMid::Context& c) {
     using RsxrMid::Dword;
@@ -261,8 +260,8 @@ int LinkFret(const rsxrext::Block& block, const rsxrext::Tech& t, uint32_t chord
     return block.TemplateColumn(chord, string, &fret, &finger) ? fret : -1;
 }
 
-// Strings 6 / 7 of a chord note with linkNext: the same target search and parent link the stock loop does for
-// strings 0..5. Returns whether a target was linked.
+// Strings 6/7 of a chord note with linkNext get the same target search and parent link that the stock loop does for
+// strings 0-5. Returns whether a target was linked.
 bool LinkExtended(const RsxrMid::Context& c, const rsxrext::Block& block) {
     using RsxrMid::Dword;
 
@@ -312,8 +311,9 @@ bool LinkExtended(const RsxrMid::Context& c, const rsxrext::Block& block) {
 
 // LC1 - 0x55C151 SNG_Song_PostProcessNotes (loader thread), right after the loop that links a chord note's six
 // ChordNotes columns to their linkNext targets (0x55C052..0x55C14B): `cmp byte [ebp-9],0; jne`. The callback also
-// links the extended columns from the extension block (issue #514), then takes the branch itself: [ebp-9] set means
-// some column was linked. EBX = the note (0x1C8 stride), [ebp-2Ch] the song, [ebp-18h] the notes vector holder.
+// links the extended columns from the extension block (#514) and then takes the branch itself, because [ebp-9] set
+// means some column was linked. EBX = the note (0x1C8 stride), [ebp-0x2C] = the song, [ebp-0x18] = the notes vector
+// holder.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_LC1(RsxrMid::Context& c) {
     uint8_t* linked = reinterpret_cast<uint8_t*>(c.ebp - 9);
 

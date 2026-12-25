@@ -55,7 +55,7 @@ void CallBass(RsxrMid::Context& c) {
 
 TEST(clite_bass_base_retries_after_protect_and_log_failures_without_blocking) {
     rsxrtest::Restore base(g_rsxr_tuner_bassbase), bass(g_rsxr_clite_bass[0]), mgr(g_rsxr_clite_mgr);
-    int32_t table[6] = {28, 33, 38, 43, 23, 0};  // a partial table must still initialise high C
+    int32_t table[6] = {28, 33, 38, 43, 23, 0};  // a partial table must still initialize high C
     uint8_t profile[0x40] = {};
     uint32_t frame[4] = {};
     RsxrMid::Context c{};
@@ -121,7 +121,7 @@ TEST(clite_keeps_pending_guitar_and_bass_counts_before_the_manager) {
     rsxrtest::Restore clite(g_rsxr_clite), mgr(g_rsxr_clite_mgr), base(g_rsxr_tuner_bassbase);
     rsxrtest::Restore d0(g_rsxr_clite_desired[0]), d1(g_rsxr_clite_desired[1]);
     rsxrtest::Restore b0(g_rsxr_clite_bass[0]), b1(g_rsxr_clite_bass[1]);
-    // GKT reads the game's global; only this synthetic page is mapped, in the test process.
+    // GKT reads the game's global, and only this synthetic page is mapped in the test process.
     void* page = VirtualAlloc(reinterpret_cast<void*>(rsxrclite::kTunerMgrGlobal & ~0xFFFFu), 0x10000,
                               MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
 

@@ -276,9 +276,9 @@ extended.)
 - **Single notes** on extended strings are stock note records with `string` = 6 (7). They have no block data.
 - **Link next:** a single note on string 6 / 7 with linkNext finds its target chord through the template's
   frets[string] (`SNG_FindLinkNextTarget 0x55FA20`). RS Extended Range points that compare at the T8 record
-  (LN1, issue #514). A chord whose only linkNext is on string 6 / 7 is not linked yet. The chord-side loop
-  (`0x55C052`, inside `SNG_Song_PostProcessNotes`) reads the stock six columns and runs before the C8 records
-  exist (HYPOTHESIS for the visible effect).
+  (LN1, issue #514). For a chord with linkNext on string 6 / 7, LC1 (`0x55C151`) links the extended columns from the
+  block, right after the stock loop over the six ChordNotes columns (`0x55C052`, inside
+  `SNG_Song_PostProcessNotes`).
 - **Anchors at the end of an unpitched slide:** the anchor post-processing `0x55DDC0` (once per level from
   `SNG_Song_PostProcess 0x559FD0`) removes such an anchor or moves its start to the next fretted note. Its three
   chord loops read only the six stock columns (CONFIRMED, loop bounds at `0x55E3E5`, `0x55EAC5`, `0x55EE67`).
@@ -303,7 +303,7 @@ every single note and chord fret. Then it fills it in for earlier sections (chec
 `SNG_Song_PostProcessNotes`, chord frets `0x55CC1C`, single notes `0x55CC71`, fill-in `0x55CD30`).
 
 - Stock code covers strings 0-5, so bass bits 4 / 5 come for free.
-- RS Extended Range adds guitar bits 6 / 7 (`Rsxr_Mid_N12`, `N13`, `TP11`).
+- RS Extended Range adds guitar bits 6 / 7 (byte site N12, mid-hooks N13 and TP11).
 - A bit that the file sets but no note uses is kept (not verified, but no clearing pass was seen). So write
   exact masks.
 

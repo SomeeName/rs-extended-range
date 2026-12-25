@@ -4,82 +4,62 @@
 #include "platform/field.h"
 #include <cstdint>
 
-// Native N-slot GuitarStrings (issue #18 stage 4, docs/ARCHITECTURE.md), a member of the native 7-string unit
-// (no ini switch since 1.0). The 7th string is one more stock string object (and ghost) owned by the
-// GuitarStrings itself, driven by the stock string loops; no mirror of string 0.
+// Native N-slot GuitarStrings. Each added string is one more stock string object and ghost, owned by the
+// GuitarStrings and driven by the stock string loops.
 //
-// Owners (allocated by the guitar ctor 0x5925F0 while the switch is on, sites GSA1/GSC1/GIA1):
-//   GuitarStrings 0x40 -> kGsSize: stock prefix kept (main[0..5] at +4, ghost[0..5] at +1Ch stay valid
-//     aliases, so unwidened stock readers keep working); +40h main[8], +60h ghost[8] (the stock ctor's
-//     six + two more of each kind, constructed by GSC1), +80h glow[8] (the renderer glow ramp of the
-//     native UpdateGlow), +0A0h tail, marker 'RX' at +3Ah (stock padding) and magic at +0ACh.
-//   InstrumentInfo 0x38 -> kInfoSize: +40h active count, +41h loaded count (stock +0Bh untouched, so
-//     every consumer outside the native loops keeps 6), +44h magic.
-// Loops: the stock functions are copied (platform/fncopy.h, tools/gen_fncopy.py) with their array
-// displacements moved to +40h/+60h and their count byte to +40h/+41h; their entries (GS* sites) run
-// the copy for a native GuitarStrings and the stock code otherwise.
-// Counts: loaded = 7 for a guitar (6 stock strings), else the stock count (bass 4); active = 7 while
-// the guitar shows the 7th string (N5's per-guitar 7-string rule, RsxrGs_Frame), else 6. Loaded-count
-// loops: bind, load, unload, transforms, entity pass, reset, InitColors, free (8). Active-count loops:
-// fade in/out, update, pluck, vibration, section dimming / next-note glow choice, headstock segment
-// colours. A guitar shows the 7th string by raising the count (string 6 un-culled, its ClipFade set to
-// the strings' fade state) and hides it by lowering it (string 6 and its ghost culled).
-//
-// Files: layout.cpp (the native layout, values in and out), hooks.cpp (owners: allocation, construction, the
-// InstrumentInfo registry), hooks_copies.cpp (the copied functions: building and entry dispatch), hooks_frame.cpp
-// (per frame: raise / lower the active count), hooks_game.cpp (calls into the game, attach point, atlas row),
-// hooks_stubs.cpp (naked stubs and the calls written into the copies), hooks_mid.cpp (mid-hook callbacks),
-// registration.cpp (the hook table, group Strings). Internal: hooks.h.
+// The guitar ctor 0x5925F0 allocates the larger objects at sites GSA1, GSC1 and GIA1.
+// GuitarStrings grows from 0x40 to kGsSize. The stock main[0..5] at +4 and ghost[0..5] at +0x1C stay valid
+// aliases. The native main[8] is at +0x40, ghost[8] at +0x60, glow[8] at +0x80 and the tail at +0xA0. The marker
+// 'RX' sits in stock padding at +0x3A and the magic at +0xAC.
+// InstrumentInfo grows from 0x38 to kInfoSize, with the active count at +0x40, the loaded count at +0x41 and the
+// magic at +0x44. The stock count at +0x0B holds the build count, 7 or 8 on an extended guitar and 5 or 6 on an
+// extended bass. RefreshBuildCounts caps it at 6 when the native strings are incomplete.
+// The stock loops are copied with their array offsets and count byte moved. Their GS* entry hooks run the copy for
+// a native GuitarStrings and the stock code otherwise.
+// A guitar loads all 8 strings, and its active count is the build count (6, 7 or 8). A bass loads and shows its build
+// count. Without the publication ports both counts follow the count at +0x0B.
 
 extern "C" {
-// g_rsxr_native_strings is declared in model/switches.h.
-// X_ALLOC, X_STRCTOR, X_SHAPE and the [neck] string7_line switch are defined and registered by string7, whose failure
-// group they belong to. They are declared here because the native strings use them.
+// string7 defines and registers these. They are declared here because the native strings use them.
 __declspec(dllexport) extern uintptr_t g_rsxr_fn_alloc;    // X_ALLOC   0x8F9D40 cdecl(size, 0)
 __declspec(dllexport) extern uintptr_t g_rsxr_fn_strctor;  // X_STRCTOR 0x598220 ESI=this, EAX=kind
 __declspec(dllexport) extern uintptr_t g_rsxr_fn_shape;    // X_SHAPE   0x5996A0 stdcall(obj, info, s)
-__declspec(dllexport) extern uintptr_t g_rsxr_string7_on;  // [neck] string7_line (read by N1, N12 and C)
+__declspec(dllexport) extern uintptr_t g_rsxr_string7_on;  // [neck] string7_line
 __declspec(dllexport) extern uintptr_t g_rsxr_fn_attach;   // X_ATTACH 0x594530 ECX = info, cdecl(s, &vec3) -> AL
-// Strings 6/7: [mode][string - 6][state 1 lit, 2 dimmed, 3 glow][rgb]; the glow entry is read by
-// Rsxr_CallIn_GlowColour (the lit / dimmed state colours come from the native colour matrix since GSCL went in 1.0).
+// Strings 6 and 7 as [mode][string - 6][state 1 lit, 2 dimmed, 3 glow][rgb]. Only the glow entry is still read,
+// by Rsxr_CallIn_GlowColour. The lit and dimmed colors come from the native color matrix.
 __declspec(dllexport) extern float g_rsxr_ns_rgb[2 * 2 * 3 * 3];
-// v_positionString of the 7th/8th strings' atlas row (main and ghost), for 0x541880 (GRM3).
+// The atlas row v_positionString of the seventh and eighth strings, for 0x541880 (GRM3).
 __declspec(dllexport) extern float g_rsxr_ns_v[2];
 
-// Called from the stubs (cdecl; none throws).
-// Entry dispatch of a copied function: 1 = run the native copy. kind = RsxrGsKind; reg = the
-// GuitarStrings register (or the renderer / context the kind names), a1/a2 = the first two stack
-// arguments.
+// Called from the stubs, cdecl, never throw. RsxrGs_Use returns 1 to run the native copy. reg is the GuitarStrings,
+// or the renderer or context the kind names. a1 and a2 are the first two stack arguments.
 __declspec(dllexport) int __cdecl RsxrGs_Use(uint32_t kind, uint8_t* reg, uint32_t a1, uint32_t a2);
-// GSC1: the native layout of a GuitarStrings the stock ctor just constructed (kGsSize while the switch is on; NULL:
-// nothing). Returns gs.
+// GSC1 gives a GuitarStrings the stock ctor just built the native layout. NULL does nothing. Returns gs.
 __declspec(dllexport) uint8_t* __cdecl RsxrGs_Construct(uint8_t* guitar, uint8_t* gs);
-// GIA1: an InstrumentInfo the guitar just allocated with kInfoSize (before its stock ctor).
+// GIA1, called for an InstrumentInfo allocated with kInfoSize, before its stock ctor.
 __declspec(dllexport) void __cdecl RsxrGs_InfoAllocated(uint8_t* info);
-// GIZ1: the free size of an InstrumentInfo (unregisters a native one).
+// GIZ1 returns the free size of an InstrumentInfo and unregisters a native one.
 __declspec(dllexport) uint32_t __cdecl RsxrGs_InfoFreeSize(uint8_t* info);
-// Registry membership precedes every InstrumentInfo tail read or publication write.
+// 1 for an InstrumentInfo with the native tail. Check it before you read the tail or write the publication to it. A
+// stock info ends at 0x38, so an unchecked access touches other memory.
 __declspec(dllexport) int __cdecl RsxrGs_InfoNative(const uint8_t* info);
-// Each loaded extra slot has an entity and the stock loaded-model flag (+50h).
+// Each loaded extra slot has an entity and the stock loaded-model flag at +0x50.
 __declspec(dllexport) int __cdecl RsxrGs_ExtraReady(uint8_t* guitar);
 __declspec(dllexport) int __cdecl RsxrGs_ExtraWhy(uint8_t* guitar);
-// The entry dispatch of the copied functions (the GS<xx> mid-hooks; string7's chord pluck calls the GSPK one, kind 10):
-// the address to continue at, the native copy or the trampoline (the stock entry bytes + a jump back).
-// hooks_copies.cpp.
+// Entry dispatch for the GS* mid-hooks and string7's chord pluck. Returns the native copy or the trampoline.
 __declspec(dllexport) uintptr_t __cdecl RsxrGs_Target(uint32_t kind, uint8_t* reg, uint32_t a1, uint32_t a2);
-// GRM1: how many main strings 0x541880 collects meshes for (renderer +4 = GuitarStrings).
+// GRM1, the number of main strings 0x541880 collects meshes for.
 __declspec(dllexport) uint32_t __cdecl RsxrGs_MeshCount(uint8_t* gs);
-// Rsxr_CallIn_HsLoaded / Rsxr_CallIn_HsSeg: the headstock segment colour handle of string s >= 6 (the
-// edited model's string_size_7 / _8, features/headstock/assetload.h), nullptr without one.
+// The headstock segment color handle of string s >= 6 from the edited model, or nullptr.
 __declspec(dllexport) uint8_t* __cdecl RsxrGs_SegHandle(uint8_t* guitar, uint32_t s);
-// Rsxr_CallIn_Attach (s >= 6): the attach point of an added string, extrapolated from strings 0 and 1
-// of the stock query. 1 = written.
+// The attach point of an added string, extrapolated from strings 0 and 1. Returns 1 when written.
 __declspec(dllexport) int __cdecl RsxrGs_AttachExt(uint8_t* info, uint32_t s, float* out);
-// PUBGA (every string) and Rsxr_CallIn_Attach (s >= 6) with a [neck] spacing_* setting for this instrument
-// (features/spacing): the stock answer (RsxrGs_AttachExt for added strings) scaled about the centre of the stock rows
-// to that spacing. -1 = no setting or a nested query (the caller answers as stock), else 0 / 1 like the stock query.
+// The stock attach point scaled about the center of the stock rows to the instrument's [neck] spacing_* setting.
+// Returns -1 with no setting, for a nested query or when one of its own attach queries fails, so the caller answers as
+// stock. Else 0 or 1 like the stock query.
 __declspec(dllexport) int __cdecl RsxrGs_AttachSpaced(uint8_t* info, uint32_t s, float* out);
-// Rsxr_CallIn_Shape (s >= 6; a bass: s 4 / 5), after the stock 0x5996A0: the added string's atlas row.
+// Sets the added string's atlas row after the stock 0x5996A0. Called for s >= 6, or 4 and 5 on a bass.
 __declspec(dllexport) void __cdecl RsxrGs_ShapeDone(uint8_t* obj, uint32_t s);
 }
 
@@ -105,37 +85,32 @@ enum RsxrGsKind : uint32_t {
 
 namespace rsxrgs {
 constexpr uint32_t kStockGsSize = 0x40;
-// Three [kStringCapacity] dword arrays after the stock 40h bytes (tools/gen_fncopy.py, the same formulas).
+// Three [kStringCapacity] dword arrays after the stock 0x40 bytes. tools/gen_fncopy.py uses the same formulas.
 constexpr uint32_t kMain = kStockGsSize;
 constexpr uint32_t kGhost = kMain + 4 * rsxr::kStringCapacity;
 constexpr uint32_t kGlow = kGhost + 4 * rsxr::kStringCapacity;
-constexpr uint32_t kTail = kGlow + 4 * rsxr::kStringCapacity;  // four u8 fields, named below
+constexpr uint32_t kTail = kGlow + 4 * rsxr::kStringCapacity;  // four u8 fields
 static_assert(rsxr::kStringCapacity != 8 || (kGhost == 0x60 && kGlow == 0x80 && kTail == 0xA0),
               "capacity 8 keeps the patched layout");
 static_assert(kGhost - kMain <= 0x80, "GSFR reads main at a disp8 below ghost");
-// Byte 0 has two uses, so it has two names. With the native publication FrameBuildCount keeps the number of strings
-// shown in it, and without it FrameWithoutPublication counts the frames since the publication was lost in it.
-constexpr uint32_t kTailUnwanted = kTail + 0;
-constexpr uint32_t kTailShown = kTail + 0;
+constexpr uint32_t kTailShown = kTail + 0;      // the count the last frame showed, 0 before the first
 constexpr uint32_t kTailLoadGen = kTail + 1;    // counts the loads of the added strings
-constexpr uint32_t kTailCulledGen = kTail + 2;  // the load generation the frame hooks last handled
-constexpr uint32_t kTailComplete = kTail + 3;   // 1 when every added string object was created
+constexpr uint32_t kTailCulledGen = kTail + 2;  // load generation the frame hooks last handled
+constexpr uint32_t kTailComplete = kTail + 3;   // 1 when every added string object exists
 constexpr uint32_t kGuitar = 0xA4;
 constexpr uint32_t kInfo = 0xA8;
 constexpr uint32_t kMagicOff = 0xAC;
 constexpr uint32_t kGsSize = 0xB0;
 constexpr uint32_t kGsFadedOut = 0x38;   // u8, non-zero once the stock strings faded out
 constexpr uint32_t kGsFadedIn = 0x39;    // u8, non-zero once the stock strings faded in
-constexpr uint32_t kMarkerOff = 0x3A;    // u16, stock padding between +39h and +3Ch
+constexpr uint32_t kMarkerOff = 0x3A;    // u16 in stock padding
 constexpr uint16_t kMarker = 0x5852;     // "RX"
 constexpr uint32_t kMagic = 0x47585352;  // "RSXG"
 constexpr int kCapacity = int(rsxr::kStringCapacity);
 constexpr int kStock = 6;
-constexpr int kLowerFrames = 45;  // frames without the 7th string before it is lowered (as the PegSet)
 constexpr uint32_t kStockInfoSize = 0x38;
-// InstrumentInfo perStringMode: u32 per string at +20h + 4 * string (the bend direction). The native tail continues
-// it to the capacity (mode[6] at +38h and mode[7] at +3Ch), then the counts and the magic (tools/gen_fncopy.py, the
-// same formulas).
+// InstrumentInfo perStringMode holds the bend direction as a u32 per string at +0x20. The native tail extends it to
+// the capacity, then holds the counts and the magic.
 constexpr uint32_t kInfoStringMode = 0x20;
 constexpr uint32_t kInfoActive = kInfoStringMode + 4 * rsxr::kStringCapacity;
 constexpr uint32_t kInfoLoaded = kInfoActive + 1;
@@ -146,51 +121,45 @@ static_assert(rsxr::kStringCapacity != 8 || (kInfoActive == 0x40 && kInfoLoaded 
 static_assert(kInfoLoaded < 0x80, "the relocated loops read the counts at a disp8");
 constexpr uint32_t kInfoMagic = 0x49585352;  // "RSXI"
 constexpr uint32_t kObjEntity = 0x04;        // string object: its scene entity, null while unloaded
-constexpr uint32_t kObjHighlight = 0x6D;     // string object: u8, the tuner's highlight (read by UpdateGlow 0x544261)
+constexpr uint32_t kObjHighlight = 0x6D;     // string object: u8, tuner highlight read by 0x544261
 constexpr uint32_t kObjLoaded = 0x50;        // string object: u8, non-zero once the string is loaded
 
 using rsxrmem::UncheckedField;
 
 using rsxrmem::UncheckedRead;
 
-// Layout checks (pure, layout.cpp). IsNative reads +3Ah first (inside the stock 0x40 bytes), then the magic.
 bool IsNative(const uint8_t* gs);
 
 inline uint8_t* Child(const uint8_t* gs, int s, bool ghost) {
     return *reinterpret_cast<uint8_t* const*>(gs + (ghost ? kGhost : kMain) + 4 * s);
 }
 
-// The stock ctor's layout -> the native one, given the two added objects of each kind (pure): arrays
-// filled (prefix aliases kept), glow zeroed, tail, marker and magic.
+// Turns the stock ctor's layout into the native one, given the two added objects of each kind.
 void InitTail(uint8_t* gs, uint8_t* guitar, uint8_t* info, uint8_t* const extraMain[2], uint8_t* const extraGhost[2]);
-// The counts the native loops run (pure): loaded = 7 for a 6-string instrument (with the 7th string
-// line on), else the stock count; active = clamp(active, stock count .. loaded).
+// Sets the loaded and active counts from the build count at +0x0B. A guitar loads all 8 strings, a bass its build
+// count.
 void RefreshCounts(uint8_t* info);
 
-// The attach point of added string s (6: 7th, 7: 8th) from strings 0 and 1 (pure): a0 + (s - 5) * (a0 - a1),
-// the next slot of the stock row (the spacing of strings 0/1 continues). The headstock segment
-// string_size_7 ends at this point (the edited model's pitch is the same), so the 7th neck string
-// and its segment meet like strings 0-5 (tools/tests/test_nutjoint.py).
-// The stock attach-point count of an InstrumentInfo's instrument (+0: 2 = bass): Rnd_GetStringAttachPoint 0x594530
-// answers strings below it from the skeleton's stringattachpoints (4 for bass, CONFIRMED crash
-// data/tests/bass-native/crash1.mdmp: bass string 4 read a missing entry); added strings extrapolate.
+// Rnd_GetStringAttachPoint 0x594530 answers strings below this count from the skeleton, and added strings
+// extrapolate. A bass has 4. CONFIRMED by a crash where bass string 4 read a missing entry.
 inline uint32_t StockAttachCount(const uint8_t* info) {
     return rsxr::StockStrings(info && rsxr::IsBassKind(info[rsxr::kInfoKind]));
 }
 
-// Extended bass: the stock strings string `s` (4 low B, 5 high C) continues from, near then far: 4 below E from 0 / 1,
-// 5 above G from 3 / 2 (one string spacing further: near + (near - far)).
+// The near and far stock strings an extended bass string continues from. The low B uses 0 and 1, the high C 3 and 2.
 inline void BassAttachRows(uint32_t s, uint32_t* nearRow, uint32_t* farRow) {
     *nearRow = rsxr::kBassNeighbour[s == 4 ? 4 : 5];
     *farRow = *nearRow == 0 ? 1u : 2u;
 }
 
-// Extended bass: the atlas row (v_positionString) of string 4 (low B: the E's, 0.0) and 5 (high C: the G's, 0.3); the
-// stock bass rows are 0.0 / 0.1 / 0.2 / 0.3 (CONFIRMED Rnd_VPositionBass 0x1199D8C, float[4]).
+// The atlas row of an extended bass string. The low B reuses the E row and the high C the G row.
+// CONFIRMED: Rnd_VPositionBass 0x1199D8C holds 0.0, 0.1, 0.2 and 0.3.
 inline float BassStringRow(uint32_t s) {
     return s == 4 ? 0.0f : 0.3f;
 }
 
+// a0 + (s - 5) * (a0 - a1) continues the spacing of strings 0 and 1. The headstock segment string_size_7 ends at
+// this point, so the neck string and its segment meet like the stock ones.
 inline void ExtrapolateAttach(const float a0[3], const float a1[3], uint32_t s, float out[3]) {
     const float k = float(int(s) - 5);
 
@@ -200,32 +169,24 @@ inline void ExtrapolateAttach(const float a0[3], const float a1[3], uint32_t s, 
 }
 }  // namespace rsxrgs
 
-// From N5 (Rsxr_GuitarFrame) every frame on the game thread, for a native GuitarStrings. With native_publish the
-// guitar shows the string count it was built with (C-lite). Without it no string is added and the stock look stays.
-// Returns false when the GuitarStrings are not native.
+// Called by N5 every frame. With native publication the guitar shows its build count. False when not native.
 bool RsxrGs_Frame(uint8_t* guitar, uint8_t* gs);
-// String s (>= 6) of a native GuitarStrings if it is active, has its model and shader params; else
-// nullptr. ghost: the ghost string.
+// String s >= 6 if it is active and has its model and shader params, else nullptr.
 uint8_t* RsxrGs_Active(uint8_t* gs, int s, bool ghost);
-// At startup, before any site is patched: the native strings switch goes on (mandatory since 1.0; the copy check in
-// RsxrGs_Prepare may still turn it off).
+// Turns native strings on at startup. RsxrGs_Prepare may still turn them off.
 void RsxrGs_Configure();
-// Startup (before any site is written): builds the copies; false = native strings off (logged).
 bool RsxrGs_BuildCopies();
-// Startup, before any site is written: builds the copies (RsxrGs_BuildCopies) when native strings are on; a copy that
-// differs from the generated one turns native strings off.
+// Builds the copies before any site is written. A copy that differs from the generated one turns native strings off.
 void RsxrGs_Prepare();
 
 struct RsxrGsStats {
-    int native, active7, raised, lowered;
+    int native;  // native GuitarStrings alive now
 };
 
 void RsxrGs_Stats(RsxrGsStats* out);
 
-// The feature's hooks (registration.cpp), consumed by src/registry.cpp.
 struct RsxrHookTable;
 extern const RsxrHookTable kRsxrStringsHooks;
 
-// Called when the native GuitarStrings `gs` are freed, so that the per-guitar state of other features is dropped. The
-// pointer is set in src/registry.cpp, so this feature does not include theirs.
+// Called when a native GuitarStrings is freed, so other features drop their per-guitar state. Set by src/registry.cpp.
 extern void(__cdecl* const kRsxrGsFreed)(void* gs);

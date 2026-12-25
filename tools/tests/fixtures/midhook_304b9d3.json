@@ -160,11 +160,6 @@
     ],
     "source": "304b9d3"
   },
-  "Rsxr_Call_PubWireCount": {
-    "hex": "51 8b 0f 8b 49 24 0f b6 49 0b 89 4d 08 59 c3",
-    "fixups": [],
-    "source": "304b9d3"
-  },
   "Rsxr_Call_PubChordTail": {
     "hex": "60 ff 75 c4 ff 75 bc 8d 85 6c ff ff ff 50 e8 ed fb ff ff 83 c4 0c 61 c3",
     "fixups": [

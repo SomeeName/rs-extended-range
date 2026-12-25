@@ -130,7 +130,7 @@ Point the tool at an installed `ffdec.jar`. This tool does not bundle or downloa
 Set-Location tools\gfxpatch
 uv run python gfxpatch.py `
   --input "$env:USERPROFILE\Desktop\rocksmith-assets\static.psarc\gfxassets" `
-  --output "$env:USERPROFILE\Desktop\rocksmith-assets\edited\gfx" `
+  --output "$env:USERPROFILE\Desktop\rocksmith-assets\edited2\gfx" `
   --ffdec '<path to>\ffdec.jar' `
   --java '<path to>\java.exe'
 ```
@@ -155,16 +155,14 @@ ignores them.
 ```powershell
 uv run python -m unittest -q
 node verify_layout.cjs `
-  "$env:USERPROFILE\Desktop\rocksmith-assets\edited\gfx\gfxpatch-report.json" `
+  "$env:USERPROFILE\Desktop\rocksmith-assets\edited2\gfx\gfxpatch-report.json" `
   '.work\layout-preview.svg'
 ```
 
 You need Node only for the optional offline drawing harness, not for patching.
-`verification.json` contains the final input/output hashes, the changed tag indices,
-the test counts and the evidence location from this task's audited run.
 
 The harness runs the **re-decompiled** drawing methods with MovieClip,
-TextFormat and Color stubs. **CONFIRMED in that harness:** 606 scenarios pass
+TextFormat and Color stubs. **CONFIRMED in that harness:** 630 scenarios pass
 across the three classes. They include:
 
 - stock-six snapshot equivalence at init and update

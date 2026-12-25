@@ -1,5 +1,5 @@
 """Old-vs-new equivalence of the wrappers converted from naked stubs to Wrap-placement mid-hooks (ARCHITECTURE.md
-section 15 "Wrap placement"; stubs frozen at b72bc52, tools/tests/fixtures/midhook_b72bc52.json). What is compared:
+section 14 "Wrap placement"; stubs frozen at b72bc52, tools/tests/fixtures/midhook_b72bc52.json). What is compared:
 midhook_oracle.py. Every case runs under 3 incoming EFLAGS patterns and 2 stack alignments; every run starts at the
 hook (old stub / new entry; the stock run at the callee or the site's original bytes) with [esp] = the game's return
 address (RET_AT for the function entries F1, TJ, TU, TN). The callees are replaced by short stand-ins that

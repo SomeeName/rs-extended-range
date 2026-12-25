@@ -57,11 +57,9 @@ constexpr std::array<Form, 256> OneByteForms() {
     t[0xf6] = Op(Modrm | Imm8, 1);         // TEST r/m8,imm8 (/0)
     t[0xf7] = Op(Modrm | ImmV, 1);         // TEST r/m,imm (/0)
     t[0xfe] = Op(Modrm, 3);                // INC/DEC r/m8 (/0 /1)
-    // x87 D9 memory forms FLD(0) FST(2) FSTP(3) FLDCW(5) FNSTCW(7) (CMUV 00518BC0 stores with FST). Register forms,
-    // FLDENV/FNSTENV(4,6) and the reserved /1 stay rejected.
+    // x87 D9 memory forms FLD, FST, FSTP, FLDCW, FNSTCW. CMUV 0x518BC0 stores with FST. Other D9 forms stay rejected.
     t[0xd9] = Op(Modrm | MemOnly | No66, 0xad);
-    // x87 D8 memory form FCOMP m32 (/3; W 005B2DDE compares with a constant): a memory operand is position
-    // independent in 32-bit code. The other D8 forms stay rejected.
+    // x87 D8 FCOMP m32 (/3). W 0x5B2DDE compares with a constant. Other D8 forms stay rejected.
     t[0xd8] = Op(Modrm | MemOnly | No66, 0x08);
 
     return t;
@@ -78,7 +76,7 @@ constexpr Form TwoByteForm(uint8_t op) {
     return op >= 0x90 && op <= 0x9f ? Op(Modrm | No66, 1) : Form{};
 }
 
-// Relative CALL/JMP/Jcc and RET, without prefixes; false when the bytes are none of them (or cut).
+// Relative CALL/JMP/Jcc and RET without prefixes. False for anything else or cut bytes.
 bool DecodeTransfer(const uint8_t* p, size_t n, Instruction& d) {
     const uint8_t op = p[0];
     const bool shortJcc = op >= 0x70 && op <= 0x7f;
@@ -90,7 +88,7 @@ bool DecodeTransfer(const uint8_t* p, size_t n, Instruction& d) {
         }
 
         d.op = op;
-        d.ret = true;  // RET / RET imm16: position independent; only valid as the LAST stolen instruction
+        d.ret = true;  // position independent, valid only as the last stolen instruction
         d.size = d.emitted = op == 0xc2 ? 3 : 1;
         return true;
     }
@@ -152,9 +150,8 @@ uint32_t RsxrMidDecode::ReadDword(const uint8_t* p) {
     return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
 }
 
-// Deliberate whitelist, not a general disassembler: the forms above, optionally behind one operand-size prefix 66
-// (not on transfers, x87 or SETcc). No other prefix, LOOP/JCXZ, far or indirect transfers, environment-save or
-// EIP-observing instructions.
+// A deliberate whitelist, not a general disassembler. One 66 prefix is allowed except on transfers, x87 and SETcc.
+// No other prefix, LOOP/JCXZ, far or indirect transfers, or instructions that save the environment or read EIP.
 bool RsxrMidDecode::Decode(const uint8_t* p, size_t n, Instruction& d) {
     if (!n) {
         return false;

@@ -1,15 +1,6 @@
-// Mid-hooks of the native N-slot GuitarStrings (strings.h, issue #18 stage 4): the entry dispatch of the 16 copied
-// functions and the renderer's mesh collection.
-//   GS<xx> entries   the stock function runs as a native copy (gen_fncopy.py) for a native GuitarStrings, the stock
-//                    code otherwise: RsxrGs_Target(kind, the GuitarStrings at the entry or 0, [esp+4], [esp+8]) answers
-//                    the copy or the trampoline (the stock entry bytes + a jump back); every register and the entry
-//                    stack stay as the game left them
-//   GRM1 GRM2        Rnd_StringRenderer_Setup 0x541880: main-string countdown 6 -> loaded count; main string from the
-//                    native array
-// Full mode (a few calls per frame and guitar; the dispatch logs and guards with SEH), converted from naked stubs
-// (behaviour frozen by tools/tests/test_midhook_features.py). Entry flags are dead (a call
-// boundary) and the old stubs left the helper's; GRM1 / GRM2 left theirs where the next instruction rewrites them
-// (contracts "dead" / "free").
+// Entry hooks of the 16 copied GuitarStrings functions, and the renderer's mesh collection. Each GS* entry jumps to
+// the native copy for a native GuitarStrings, else to the trampoline. GRM1 and GRM2 in Rnd_StringRenderer_Setup
+// 0x541880 collect the loaded count of main strings. Full mode, because the dispatch logs and uses SEH.
 #include "features/strings/hooks.h"
 #include "platform/midhook.h"
 #include <cstdint>
@@ -20,7 +11,6 @@ using RsxrMid::Dword;
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_resume_GRM1 = 0, g_rsxr_resume_GRM2 = 0;
 
 namespace {
-// Where the GuitarStrings is at a copied function's entry.
 enum class Obj : uint8_t { Eax, Edi, Esi, Arg1, None };
 
 void Entry(Context& c, uint32_t kind, Obj where) {
@@ -48,7 +38,7 @@ void Entry(Context& c, uint32_t kind, Obj where) {
 }
 }  // namespace
 
-// ID, kind (index into RsxrGsKind), where the GuitarStrings is at the entry, the stock function.
+// ID, kind, where the GuitarStrings is at the entry.
 #define RSXR_GS_ENTRY(ID, KIND, WHERE)                                                                                 \
     extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_##ID(Context& c) {                                          \
         Entry(c, KIND, Obj::WHERE);                                                                                    \
@@ -71,8 +61,7 @@ RSXR_GS_ENTRY(GSGL, 14, None)  // Rnd_StringRenderer_UpdateGlow 0x5441A0 (stack 
 RSXR_GS_ENTRY(GSHC, 15, None)  // headstock segment colours 0x58E4F0 (stack headstock, guitar)
 #undef RSXR_GS_ENTRY
 
-// GRM1 - 0x541D44 `mov dword [ebp-14h],6` (the main-string mesh countdown; [ebp+8] = renderer, +4 = GuitarStrings): the
-// loaded count of a native GuitarStrings (7 for a guitar), else 6.
+// GRM1 hooks 0x541D44 `mov dword [ebp-0x14],6`, the main-string mesh countdown, and stores the loaded count instead.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GRM1(Context& c) {
     const uint32_t gs = Dword(Dword(c.ebp + 8) + 4);
 
@@ -80,8 +69,7 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GRM1(Context& c) {
     c.jump = static_cast<uint32_t>(g_rsxr_resume_GRM1);
 }
 
-// GRM2 - 0x541D54 `mov eax,[ecx+eax+4]; mov eax,[eax+4]` (EAX = GuitarStrings, ECX = 4*s): main[s] from the native
-// array (+40h) of a native GuitarStrings; its entity.
+// GRM2 hooks 0x541D54, which loads main[s] with EAX = GuitarStrings and ECX = 4*s. A native one reads the native array.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GRM2(Context& c) {
     const bool native = rsxrgs::IsNative(RsxrMid::Ptr(c.eax));
     const uint32_t main = Dword(c.ecx + c.eax + (native ? rsxrgs::kMain : 0x04u));

@@ -1,6 +1,4 @@
-// The fret bars' game glue (frets.h): F1 / F2 re-place and scale the bars of a guitar built with 7/8 strings, the
-// highway floor, the IN1 inlays and the chord-frame geometry B2 reads. The logic it calls is frets.cpp, its log
-// lines are hooks_log.cpp.
+// Fret bar game glue for F1, F2, IN1, the highway floor and the chord-frame geometry B2 reads.
 #include "features/frets/hooks.h"
 #include "features/frets/state.h"
 #include "features/scene/scene.h"
@@ -19,14 +17,12 @@
 #include <intrin.h>
 #include <iterator>
 
-// No Win32 calls, no C++ exception frames on the path a stock song takes (no guitar wants 7
-// strings): the emulator test runs F1 that way. Game functions are never called while the table
-// lock is held. Logging sits in noinline helpers reached only on 7-string events or once per song.
+// The path a stock song takes has no Win32 calls and no C++ exception frames, since the emulator test runs F1 that
+// way. Game functions are never called while the table lock is held. Logging sits in noinline helpers.
 
 extern "C" {
 __declspec(dllexport) uintptr_t g_rsxr_fn_setscale = 0;
 __declspec(dllexport) uintptr_t g_rsxr_frets_on = 1;
-__declspec(dllexport) float g_rsxr_fret_halflen = rsxrfrets::kDefaultHalfLen;
 }
 
 namespace rsxrfretglue {
@@ -69,10 +65,7 @@ bool Attach(uint8_t* guitar, const float** a0, const float** a1, const float** w
     return true;
 }
 
-// The bars are laid out for the string count the guitar was built with (InstrumentInfo +0Bh), which never changes
-// during the guitar's life. The lanes below the stock low string: 1 on a 7-string, 2 on an 8-string guitar, 1 on a
-// bass built with 5 / 6 strings (the low B), else 0. A 6-string bass's high C lies beyond the G at the other end
-// (FarLanes).
+// Lanes below the stock low string, from the built string count at InstrumentInfo +0x0B, fixed for the guitar's life.
 int ExtraLanes(const uint8_t* guitar) {
     const uint8_t* info = rsxr::GuitarInfo(guitar);
 
@@ -88,7 +81,7 @@ int ExtraLanes(const uint8_t* guitar) {
     return rsxr::IsExtendedGuitar(count) ? int(count) - int(rsxr::StockStrings(false)) : 0;
 }
 
-// A bass's stock far string is the G (3), a guitar's string 5; a 6-string bass has its high C one lane beyond it.
+// A bass's stock far string is the G (3), a guitar's string 5. A 6-string bass has its high C one lane beyond it.
 int StockFar(const uint8_t* guitar) {
     const uint8_t* info = rsxr::GuitarInfo(guitar);
 
@@ -104,6 +97,7 @@ int FarLanes(const uint8_t* guitar) {
 }
 
 int FloorOffset(uint8_t* guitar, uint8_t* grid, float out[3]) {
+    out[0] = out[1] = out[2] = 0.0f;
     if (!g_rsxr_frets_on || !guitar) {
         return 0;
     }
@@ -127,7 +121,21 @@ int FloorOffset(uint8_t* guitar, uint8_t* grid, float out[3]) {
             return -1;
         }
 
-        return FloorMove(p0, p1, floor, lanes, StockFar(guitar), FarLanes(guitar), out);
+        const int stockFar = StockFar(guitar);
+        const float k = RsxrSpacing_Factor(rsxr::GuitarInfo(guitar));
+        float scaled[3] = {}, lanesOut[3] = {};
+
+        if (k != 1.0f) {
+            ScaleWithStrings(p0, p1, stockFar, k, floor, scaled);
+        }
+
+        const int moved = FloorMove(p0, p1, floor, lanes, stockFar, FarLanes(guitar), lanesOut);
+
+        for (int i = 0; i < 3 && moved >= 0; ++i) {
+            out[i] = lanesOut[i] + scaled[i];
+        }
+
+        return moved;
     } __except (Rsxr_FaultFilter(GetExceptionCode())) {
         return -1;
     }
@@ -162,7 +170,7 @@ GuitarState* FindOrAdd(uint8_t* guitar) {  // caller holds the lock
         return s;
     }
 
-    return &g_state.guitars.Put(guitar, GuitarState{false, -1, 0.0f, 0});
+    return &g_state.guitars.Put(guitar, GuitarState{false, -1, 0});
 }
 
 bool IsExtended(const uint8_t* guitar) {
@@ -178,8 +186,7 @@ void Midpoint(uint8_t* bar, float out[3]) {  // the stock translation of 0x58FB2
     }
 }
 
-// Each of the first `bars` bars that has an entity: its stock midpoint + `shift`, uniform `scale`. The first bar's
-// stock and new midpoint go to mid0 / new0 when given. Returns the bars set.
+// Moves each bar with an entity to its stock midpoint plus `shift` and scales it. Returns the bars set.
 int PlaceBars(uint8_t* grid, int bars, const float shift[3], float scale, float* mid0, float* new0) {
     int set = 0;
 
@@ -212,8 +219,7 @@ int PlaceBars(uint8_t* grid, int bars, const float shift[3], float scale, float*
     return set;
 }
 
-// Re-place and scale every bar of `guitar` (F1 right after the stock body, F2 on a change). Returns
-// the number of bars set; 0 = nothing to do yet (no bars / strings loaded).
+// Re-places and scales every bar of `guitar`. Returns the bars set, 0 while bars or strings are not loaded.
 int Apply(uint8_t* guitar, uint8_t* grid, const char* by, bool f1) {
     if (!g_rsxr_fn_setpos || !g_rsxr_fn_setscale || !grid) {
         return 0;
@@ -237,15 +243,14 @@ int Apply(uint8_t* guitar, uint8_t* grid, const char* by, bool f1) {
                         reinterpret_cast<const float*>(bar0 + kBarBLocal)[i]);
     }
 
-    // [neck] spacing_*: the strings were scaled by k about the string-axis origin (features/spacing); the stock bar
-    // mesh was not. Scale its midpoint and half length the same way first, so its margin beyond the outer strings
-    // stays the stock one, and fold k into the result.
+    // [neck] spacing_* scaled the strings by k, but not the bar mesh. Scale the midpoint and half length the same way
+    // first, so the margin is k times the stock one, and fold k into the result.
     const float k = RsxrSpacing_Factor(rsxr::GuitarInfo(guitar));
-    const float halfLen = g_rsxr_fret_halflen * k;
+    const float halfLen = kHalfLen * k;
     float shift0[3] = {};
 
     if (k != 1.0f) {
-        rsxrfrets::ScaleBarMid(a0, a1, k, m0, shift0);
+        ScaleWithStrings(a0, a1, StockFar(guitar), k, m0, shift0);
     }
 
     if (!Compute(a0, a1, m0, halfLen, ExtraLanes(guitar), &x, StockFar(guitar), FarLanes(guitar))) {
@@ -272,18 +277,7 @@ int Apply(uint8_t* guitar, uint8_t* grid, const char* by, bool f1) {
     return set;
 }
 
-int Restore(uint8_t* guitar, uint8_t* grid) {
-    if (!g_rsxr_fn_setpos || !g_rsxr_fn_setscale || !grid) {
-        return 0;
-    }
-
-    constexpr float kNoShift[3] = {};
-
-    return PlaceBars(grid, BarCount(guitar), kNoShift, 1.0f, nullptr, nullptr);
-}
-
-// Apply / Restore for the per-frame driver (N5), SEH-guarded like FRG1 / FRG2: the guitar's grid, bars and attach
-// points are game memory; a fault counts as no bar set.
+// SEH-guarded because the grid, bars and attach points are game memory. A fault counts as no bar set.
 int GuardedApply(uint8_t* guitar, uint8_t* grid, const char* by) {
     __try {
         return Apply(guitar, grid, by, false);
@@ -292,20 +286,11 @@ int GuardedApply(uint8_t* guitar, uint8_t* grid, const char* by) {
     }
 }
 
-int GuardedRestore(uint8_t* guitar, uint8_t* grid) {
-    __try {
-        return Restore(guitar, grid);
-    } __except (Rsxr_FaultFilter(GetExceptionCode())) {
-        return 0;
-    }
-}
-
-// The floor (frets.h): 0x58FB20 has just written every bar's world ends from the locators (+the guitar offset);
-// they stay as set here until its next run, so every reader this frame sees one floor.
+// Runs right after 0x58FB20 rewrote the world ends, so every reader this frame sees one floor.
 int ShiftFloor(uint8_t* guitar, uint8_t* grid) {
     float shift[3];
     const int moved = FloorOffset(guitar, grid, shift);
-    if (moved <= 0) {
+    if (shift[0] == 0.0f && shift[1] == 0.0f && shift[2] == 0.0f) {
         return moved;
     }
 
@@ -365,14 +350,12 @@ extern "C" void __cdecl Rsxr_InlaysAfter(uint8_t* guitar, uint8_t* inlays) {
     }
 
     float p[3];
-    // The frame's placement, which 0x59BA80 gives the inlay entity (its root's world translation: (1,1,1) in a song,
-    // (0,0,-1000) in the tuner, the frame root has no parent transform).
+    // The frame placement that 0x59BA80 gives the inlay entity, (1,1,1) in a song and (0,0,-1000) in the tuner.
     if (!Rsxr_SafeCopyZero(p, froot + 0xA4, sizeof p)) {
         return;
     }
 
-    // The centre moves half a spacing per added low lane and back half a spacing per added far lane (a 6-string
-    // bass: low B and high C, centre unchanged; an 8-string: one full spacing).
+    // The centre moves half a spacing per added low lane and back half a spacing per added far lane.
     const int net = ExtraLanes(guitar) - FarLanes(guitar);
     const float k = 0.5f * float(net);
 
@@ -387,7 +370,6 @@ extern "C" void __cdecl Rsxr_InlaysAfter(uint8_t* guitar, uint8_t* inlays) {
 }
 
 namespace {
-// F1's Apply + ShiftFloor, SEH-guarded like GuardedApply (game memory; a fault counts as no bar set).
 int GuardedF1(uint8_t* guitar, uint8_t* grid) {
     __try {
         const int set = Apply(guitar, grid, "F1 (after Rnd_FretBars_ApplyTransforms 0x58FB20)", true);
@@ -405,18 +387,16 @@ extern "C" void __cdecl Rsxr_FretsAfterApply(uint8_t* grid) {
         return;
     }
 
-    uint8_t* guitar = UncheckedField<uint8_t*>(grid, 0);  // 0x58FB2B: [grid] = the Rnd_Guitar (+24h info)
+    uint8_t* guitar = UncheckedField<uint8_t*>(grid, 0);  // 0x58FB2B: [grid] = Rnd_Guitar, info at +0x24
     if (!IsExtended(guitar)) {
-        return;  // every guitar built with 6 strings / bass
+        return;
     }
 
     // The stock transform just replaced the world ends, even if the earlier apply had succeeded.
     Lock();
     GuitarState* reset = FindOrAdd(guitar);
 
-    if (g_rsxr_frets_on) {
-        reset->applied = false;
-    }
+    reset->applied = false;
     reset->floorMoved = -1;
     Unlock();
     if (!g_rsxr_frets_on) {
@@ -432,47 +412,23 @@ extern "C" void __cdecl Rsxr_FretsAfterApply(uint8_t* grid) {
     GuitarState* s = FindOrAdd(guitar);
 
     s->applied = true;
-    s->halfLen = g_rsxr_fret_halflen;
     if (!s->verify) {
         s->verify = kVerifyFrames;
     }
     Unlock();
 }
 
-void RsxrFrets_Frame(uint8_t* guitar, bool want) {
-    if (!guitar) {
+void RsxrFrets_Frame(uint8_t* guitar, bool extended) {
+    if (!guitar || !extended || !g_rsxr_frets_on) {
         return;
     }
 
-    // fret_extend is live (overlay): switched off, an applied guitar is restored below and nothing
-    // else is touched; a guitar without a GuitarState returns here as before.
-    const bool on = g_rsxr_frets_on != 0;
-
-    want = want && on;
     uint8_t* grid = UncheckedField<uint8_t*>(guitar, kGuitarGrid);
 
     Lock();
-    GuitarState* s = FindGuitar(guitar);
-
-    if (!on && !(s && s->applied)) {
-        Unlock();
-        return;
-    }
-
-    if (!s && want) {
-        s = FindOrAdd(guitar);
-    }
-
-    if (!s) {
-        Unlock();
-        return;  // a guitar built with 6 strings / bass: nothing to do
-    }
-
-    // fret_halflen changed while applied (overlay): apply again (Apply starts from the stock midpoints).
-    const bool reapply = s->applied && want && s->halfLen != g_rsxr_fret_halflen;
-    const bool applied = s->applied && !reapply;
-    const bool recoverFloor = want && s->floorMoved < 0;
-
+    GuitarState* s = FindOrAdd(guitar);
+    const bool applied = s->applied;
+    const bool recoverFloor = s->floorMoved < 0;
     int verify = 0;
 
     if (s->verify > 0) {
@@ -480,38 +436,16 @@ void RsxrFrets_Frame(uint8_t* guitar, bool want) {
     }
     Unlock();
 
-    if (want && !applied) {
-        // F1 did not (or could not yet: no attach points) place the bars after the guitar's last ApplyTransforms.
-        const int set =
-            GuardedApply(guitar, grid, reapply ? "F2 (fret_halflen changed)" : "F2 (N5: guitar built with 7 strings)");
-
-        if (reapply) {
-            RsxrLog("frets: %d bars re-applied with fret_halflen=%.3f (overlay)", set, double(g_rsxr_fret_halflen));
-        }
-
-        if (set) {
-            Lock();
-
-            if (GuitarState* f = FindGuitar(guitar)) {
-                f->applied = true;
-                f->halfLen = g_rsxr_fret_halflen;
-                f->verify = kVerifyFrames;
-            }
-
-            Unlock();
-        }
-    } else if (!want && applied) {
-        const int set = GuardedRestore(guitar, grid);
-
+    // F1 has not placed the bars since the guitar's last ApplyTransforms, maybe for lack of attach points.
+    if (!applied && GuardedApply(guitar, grid, "F2 (N5)")) {
         Lock();
 
         if (GuitarState* f = FindGuitar(guitar)) {
-            f->applied = false;
-            f->verify = 0;
+            f->applied = true;
+            f->verify = kVerifyFrames;
         }
 
         Unlock();
-        LogRestore(guitar, set);
     }
 
     if (recoverFloor) {
@@ -519,7 +453,7 @@ void RsxrFrets_Frame(uint8_t* guitar, bool want) {
     }
 
     if (verify && RsxrLog_Once(&g_state.logVerify)) {
-        LogReadBack("read-back (7-string)", guitar, grid);
+        LogReadBack("read-back", guitar, grid);
     }
 }
 
@@ -562,12 +496,23 @@ bool ChordFrameRaw(const uint8_t* guitar, int top, rsxrfrets::FrameFit* out) {
         return false;
     }
 
-    const float* b = reinterpret_cast<const float*>(Bar(grid, 0) + kBarBLocal);
-    const int moved = rsxrfretglue::FloorMoved(guitar);
+    const float* stock = reinterpret_cast<const float*>(Bar(grid, 0) + kBarBLocal);
+    const int moved = std::max(rsxrfretglue::FloorMoved(guitar), 0);
+    const float k = RsxrSpacing_Factor(rsxr::GuitarInfo(guitar));
+    float b[3] = {stock[0], stock[1], stock[2]}, step[3];
+
+    if (k != 1.0f) {
+        ScaleWithStrings(a0, a1, StockFar(g), k, b, step);
+    }
+
     const bool ok = rsxrfrets::ChordFrame(a0, a1, b, moved, top, out, StockFar(g), FarLanes(g));
 
+    if (ok) {
+        out->scale *= k;  // the frame model keeps its stock height, which ChordFrame took as scaled with the strings
+    }
+
     for (int i = 0; i < 3; ++i) {
-        out->bLocal[i] = b[i];
+        out->bLocal[i] = stock[i];
         out->bWorld[i] = reinterpret_cast<const float*>(Bar(grid, 0) + kBarBWorld)[i];
         out->a0[i] = a0[i];
     }
@@ -579,7 +524,7 @@ bool ChordFrameRaw(const uint8_t* guitar, int top, rsxrfrets::FrameFit* out) {
 int rsxrfretglue::FloorMoved(const uint8_t* guitar) {
     Lock();
     const GuitarState* s = FindGuitar(guitar);
-    const int moved = s && s->floorMoved > 0 ? s->floorMoved : 0;
+    const int moved = s ? s->floorMoved : -1;
 
     Unlock();
 
@@ -598,7 +543,6 @@ bool RsxrFrets_ChordFrame(const uint8_t* guitar, int top, rsxrfrets::FrameFit* o
     }
 }
 
-// Per song: the logs, and the glow bars FRG2 has not scaled yet (hooks_glow.cpp).
 void RsxrFrets_ResetLog() {
     rsxrfretglue::ResetGlow();
     _InterlockedExchange(&g_state.logApply, 0);

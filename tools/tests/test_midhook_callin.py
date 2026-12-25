@@ -19,7 +19,7 @@ from unicorn.x86_const import (
     UC_X86_REG_ESI,
 )
 
-from callin_oracle import Case, Spec, check, flags_dead, matrix
+from callin_oracle import Case, Spec, check, flags_dead, machine_of, matrix
 from emu_harness import CALLINS, DATA, DLL, SNAPSHOT, Emu
 from game_requirements import requires_emu
 
@@ -147,13 +147,13 @@ register(
         ),
         *(
             Case(
-                f"s{s}-seg{bool(h)}",
+                f"s{s}-seg{h:x}",
                 regs={UC_X86_REG_ECX: s, UC_X86_REG_ESI: D, UC_X86_REG_EDI: D + 0x200},
                 rets={"RsxrGs_SegHandle": h},
                 stock=False,
             )
             for s in (6, 7)
-            for h in (0, D + 0x500, 0x80000000)
+            for h in (0, D + 0x500, 0x80000000)  # a handle with the sign bit set is loaded too
         ),
     ],
 )
@@ -175,7 +175,7 @@ register(
         ),
         *(
             Case(
-                f"s{s}-seg{bool(h)}",
+                f"s{s}-seg{h:x}",
                 regs={UC_X86_REG_ECX: s, UC_X86_REG_ESI: D, UC_X86_REG_EDI: D + 0x200},
                 rets={"RsxrGs_SegHandle": h},
                 stock=False,
@@ -250,11 +250,11 @@ def test_callin_matches_the_stock_bytes_on_six_strings(name, case_id):
 
 @pytest.mark.parametrize("case_id", ["unregistered", "other-vector", "past-count"])
 def test_tp2_callin_failure_returns_an_empty_widened_template(case_id):
-    from callin_oracle import FLAG_PATTERNS, Machine, diff
+    from callin_oracle import FLAG_PATTERNS, diff
 
     spec, cases = SPECS["TP2"]
     case = next(c for c in cases if c.id == case_id)
-    machine = MACHINES.setdefault("TP2", Machine(spec))
+    machine = machine_of(MACHINES, spec)
     got = machine.run("new", case, FLAG_PATTERNS[0], 0)
     pointer = got["regs"]["edi"]
     raw = machine.emu.read(pointer, 0x80)
@@ -272,13 +272,13 @@ def test_dead_flags_are_dead_at_the_stock_continuation(name):
 
 def test_every_native_case_differs_from_stock():
     """The cases marked not-stock exercise the native path: the new run differs from the stock bytes."""
-    from callin_oracle import FLAG_PATTERNS, Machine, diff
+    from callin_oracle import FLAG_PATTERNS, diff
 
     compared = 0
     for name, (spec, cases) in SPECS.items():
         if spec.name == "GlowSetup":
             continue  # no stock reference (its neighbour edits are NOPs)
-        machine = MACHINES.setdefault(name, Machine(spec))
+        machine = machine_of(MACHINES, spec)
         for case in (c for c in cases if not c.stock):
             got = machine.run("new", case, FLAG_PATTERNS[0], 0)
             try:

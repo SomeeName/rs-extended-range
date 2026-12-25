@@ -1,5 +1,5 @@
-// RSMods' own note ramps: painted in place at their first bind (grey rows and rainbow rows), what is left alone, the
-// private data tag that marks a ramp done, recolour and the log budget.
+// RSMods' own note ramps, painted in place at their first bind. Grey and rainbow rows, what is left alone, the
+// private data tag that marks a ramp done, recolor and the log budget.
 #include "d3d/swap.h"
 #include "swap_fixture.h"
 #include "test.h"
@@ -12,7 +12,7 @@ using namespace rsxrswapfix;
 namespace {
 constexpr unsigned kW = 256, kLinesPerRow = 8;
 
-// RSMods-like ramp: uniform rows, rows 7/15 grey, A8R8G8B8 (differs from UniformStock in rows 0-5).
+// An RSMods-like ramp with uniform rows, grey rows 7 and 15 and A8R8G8B8. Rows 0-5 differ from UniformStock.
 std::vector<RsxrImage> RsmodsRamp() {
     auto lv = rsxrfix::UniformStock(1);
 
@@ -31,7 +31,7 @@ void CopyRow(RsxrImage& im, unsigned from, unsigned to) {
     }
 }
 
-// Rainbow notes: RSMods copies string 5's (coloured) rows into rows 6/7 and 14/15.
+// Rainbow notes. RSMods copies string 5's colored rows into rows 6/7 and 14/15.
 std::vector<RsxrImage> RainbowRamp() {
     auto lv = RsmodsRamp();
 
@@ -75,14 +75,18 @@ TEST(d3d_rsmods_ramp_is_painted_in_place_at_its_first_bind) {
 
     d.dev->SetTexture(1, rsm);  // RSMods binds its ramp after the game's
     CHECK(Bound(d.dev, 1) == static_cast<IDirect3DBaseTexture9*>(rsm));
-    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(rsm), Expected(lv)));
+    const std::vector<RsxrImage> painted = rsxrd3d::ReadTex(rsm);
+    const uint32_t rgb8[2] = {rsxrcolour::Colour8(0), rsxrcolour::Colour8(1)};
+
+    CHECK(rsxrd3d::SameImages(painted, Expected(lv)));
+    CHECK(!painted.empty() && rsxrfix::BandsHold(painted[0], kCfg.rgb, rgb8));
     CHECK(Logged("ramp: RSMods ramp", "fmt=21 pool=1 levels=1 256x128"));
     CHECK(Logged("grey rows 7/15; painted, read-back ok (C8C8C8 / 00FFFF)"));
     const size_t lines = Lines().size();
 
-    d.dev->SetTexture(1, rsm);  // tagged: nothing read, nothing logged
+    d.dev->SetTexture(1, rsm);  // tagged, so nothing read and nothing logged
     CHECK_EQ(Lines().size(), lines);
-    CHECK_EQ(Refs(rsm), 1ul);  // no reference kept
+    CHECK_EQ(Refs(rsm), 1ul);
     RsxrSwapStats st{};
 
     RsxrSwap_Stats(&st);
@@ -137,9 +141,9 @@ TEST(d3d_rsmods_non_ramp_textures_are_left_alone_and_read_once) {
     BeginRsmods(d.dev);
     auto lv = RsmodsRamp();
 
-    lv[0].px[size_t(60) * kW + 3] = 0xFF102030u;  // row 7's point line (60): not grey, not row 5's
+    lv[0].px[size_t(60) * kW + 3] = 0xFF102030u;  // row 7's point line is neither grey nor row 5's
     IDirect3DTexture9* odd = rsxrd3d::MakeTex(d.dev, lv, D3DFMT_A8R8G8B8);
-    IDirect3DTexture9* x8 = rsxrd3d::MakeTex(d.dev, RsmodsRamp());  // X8R8G8B8: not RSMods' format
+    IDirect3DTexture9* x8 = rsxrd3d::MakeTex(d.dev, RsmodsRamp());  // X8R8G8B8 is not RSMods' format
     Capturing cap;
 
     d.dev->SetTexture(1, odd);
@@ -186,7 +190,7 @@ TEST(d3d_rsmods_ramp_lines_stop_after_the_log_budget) {
         return;
     }
 
-    constexpr unsigned kRamps = 60;  // more than the budget (rainbow notes make 180)
+    constexpr unsigned kRamps = 60;  // more than the budget, rainbow notes make 180
 
     BeginRsmods(d.dev);
     std::vector<IDirect3DTexture9*> ramps;
@@ -199,7 +203,7 @@ TEST(d3d_rsmods_ramp_lines_stop_after_the_log_budget) {
 
     CHECK(Logged("further RSMods ramp lines not logged"));
     CHECK(Lines().size() < kRamps);
-    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(ramps.back()), Expected(RsmodsRamp())));  // still painted
+    CHECK(rsxrd3d::SameImages(rsxrd3d::ReadTex(ramps.back()), Expected(RsmodsRamp())));
     End(d.dev);
 
     for (auto* t : ramps) {

@@ -24,8 +24,8 @@ struct Executable {
     Executable& operator=(const Executable&) = delete;
 };
 
-// A page that stands in for game code. It starts read-write and filled with int3 (0xCC), the test writes its code,
-// and Seal makes it execute-read like the game's own code pages.
+// A page that stands in for game code. It starts read-write and filled with int3, and Seal makes it execute-read like
+// the game's code pages.
 struct ExecPage {
     static constexpr size_t kSize = 4096;
     uint8_t* p;
@@ -67,7 +67,6 @@ struct CodePage {
     CodePage& operator=(const CodePage&) = delete;
 };
 
-// Writes `mov eax, value; ret` at `at`.
 inline void EmitReturn(uint8_t* at, uint32_t value) {
     at[0] = 0xB8;
     std::memcpy(at + 1, &value, 4);

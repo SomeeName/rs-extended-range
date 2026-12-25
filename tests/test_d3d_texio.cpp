@@ -1,4 +1,4 @@
-// d3d/swap_texio.cpp: Inspect refuses what cannot be painted, PaintInPlace writes only the band lines and reads back.
+// Inspect refuses what cannot be painted. PaintInPlace writes only the band lines and reads back.
 #include "d3d/swap_texio.h"
 #include "d3d_fixture.h"
 #include "ramp_fixture.h"
@@ -47,6 +47,27 @@ TEST(d3d_paint_in_place_writes_only_the_band_lines) {
     CHECK_EQ(rep.customLevels, want.customLevels);
     CHECK_EQ(rep.lines, ChangedLines(lv, want.levels));
     CHECK(rep.lines > 0);
+    t->Release();
+}
+
+TEST(d3d_paint_in_place_paints_the_given_colours) {
+    rsxrd3d::Device d;
+    if (!rsxrd3d::Have(d)) {
+        return;
+    }
+
+    IDirect3DTexture9* t = rsxrd3d::MakeTex(d.dev, rsxrfix::UniformStock(1));
+    const uint32_t rgb8[2] = {rsxrcolour::Colour8(0), rsxrcolour::Colour8(1)};
+    rsxrswap::Inspection in;
+    rsxrswap::PaintReport rep;
+    char why[200] = {};
+
+    CHECK(rsxrswap::Inspect(t, in, why, sizeof why));
+    CHECK(rsxrswap::PaintInPlace(t, in, kRgb, rep, why, sizeof why));
+    CHECK_EQ(rep.lines, 8u);  // two lines for each of the two strings and colour modes
+    const std::vector<RsxrImage> painted = rsxrd3d::ReadTex(t);
+
+    CHECK(!painted.empty() && rsxrfix::BandsHold(painted[0], kRgb, rgb8));
     t->Release();
 }
 

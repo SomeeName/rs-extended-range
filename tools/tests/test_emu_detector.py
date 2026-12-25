@@ -25,7 +25,6 @@ pytestmark = requires_emu
 
 
 # Rsxr_OnDetectorTuned is pure C calling only the DLL's own integer code (no CRT), so it runs in the emulator as built.
-# Rsxr_OnDetectorTuned is pure C without calls, so it runs in the emulator as built.
 
 SET_TUNING = 0x4E2590
 DET = DATA + 0x7000
@@ -198,7 +197,7 @@ def test_w_detects_the_correct_open_note_without_warning(emus):
         table = [(SESSION_7, thr)]
         assert not run_wrong(patched, float(low), SESSION_7, table)[0], name
         if thr < 34:
-            assert run_wrong(patched, float(low - 2), SESSION_7, table)[0], name
+            assert run_wrong(patched, float(low - 1), SESSION_7, table)[0], name
 
 
 # ---- technique fixes for string 6 (docs/ARCHITECTURE.md): I1 inverse pitch ----

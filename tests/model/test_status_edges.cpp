@@ -42,7 +42,7 @@ TEST(status_song_rows_show_the_real_string_count) {
     RsxrStatusRow rows[6];
     RsxrSongStatus s;
 
-    CHECK_EQ(RsxrStatus_SongRows(s, rows, 6), 1);  // no song yet
+    CHECK_EQ(RsxrStatus_SongRows(s, rows, 6), 1);
     s.songs = 1;
     s.entries = 8;
     s.strings = 8;
@@ -58,5 +58,5 @@ TEST(status_song_rows_show_the_real_string_count) {
     s.strings = 6;
     RsxrStatus_SongRows(s, rows, 6);
     CHECK(!rows[0].on && !std::strcmp(rows[0].text, "off"));
-    CHECK_EQ(RsxrStatus_SongRows(s, rows, 2), 2);  // never more than max
+    CHECK_EQ(RsxrStatus_SongRows(s, rows, 2), 2);
 }

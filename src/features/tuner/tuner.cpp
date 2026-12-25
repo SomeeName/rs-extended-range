@@ -2,14 +2,14 @@
 #include "model/instrument.h"
 #include "model/tuning.h"
 
-// The tuner's pure rules (tests/tuner): the wrong-instrument threshold and the native session's string order.
+// Pure rules of the tuner, the wrong-instrument limit and the string order of a native session.
 
 int rsxrtuner::WrongThreshold(int lowestOpen) {
     return lowestOpen - 1 < kStockWrongThreshold ? lowestOpen - 1 : kStockWrongThreshold;
 }
 
 int rsxrtuner::ToleranceBase(int string) {
-    return rsxr::kGuitarOpenMidi[unsigned(string) & 7];  // the strings are 0..7 (the native session's count)
+    return rsxr::kGuitarOpenMidi[unsigned(string) & 7];  // strings 0..7
 }
 
 bool rsxrtuner::ExtrasDiffer(const ExtraKey target[4], const ExtraKey profile[4]) {

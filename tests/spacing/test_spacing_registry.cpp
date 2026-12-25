@@ -1,11 +1,11 @@
-// RsxrSpacing_Record / _Forget / _Factor: the per-instrument spacing registry (8 slots, round robin).
+// The per-instrument spacing registry with 8 slots, round robin.
 #include "features/spacing/spacing.h"
 #include "test.h"
 #include <atomic>
 #include <thread>
 
 namespace {
-uint8_t g_infos[16];  // distinct instrument infos; only their addresses matter
+uint8_t g_infos[16];  // distinct instrument infos, only their addresses matter
 }
 
 TEST(spacing_registry_unknown_and_null_give_one) {
@@ -20,7 +20,7 @@ TEST(spacing_registry_records_and_updates_in_place) {
     RsxrSpacing_Record(&g_infos[1], 3.0f);
     CHECK_EQ(RsxrSpacing_Factor(&g_infos[1]), 3.0f);
 
-    // The update took no new slot: seven other instruments leave it in place.
+    // The update took no new slot, so seven other instruments leave it in place.
     for (int i = 2; i < 9; ++i) {
         RsxrSpacing_Record(&g_infos[i], 1.5f + float(i));
     }
@@ -29,12 +29,12 @@ TEST(spacing_registry_records_and_updates_in_place) {
 }
 
 TEST(spacing_registry_ninth_instrument_drops_the_oldest) {
-    // Round robin: the ninth new instrument takes the slot of the first of the eight before it.
+    // The ninth new instrument takes the slot of the first of the eight before it.
     for (int i = 0; i < 9; ++i) {
         RsxrSpacing_Record(&g_infos[i], 2.0f + float(i));
     }
 
-    CHECK_EQ(RsxrSpacing_Factor(&g_infos[0]), 1.0f);  // dropped
+    CHECK_EQ(RsxrSpacing_Factor(&g_infos[0]), 1.0f);
 
     for (int i = 1; i < 9; ++i) {
         CHECK_EQ(RsxrSpacing_Factor(&g_infos[i]), 2.0f + float(i));
@@ -48,7 +48,7 @@ TEST(spacing_registry_forget_resets_to_one) {
     CHECK_EQ(RsxrSpacing_Factor(&g_infos[10]), 1.0f);
     CHECK_EQ(RsxrSpacing_Factor(&g_infos[11]), 1.75f);  // the others keep theirs
 
-    RsxrSpacing_Forget(&g_infos[12]);  // never recorded: no effect
+    RsxrSpacing_Forget(&g_infos[12]);  // never recorded, no effect
     CHECK_EQ(RsxrSpacing_Factor(&g_infos[12]), 1.0f);
 }
 

@@ -1,8 +1,6 @@
-// Mid-hook callbacks of the pitch feature (pitch.h): the native pitch storage, whose matcher /
-// detector tails are initialised when a matcher is created (PM0), a detector is reset (PR0) and a matcher is given a
-// tuning (PM1), cold, full mode; the two exits of Play_Detector_SetTuning (PT1, S3: one callback); and the inverse
-// pitch of string 6 (I1). They replaced hand-written naked stubs (docs/ARCHITECTURE.md, "Mid-hook conversion");
-// equivalence against the frozen stubs: tools/tests/test_midhook_cold.py. Callbacks must not throw.
+// Mid-hooks of the pitch feature. PM0, PR0 and PM1 set up the tails when a matcher is created, a detector is reset
+// and a matcher gets a tuning. PT1 and S3 cover the two exits of Play_Detector_SetTuning, and I1 the inverse pitch
+// of guitar string 6 and bass strings 4 and 5. Callbacks must not throw.
 #include "features/bass/bass.h"
 #include "features/pitch/pitch.h"
 #include "model/instrument.h"
@@ -10,37 +8,33 @@
 
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_resume_PM0 = 0;
 
-// PM0 0x4EADDD `mov dword [eax+40h],-1` in Play_DetectInput_Init: EAX = the new matcher (its stock fields set above),
-// ST0 = the fldz stored next. The callback does the stock store itself, so RsxrPitch_MatNew sees the finished stock
-// fields as before, and skips the replay. Flags are dead (fstp follows): the hook leaves the incoming ones.
+// PM0 hooks 0x4EADDD `mov dword [eax+0x40],-1` in Play_DetectInput_Init. EAX = new matcher, ST0 = the fldz stored
+// next. We do the store ourselves so RsxrPitch_MatNew sees the finished stock fields, and skip the replay.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PM0(RsxrMid::Context& c) {
     *reinterpret_cast<uint32_t*>(c.eax + 0x40) = 0xFFFFFFFFu;
     RsxrPitch_MatNew(reinterpret_cast<uint8_t*>(c.eax));
     c.jump = uint32_t(g_rsxr_resume_PM0);
 }
 
-// PR0 0x4DC07B `mov eax,[ebx+11F0h]` in Play_Detector_Reset 0x4DBF20, the join after the guitar / bass open-MIDI
-// writers: EBX = detector (tuning[6] zeroed, instrument +11ECh set). Then the replay. Flags are dead.
+// PR0 hooks 0x4DC07B `mov eax,[ebx+0x11F0]` in Play_Detector_Reset 0x4DBF20, after the open-note writers.
+// EBX = detector. The replay runs afterwards.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PR0(RsxrMid::Context& c) {
     RsxrPitch_DetReset(reinterpret_cast<uint8_t*>(c.ebx));
     RsxrPitch_BassDetector(reinterpret_cast<uint8_t*>(c.ebx));
     RsxrPitch_DetFloor(reinterpret_cast<uint8_t*>(c.ebx), 1);
 }
 
-// PM1 0x4E85E5 in Play_Matcher_SetTuning 0x4E85A0, after the six-entry copy loop (the vector has >= 6 entries): ESI =
-// matcher, EDX = vector, EBX still pushed. Then the replay `mov eax,[esi+4]; pop ebx; test eax,eax` (the je after it
-// reads ZF).
+// PM1 hooks 0x4E85E5 in Play_Matcher_SetTuning 0x4E85A0, after the six-entry copy loop. ESI = matcher,
+// EDX = vector, EBX still pushed. Then `mov eax,[esi+4]; pop ebx; test eax,eax` is replayed for the following je.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PM1(RsxrMid::Context& c) {
     RsxrPitch_MatTuned(reinterpret_cast<uint8_t*>(c.esi), reinterpret_cast<const RsxrInt16Vec*>(c.edx));
 }
 
-// The two exits of Play_Detector_SetTuning 0x4E2590 (EAX = detector, ESI = the std::vector<int16> tuning it just
-// copied; cold: once per tuning change), `mov [eax+1356h],<reg16>; ret`: jmp_atomic8 sites (the 5-byte jmp is one
-// locked write, the replay would be the whole `mov; ret`). The callback does the store itself, so the helper sees the
-// finished detector as before, calls the helper and returns for the function (RsxrMid::Ret). Flags are dead after the
-// return (the old stubs left the helper's).
+// The two exits of Play_Detector_SetTuning 0x4E2590 are `mov [eax+0x1356],<reg16>; ret`. EAX = detector,
+// ESI = the tuning vector it just copied. They're jmp_atomic8 sites, so the callback does the store, calls the helper
+// and returns for the function.
 namespace {
-// The displaced `mov [eax+1356h],<reg16>`: the last tuning entry.
+// The displaced store of the last tuning entry.
 void StoreLastEntry(const RsxrMid::Context& c, uint32_t entry) {
     *reinterpret_cast<uint16_t*>(c.eax + 0x1356) = uint16_t(entry);
 }
@@ -50,11 +44,9 @@ const RsxrInt16Vec* Tuning(const RsxrMid::Context& c) {
 }
 }  // namespace
 
-// PT1 0x4E26BA, the bass exit (`mov [eax+1356h],dx`), and S3 0x4E263B, the guitar exit (`mov [eax+1356h],cx`): one
-// callback. SetTuning takes the bass exit exactly when the detector's instrument (+11ECh) is the bass code 2 (the
-// `sub ecx,2; je` at 0x4E25BC; nothing writes the field before either exit), so the callback picks the register by
-// that field. Rsxr_OnDetectorTuned fills the native tail (PT1 is installed only with the native pitch storage) and
-// lowers the lowest open MIDI for a 7-entry guitar tuning; RsxrPitch_BassDetector does nothing on a guitar detector.
+// PT1 0x4E26BA is the bass exit and S3 0x4E263B the guitar exit. SetTuning takes the bass exit exactly when the
+// detector's instrument (+0x11EC) is 2, so we pick the register by that field. Rsxr_OnDetectorTuned fills the tail
+// and lowers the lowest open note for a 7-entry guitar tuning.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_DetTuned(RsxrMid::Context& c) {
     auto* det = reinterpret_cast<uint8_t*>(c.eax);
 
@@ -68,17 +60,13 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_DetTuned(RsxrMid::Context
 // ---- the song's 7-string mode ----
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_resume_I1 = 0;
 
-// I1 0x874056 in Play_MidiToFret 0x874050 (inverse pitch feedback, from Play_AnalyzeNoteMistake 0x875430: once per
-// analysed mistake, an event, so full mode is within the cost budget): replays `sub eax,2; jz bass` (EAX = instrument,
-// ECX = played MIDI, EDX = string, ESI = the detector tuning short* = the side-store key). Stock reads guitar-base[6] =
-// bass-base[0] = 28 and tuning[6] past the six entries. String 6 of an active 7-string song: fret = MIDI - (35 + t6)
-// (the inverse of S1) in ECX and EAX, then the stock `pop ebp; ret` (resume + 0Dh). String 6 without an active
-// song: EAX = kNotActive (the old stub's leftover; the stock path after the resume overwrites EAX) and the stock code
-// at the resume. Flags are dead at every continuation.
+// I1 hooks 0x874056 in Play_MidiToFret, which maps a played note back to a fret for the mistake feedback. It replays
+// `sub eax,2; jz bass` with EAX = instrument, ECX = MIDI, EDX = string, ESI = detector tuning. The stock code reads
+// past the six entries for string 6. For string 6 of an active 7-string song we return fret = MIDI - (35 + t6) in
+// ECX and EAX and resume at the stock `pop ebp; ret`. Without an active song EAX = kNotActive and the stock code runs.
 namespace {
-// I1 on an extended bass (bass.h): strings 4 / 5 would take the stock bass branch, which reads its four-entry base
-// table past the end (a wrong fret in the mistake feedback). fret = MIDI - (base + tuning[string]), the inverse of
-// BassPitch (hooks_calls.cpp), returned like string 6. False: not such a string, the stock code runs.
+// I1 on an extended bass. Strings 4 and 5 would read past the stock four-entry bass table and give a wrong fret.
+// We return fret = MIDI - (base + tuning[string]) like for string 6. Returns false for other strings.
 bool BassFret(RsxrMid::Context& c) {
     const int base = rsxrbass::ExtraBase(c.edx, g_rsxr_bass_strings);
 
@@ -117,15 +105,11 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_I1(RsxrMid::Context& c) {
     c.jump = uint32_t(g_rsxr_resume_I1) + 0x0D;
 }
 
-// PE0 - the native expected-pitch function: the entry of 0x873E90 (EAX = instrument, EDX = string, [esp+4] = fret,
-// [esp+8] = std::vector<int16>* tuning; plain `ret`, the caller pops 8), answered by the callback for the whole
-// function. Bass (instrument 2) strings 0-3 read the bass table; any other instrument is the guitar, whose strings 0-7
-// read the eight-entry base table (35 / 30 for strings 6 / 7); bass strings 4 / 5 of an extended-bass song (bass.h) 23
-// / 48; everything else base -1; the result tuning[string] + base + fret returns to the caller with ECX = the base, as
-// the stock cases leave it. A string past the vector goes to the stock failure path 0x873F09 (push 119C8A8h; call
-// 433650h) with the stock frame (`push ebp; mov ebp,esp`, EAX = the vector's begin). Light mode: per note, integer
-// only. Converted from a naked stub (frozen at c15ca8d, tools/tests/test_midhook_asm_sites.py); flags are dead after
-// the `ret` and at the failure path's `push`.
+// PE0 replaces the expected-pitch function 0x873E90. EAX = instrument, EDX = string, [esp+4] = fret,
+// [esp+8] = tuning vector, plain ret. Bass strings 0..3 use the bass table, guitar strings 0..7 the eight-entry table,
+// and extended bass strings 4 and 5 use 23 and 48. Anything else gets base -1. We return tuning[string] + base + fret
+// with ECX = base like the stock code. A string past the vector goes to the stock failure path 0x873F09 with the
+// stock frame. Light mode, integer only.
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_resume_PE0 = 0;
 
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PE0(RsxrMid::Context& c) {
@@ -133,7 +117,7 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PE0(RsxrMid::Context& c) 
     const bool bass = rsxr::IsBassKind(int(c.eax));
     uint32_t base = 0xFFFFFFFFu;
 
-    // Bass strings 4 / 5 only in an extended-bass song (ExtraBase), else -1 as for any string past the table.
+    // Bass strings 4 and 5 only in an extended-bass song, else -1 like any string past the table.
     if (!bass && string <= 7) {
         base = uint32_t(g_rsxr_pitch_gbase[string]);
     } else if (bass && (string <= 3 || rsxrbass::ExtraBase(string, g_rsxr_bass_strings) != rsxrbass::kNoBase)) {

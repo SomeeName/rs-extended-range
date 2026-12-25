@@ -1,12 +1,9 @@
-// Chord-diagram movie logic: swaps the one DoInitAction tag of an owner movie for the recipe's, hash-checked
-// before and after (RXDA recipes from tools/diagram_patch.py).
+// Swaps the DoInitAction tag of an owner movie for the recipe's, hash-checked before and after.
 #include "features/diagrams/diagrams.h"
-#include <windows.h>
+#include "platform/sha256.h"
 #include <algorithm>
-#include <bcrypt.h>
 #include <cctype>
 #include <cstring>
-#pragma comment(lib, "bcrypt.lib")
 
 namespace {
 constexpr size_t kLimit = rsxrdiagram::kMovieLimit;
@@ -35,11 +32,9 @@ bool Hash(const uint8_t* p, size_t n, const uint8_t* expected) {
 
     return n <= kLimit;
 #else
-    uint8_t h[32];
+    RsxrSha256 h;
 
-    return n <= kLimit &&
-           BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, const_cast<PUCHAR>(p), ULONG(n), h, 32) >= 0 &&
-           std::memcmp(h, expected, 32) == 0;
+    return n <= kLimit && Rsxr_Sha256(p, n, h) && std::memcmp(h.bytes, expected, kRsxrSha256Size) == 0;
 #endif
 }
 

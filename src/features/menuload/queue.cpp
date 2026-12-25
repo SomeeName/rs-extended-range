@@ -55,11 +55,11 @@ rsxrmenu::Request* rsxrmenu::Queue::Ask(uint32_t movie, uint64_t owner, const ch
         }
     }
 
-    if (!slot) {  // all busy: the oldest slot is most likely a dead movie
+    if (!slot) {  // all busy, the oldest slot is most likely a dead movie
         slot = &items[next++ % std::size(items)];
     }
 
-    // Exclusive: no indexing worker is reading this slot's name or flagging it while it is reused.
+    // Exclusive, so no indexing worker reads this slot's name or flags it while it's reused.
     const std::unique_lock lock(reuse);
 
     if (slot->stage.load() != Stage::Free) {

@@ -1,6 +1,5 @@
 #pragma once
-// The native chart hook callbacks and the XI1 resume address, as registration.cpp declares them. The tests include
-// this header, so that a changed signature fails to compile instead of linking against the old one.
+// Native chart hook callbacks. The tests include this header, so a changed signature fails to compile.
 #include "platform/midhook.h"
 #include <cstdint>
 

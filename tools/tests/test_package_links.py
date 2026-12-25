@@ -12,7 +12,12 @@ SHELL = shutil.which("pwsh") or shutil.which("powershell")
 SITE = (
     re.search(r"^site_url:\s*(\S+)", (ROOT / "mkdocs.yml").read_text(encoding="utf-8"), re.M).group(1).rstrip("/") + "/"
 )
-DOCS = sorted((ROOT / "docs/release").glob("*.md"))
+RELEASE = ROOT / "docs/release"
+DOCS = sorted(RELEASE.glob("*.md"))
+# What package.ps1 puts beside the docs.
+ZIPPED = {d.name for d in DOCS} | {
+    f"img/{p.name}" for p in (RELEASE / "img").iterdir() if p.suffix in (".png", ".html")
+}
 
 
 def zip_text(doc: Path) -> str:
@@ -25,11 +30,13 @@ def zip_text(doc: Path) -> str:
 @pytest.mark.parametrize("doc", DOCS, ids=lambda d: d.name)
 def test_release_doc_links_stay_in_the_zip_or_go_to_the_site(doc):
     text = zip_text(doc)
-    assert "](../" not in text
-    for url in re.findall(r"\]\((https://[^)\s]+)\)", text):
+    for url in re.findall(r"\]\(([^)\s]+)[^)]*\)", text):
+        path = url.split("#")[0]
         if url.startswith(SITE):
-            path = url[len(SITE) :].split("#")[0]
+            path = path[len(SITE) :]
             assert path == "" or path.endswith("/"), url
+        elif not re.match(r"https?://", url):
+            assert path == "" or path in ZIPPED, url
     assert text.count("](") == doc.read_text(encoding="utf-8").count("](")
 
 

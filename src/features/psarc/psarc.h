@@ -13,8 +13,9 @@
 //
 // Coexistence: each site is Original (stock bytes), Ours (our jmp/call) or Foreign (anything else:
 // an enabler with the PR patched first). Any Foreign -> all three are left alone ("provided by the CDLC
-// enabler"); never a mix of ours and theirs. Each write is a compare-exchange against the stock bytes
-// (Rsxr_CasCode); a failed exchange restores ours and re-classifies.
+// enabler"). Each write is a compare-exchange against the stock bytes (Rsxr_CasCode); a failed exchange restores ours
+// and re-classifies. An enabler that writes a site while RSXR starts can still leave a mix. It loads packages all the
+// same, because both do the same at each site, and RsxrPlain_LogState then names the enabler.
 //
 // Files: psarc.cpp (logic, tests/psarc), hooks.cpp (the stubs and the patching), registration.cpp (the hook
 // table src/registry.cpp looks the sites up in), settings.cpp (the settings table).
@@ -22,8 +23,8 @@
 // ---- startup (hooks.cpp)
 
 // Startup, right after d3d9.dll appeared and the build was checked (the game reads PSARC TOCs from then on).
-// Reads [psarc] plain and [debug] plain_delay_ms (test only: start that many ms late, at most 30000) from ini,
-// then RsxrPlain_Start.
+// RsxrPlain_Start with the [psarc] plain setting. [debug] plain_delay_ms from ini (test only) starts it that many ms
+// late, at most 30000.
 // `host` is what the app hands the unit: its hook lookup and the failure groups (platform/isolate.h).
 struct RsxrHook;
 struct RsxrGroupPolicy;
@@ -31,6 +32,7 @@ struct RsxrGroupPolicy;
 struct RsxrPlainHost {
     const RsxrHook* (*findHook)(const char* id);
     const RsxrGroupPolicy* groups;
+    void (*handledBy)(const char* by);  // another program does this feature's job, so its being off is no problem
 };
 
 void RsxrPlain_StartFromIni(const RsxrPlainHost& host, const wchar_t* ini, const RsxrSite* sites, int count,
@@ -38,8 +40,10 @@ void RsxrPlain_StartFromIni(const RsxrPlainHost& host, const wchar_t* ini, const
 // enabled = [psarc] plain. Logs every decision.
 void RsxrPlain_Start(const RsxrPlainHost& host, bool enabled, const RsxrSite* sites, int count, uintptr_t textVa,
                      size_t textSize);
-// Re-classifies the three sites and logs the state (an enabler that raced us may have overwritten ours).
-void RsxrPlain_LogState(const char* when);
+// After the main batch, when an enabler that started together with RSXR is done. Re-classifies the three sites, settles
+// who provides plain PSARC support and logs it. If our own patching failed only because the enabler did the job, the
+// feature is marked as handled by it, which keeps it out of the startup notices.
+void RsxrPlain_LogState(const RsxrPlainHost& host, const char* when);
 // Tests: the mid-hook entries taken from the unit's pool so far, and a lower pool limit (0: the whole pool; setting it
 // also drops the per-site entry cache, so the next resolve takes new entries).
 size_t RsxrPlain_MidPoolUsed();
@@ -70,6 +74,9 @@ RsxrSiteState Rsxr_ClassifySite(const uint8_t* live, const uint8_t* original, si
 enum class RsxrPlainDecision { Patch, Enabler, Already };
 // Any Foreign -> Enabler; all Ours -> Already; else Patch (the Original ones).
 RsxrPlainDecision RsxrPlain_Decide(const RsxrSiteState* states, size_t n);
+// The final provider. was: the provider so far. groupOff: our own patching failed. In that case the enabler counts as
+// the provider only if it holds every site, because plain packages need all three.
+RsxrPlainProvider RsxrPlain_Settle(RsxrPlainProvider was, bool groupOff, const RsxrSiteState* states, size_t n);
 
 enum class RsxrSngAction { Decrypt, Copy, Reject };
 // The SNG at src - 8: u32 magic 0x4A, u32 flags. flags 1 (compressed, not encrypted): the payload after the

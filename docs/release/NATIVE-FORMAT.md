@@ -7,9 +7,10 @@
 This page tells tool authors how to write extended arrangements. Extended means seven- or eight-string guitar
 and five- or six-string bass. The native format is the only supported on-disk format for them.
 
-Six-string guitar and four-string bass arrangements keep their stock format, even inside a native package.
+Six-string guitar and four-string bass arrangements keep their stock format, whatever else the package contains.
 RS Extended Range translates native data when it loads it, so tools write only the data specified here.
-A game without a compatible version of RS Extended Range does not list a native package.
+A game without a compatible version of RS Extended Range does not list a native package. A
+[shared package](#shared-packages) shows such a game its stock arrangements.
 
 ## The three parts
 
@@ -21,7 +22,8 @@ A game without a compatible version of RS Extended Range does not list a native 
 
 - The format is chosen **per arrangement**. Extended arrangements use native manifests and charts.
   Six-string guitar and four-string bass arrangements use stock manifest entries and stock charts.
-- The package uses `PSXR` if at least one arrangement is native. Otherwise it uses `PSAR`.
+- A package with native arrangements uses `PSXR`, unless it is a [shared package](#shared-packages). A package with
+  only stock arrangements uses `PSAR`.
 - Vocals, showlights, audio, art and other entries keep their stock formats.
 - There is no trailing extension block and no separate tuning key for an extra string.
 
@@ -51,8 +53,88 @@ A native package is a **plain (unencrypted) PSARC** whose first four bytes are `
 Everything else follows the stock archive format. That means the usual entry names, `appid.appid`, and SNG
 entries with flags `1` (zlib, unencrypted).
 
-Name a `PSXR` package `<name>_rsxr_p.psarc` and a stock-only `PSAR` package `<name>_p.psarc`. The magic
-decides the format. The file name lets players and tools see the format without opening the file.
+Name a `PSXR` package `<name>_rsxr_p.psarc` and a `PSAR` package `<name>_p.psarc`. The magic decides the format.
+The file name lets players and tools see the format without opening the file.
+
+### Shared packages
+
+A shared package is one regular `PSAR` package for players with and without the mod. Without the mod, the game shows
+only the stock arrangements. With the mod it shows all of them. Mod versions that don't know shared packages also show
+only the stock arrangements.
+
+| The song has | Package |
+|---|---|
+| Stock and extended arrangements | Shared `PSAR` package, or `PSXR` if you want it only for players with the mod |
+| Only extended arrangements | `PSXR` |
+| More than five stock guitar and bass arrangements, and extended ones | `PSXR` |
+| Only stock arrangements | Normal `PSAR` package |
+
+The extended arrangements are hidden in the HSAN header file. `Entries` lists the stock arrangements and vocals. The
+entries of the extended arrangements go into a second top-level object named `RsxrEntries`:
+
+```json
+{
+  "Entries": {
+    "<PersistentID>": { "Attributes": { "ArrangementName": "Lead" } }
+  },
+  "RsxrEntries": {
+    "<PersistentID>": {
+      "Attributes": {
+        "ArrangementName": "Lead",
+        "ExtendedRange": { "Version": 1 },
+        "Tuning": { "string0": 0, "string1": 0, "string2": 0, "string3": 0, "string4": 0, "string5": 0, "string6": 0 }
+      }
+    }
+  },
+  "InsertRoot": "Static.Songs.Headers"
+}
+```
+
+The attributes are shortened here. Write complete entries, the same as you would write in `Entries` of a `PSXR` package.
+
+- Write `RsxrEntries` once, without JSON escapes, and only when it has at least one entry.
+- Each key is a PersistentID with 32 hexadecimal digits. No ID may appear twice in the two lists together.
+- Every entry needs the `ExtendedRange` marker and a valid `Tuning`. Stock arrangements and vocals never go into this
+  section.
+- Entries can belong to more than one song. The mod adds each one to the song its attributes name.
+- If any entry breaks a rule, the mod ignores the whole section and `rsxr.log` says why. The song then shows only its
+  stock arrangements.
+- Use at most five stock guitar and bass arrangements per song, because the game without the mod crashes on the song
+  page with more. Vocals and extended arrangements don't count.
+- Use one main arrangement per path. If a path has a stock arrangement, make that one the main and the extended ones
+  alternates. With an extended main, the song list shows an X for that path without the mod. With two mains, the
+  player can't tell which one opens.
+
+The rest of the package is written like this:
+
+- The manifest JSON of an extended arrangement goes into the folder `rsxr/songs_dlc_<key>/`, not into `manifests/`. It
+  has its one entry in `Entries`.
+- The chart of an extended arrangement is in the `SNXR` format and has the extension `.tpx` instead of `.sng`. It stays
+  in `songs/bin/generic/`. In the manifest, write `SongAsset` as `urn:application:physx-terrain:<name>`, because the
+  game gets the extension from this type.
+- In the manifest of an extended arrangement, give `SongXml` the same value as `ShowlightsXML`.
+- File names have to be unique in the package, even in different folders. The game looks files up by name only.
+- List all files in the aggregate graph with their real paths. The charts of the extended arrangements get the tags
+  `application` and `physx-terrain`.
+- Leave the extended arrangements out of the xblock. Only stock arrangements and vocals get an entity there.
+- Encrypt the package like any other CDLC, both the PSARC table of contents and the charts of the stock arrangements
+  and vocals. A plain package doesn't load in a game without the mod unless its CDLC enabler supports plain packages.
+- The charts of the extended arrangements can be encrypted or plain, because only the mod reads them. The mod checks
+  the [wrapper](#wrapper) of each chart on its own.
+- Name the file `<name>_p.psarc`.
+
+> [!WARNING]
+> Never give players a shared package and a `PSXR` package with the same IDs for the same song. If you offer both, use
+> different PersistentIDs and a different song key, or tell players to install only one.
+
+The different names are there for tools that don't know shared packages. CustomsForge Song Manager and the Rocksmith
+toolkit look for `.json` and `.sng` files and would otherwise show the extended arrangements or rebuild them as broken
+stock ones. If such a tool repairs or rebuilds a shared package, the extended arrangements can be lost. The stock ones
+stay. CustomsForge Song Manager 2 (tested with 1.2.1) shows only the stock arrangements, but its recommended repair
+removes the extended ones. Keep a copy of the original package. Authors of such tools should leave a package alone if
+its HSAN has `RsxrEntries`.
+
+The mod also reads `RsxrEntries` in a `PSXR` package, but it has no use there. Put all entries in `Entries` instead.
 
 ## Manifests
 
@@ -116,7 +198,8 @@ per event with `float32 time` and `u32 id`.
 - An arrangement uses the extra slots when its manifest names at least one tone in E through Z. Arrangements
   without such a name keep the stock tone handling.
 - A missing or ambiguous definition, or an out-of-range ID, is rejected. The previous sound stays active.
-- The stock Tone Plan editor still shows only Base and A through D. Paging for E through Z is a follow-up.
+- The game has a Tone Plan editor, and the mod adds a row for each extra tone to it. The PC version has no menu entry
+  that opens this editor.
 - Without the mod, a standard package with extra tones still plays. The game reads only Base and A through D. It
   ignores tone changes with IDs 4 and up, so the previous tone keeps playing.
 
@@ -126,7 +209,8 @@ All numeric values in the SNG wrapper and in the inflated body are little-endian
 
 ### Wrapper
 
-The SNG wrapper is the plain-package wrapper. It contains, in order:
+Encrypted charts use the stock encrypted SNG wrapper around the inflated data below. Plain packages use a plain wrapper,
+and the extended charts of a shared package can use either one. The plain wrapper contains, in order:
 
 1. u32 magic `0x4A`.
 2. u32 flags `1` (compressed, unencrypted).

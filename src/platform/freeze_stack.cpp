@@ -25,7 +25,7 @@ bool ReadableRegion(uintptr_t address, MEMORY_BASIC_INFORMATION* memory, RsxrFro
     refusal.state = memory->State;
     refusal.protect = memory->Protect;
 
-    // SafeCopy deliberately does not swallow guard-page faults: never touch those pages.
+    // SafeCopy doesn't swallow guard-page faults, so never touch those pages.
     if (memory->Protect & PAGE_GUARD) {
         Refuse(refusal, RsxrFrozenReason::GuardPage, address);
         return false;
@@ -93,8 +93,8 @@ bool ScanStack(const RsxrFrozenContext& context, const RsxrRange& range, RsxrFro
 }  // namespace
 
 RsxrFrozenContext RsxrFrozenContext::Capture(void* thread, uintptr_t eip, uintptr_t esp, unsigned long segFs) {
-    // CONTEXT.SegFs is a DWORD, but only its low 16 bits are the selector; the game's threads were seen with
-    // garbage above them (0x1A0053), which GetThreadSelectorEntry rejects.
+    // Only the low 16 bits of SegFs are the selector. Game threads had garbage above them (0x1A0053), which
+    // GetThreadSelectorEntry rejects.
     const unsigned long fs = segFs & 0xFFFF;
     RsxrFrozenContext context{eip, esp};
     RsxrFrozenRefusal& refusal = context.capture;
@@ -157,7 +157,7 @@ bool RsxrFrozenContext::CallsRange(const RsxrRange& range, RsxrFrozenRefusal* ou
     if (eip >= range.lo && eip < range.hi) {
         Refuse(refusal, RsxrFrozenReason::Eip, eip, eip);
     } else if (capture.reason != RsxrFrozenReason::None) {
-        // Capture preserved the exact selector/TIB failure; it still refuses writes.
+        // Capture kept the selector or TIB failure, so writes are still refused.
     } else if (!stackLimit || esp < stackLimit || esp >= stackBase) {
         Refuse(refusal, RsxrFrozenReason::EspOutside, esp);
     } else if (esp % sizeof(uintptr_t) || stackBase % sizeof(uintptr_t)) {

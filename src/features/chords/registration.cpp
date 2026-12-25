@@ -1,19 +1,17 @@
-// The chord loops' hooks (group Chords): looked up by src/registry.cpp (Rsxr_FindHook)
-// and written by the main batch, all together and only with native_strings (Rsxr_ShouldPatch).
-// The six jmp sites (CLBM CLBA CLGU CLGE CLVB CLVE) are light mid-hooks (hooks_cl.cpp); the others have a null stub,
-// they are in-place byte patches (the row only registers the site; the bytes come from sites.json).
+// The Chords group hooks, written together and only with native_strings. The six jmp sites are light mid-hooks
+// in hooks_cl.cpp. The others have a null stub because they are byte patches from sites.json.
 #include "features/chords/chords.h"
 #include "model/gates.h"
 #include "model/groups.h"
 #include <iterator>
 
-extern "C" void Rsxr_Mid_B1(RsxrMid::Context&);  // hooks_frames.cpp
+extern "C" void Rsxr_Mid_B1(RsxrMid::Context&);
 extern "C" void Rsxr_Mid_BA1(RsxrMid::Context&);
 extern "C" void Rsxr_Mid_BA2(RsxrMid::Context&);
 extern "C" void Rsxr_Mid_BA3(RsxrMid::Context&);
 extern "C" void Rsxr_Mid_BA4(RsxrMid::Context&);
 extern "C" uintptr_t g_rsxr_target_BA1, g_rsxr_target_BA2, g_rsxr_target_BA3, g_rsxr_target_BA4;
-extern "C" void Rsxr_Stub_B2();  // hooks_stubs.cpp
+extern "C" void Rsxr_Stub_B2();
 extern "C" uintptr_t g_rsxr_target_B2, g_rsxr_fn_sst;
 
 extern "C" {

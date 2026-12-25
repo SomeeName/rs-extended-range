@@ -1,5 +1,4 @@
-// The main batch of Rsxr_Startup (startup_sites.h): the site writers, the isolated patch rounds, the deferred FretGrid
-// sites and the per-site log.
+// The main batch of Rsxr_Startup: the site writers, the isolated patch rounds, the deferred FretGrid sites and the log.
 #include "startup_sites.h"
 #include "features/colours/colours.h"
 #include "features/extras/extras.h"
@@ -24,8 +23,16 @@
 
 namespace {
 
-// Runs inside a thread freeze (platform/freeze.h): no allocation, no logging. A Bytes site's replacement is
-// parsed beforehand (WriteBytesFor, outside the freeze).
+// Runs inside a thread freeze. `bytes` was parsed beforehand (WriteBytesFor) and is empty for a site without bytes.
+RsxrWriteResult WriteReplacement(const RsxrResolved& r, const std::vector<uint8_t>& bytes) {
+    if (bytes.empty() || bytes.size() != r.original.size()) {
+        return false;
+    }
+
+    return Rsxr_WriteBytes(r.addr, bytes.data(), bytes.size());
+}
+
+// Runs inside a thread freeze, so no allocation and no logging.
 RsxrWriteResult Apply(const RsxrResolved& r, const RsxrHook& h, uintptr_t midEntry, const std::vector<uint8_t>& bytes) {
     const uintptr_t stub = h.IsMid() ? midEntry : reinterpret_cast<uintptr_t>(h.stub);
 
@@ -39,20 +46,16 @@ RsxrWriteResult Apply(const RsxrResolved& r, const RsxrHook& h, uintptr_t midEnt
         case RsxrKind::Call:
             return Rsxr_WriteRel32(r.addr + 1, r.addr + 5, stub, false);
         case RsxrKind::Bytes:
-            if (bytes.empty() || bytes.size() != r.original.size()) {
-                return false;
-            }
-
-            return Rsxr_WriteBytes(r.addr, bytes.data(), bytes.size());
+            return WriteReplacement(r, bytes);
         case RsxrKind::Ref:
         case RsxrKind::CallRef:
-            return true;  // never written (Rsxr_ShouldPatch excludes them anyway)
+            return true;  // never written, Rsxr_ShouldPatch excludes them anyway
     }
 
     return false;
 }
 
-// Outside the freeze: a Bytes site's replacement bytes (empty: not a Bytes site or unparsable).
+// Runs outside the freeze. A Bytes site's replacement bytes, or empty for other sites and unparsable text.
 std::vector<uint8_t> WriteBytesFor(const RsxrResolved& r) {
     if (r.site->kind != RsxrKind::Bytes) {
         return {};
@@ -67,25 +70,29 @@ std::vector<uint8_t> WriteBytesFor(const RsxrResolved& r) {
     return w.bytes;
 }
 
-// The bytes a site's apply / restore touch: the original bytes cover every kind's write.
+// The bytes a site's apply or restore touch. The original bytes cover every kind's write.
 RsxrRange RangeOf(const RsxrResolved& r) {
     return {r.addr, r.addr + r.original.size()};
 }
 
-// [neck] native_fretgrid=1: the FGR layout sites are written later, by the first call of the FGHK mid-hook (FGHK and
-// FGCT, the mid-hooks, are written with the main batch) on the game's own thread (features/fretgrid/fretgrid.h,
-// rsxrfg::OnGuitarUpdate); the resolved sites wait here.
+// The FGR layout sites wait here until the first FGHK call writes them on the game thread. All are Bytes sites. A hook
+// cannot be deferred, because no stub is prepared for it.
 struct DeferredSite {
     RsxrResolved r;
-    const RsxrHook* h;
-    std::vector<uint8_t> bytes;  // parsed at startup (Bytes sites)
+    std::vector<uint8_t> bytes;
 };
 
+// Runs inside the freeze. Whether the site still holds the bytes the resolve saw.
+bool Intact(const RsxrResolved& r) {
+    return std::memcmp(reinterpret_cast<const void*>(r.addr), r.original.data(), r.original.size()) == 0;
+}
+
 std::vector<DeferredSite> g_deferredFg;
-std::vector<RsxrRange> g_deferredRanges;  // built at startup with g_deferredFg
+std::vector<RsxrRange> g_deferredRanges;
 
 struct DeferredRound {
-    size_t n;           // sites written before the failure (== size: all)
+    size_t n;           // sites written before the failure (== size: all), or the changed site
+    bool changed;       // site n no longer held its original bytes, nothing written
     size_t unrestored;  // rollbacks that failed the read-back
     size_t firstBad;    // index of the first of them
 };
@@ -95,8 +102,17 @@ void WriteDeferred(void* p) {  // inside the freeze
     size_t n = 0;
     bool failedWritten = false, cleanupFailed = false;
 
+    // Another program may have patched a site since the resolve. Its patch stays, and the layout needs every site.
+    for (size_t i = 0; i < g_deferredFg.size(); ++i) {
+        if (!Intact(g_deferredFg[i].r)) {
+            d.n = i;
+            d.changed = true;
+            return;
+        }
+    }
+
     for (; n < g_deferredFg.size(); ++n) {
-        const RsxrWriteResult result = Apply(g_deferredFg[n].r, *g_deferredFg[n].h, 0, g_deferredFg[n].bytes);
+        const RsxrWriteResult result = WriteReplacement(g_deferredFg[n].r, g_deferredFg[n].bytes);
 
         if (!result) {
             failedWritten = result.written;
@@ -124,10 +140,9 @@ void WriteDeferred(void* p) {  // inside the freeze
     }
 }
 
-// The game (main) thread, first guitar update. The other threads (loaders, audio, our workers) are frozen
-// while the FGR sites change.
+// The game's main thread, first guitar update. The other threads are frozen while the FGR sites change.
 rsxrfg::ApplyResult ApplyDeferredFg(bool lastAttempt) {
-    DeferredRound d{0, 0, 0};
+    DeferredRound d{};
     RsxrFreezeStats st;
     const bool ran = Rsxr_RunFrozen(g_deferredRanges.data(), g_deferredRanges.size(), &WriteDeferred, &d, &st);
     char line[512];
@@ -138,7 +153,7 @@ rsxrfg::ApplyResult ApplyDeferredFg(bool lastAttempt) {
 
     if (!ran) {
         if (!lastAttempt && !st.tooMany) {
-            return rsxrfg::ApplyResult::Retry;  // nothing written; the game thread tries again later
+            return rsxrfg::ApplyResult::Retry;  // nothing written, the game thread tries again later
         }
 
         Rsxr_DisableFeature(RsxrFeature::Fretgrid);
@@ -149,7 +164,11 @@ rsxrfg::ApplyResult ApplyDeferredFg(bool lastAttempt) {
         return rsxrfg::ApplyResult::Applied;
     }
 
-    if (d.unrestored) {  // never retried (FGHK writes once); the group stays off
+    if (d.changed) {
+        RsxrLog("fretgrid: the bytes of %s changed after the resolve: another program patched it - no deferred site "
+                "written, feature fretgrid DISABLED",
+                g_deferredFg[d.n].r.site->id);
+    } else if (d.unrestored) {  // never retried, FGHK writes once
         RsxrLog("fretgrid: UNRECOVERABLE %s (+%u more): restoring bytes or page protection failed after %s could not "
                 "be written - feature fretgrid DISABLED",
                 g_deferredFg[d.firstBad].r.site->id, unsigned(d.unrestored - 1), g_deferredFg[d.n].r.site->id);
@@ -158,32 +177,33 @@ rsxrfg::ApplyResult ApplyDeferredFg(bool lastAttempt) {
                 g_deferredFg[d.n].r.site->id, unsigned(d.n));
     }
 
-    // Only the Fretgrid group fails (and what depends on its layout: native_publish, native_tuner).
+    // Only the Fretgrid group fails, with what depends on its layout: native_publish and native_tuner.
     Rsxr_DisableFeature(RsxrFeature::Fretgrid);
 
     return rsxrfg::ApplyResult::Failed;
 }
 
-// Whether the site of `h` is written, given the features' switches now. A build without the private extras
-// (src/features/extras/extras.h) has no privateOnly sites.
 bool Writes(const RsxrHook& h) {
     return Rsxr_ShouldPatch(h, RsxrDiag_On() != 0, RsxrPrivate_SitesOn(), g_rsxr_native_pegset != 0,
                             g_rsxr_native_strings != 0);
 }
 
-// [debug] skip_sites lists `id`.
+const char* OffReason(const RsxrHook& h) {
+    return Rsxr_OffReason(h, RsxrDiag_On() != 0, RsxrPrivate_SitesOn(), g_rsxr_native_pegset != 0,
+                          g_rsxr_native_strings != 0);
+}
+
 bool Skipped(const std::string& skip, const char* id) {
     return skip.size() > 2 && skip.find("," + std::string(id) + ",") != std::string::npos;
 }
 
-// [neck] native_fretgrid: the FretGrid rows marked kRsxrGateFgDeferred (features/fretgrid/registration.cpp) are written
-// later on the game thread (rsxrfg::OnGuitarUpdate); they are not part of the main batch.
+// FretGrid rows marked kRsxrGateFgDeferred are written later on the game thread, not in the main batch.
 bool DeferredFg(const RsxrHook& h) {
     return (h.gates & kRsxrGateFretgrid) && (h.gates & kRsxrGateFgDeferred);
 }
 }  // namespace
 
-std::string RsxrStartup_ParseSkipSites(const wchar_t* text) {
+std::string RsxrStartup_ParseSites(const wchar_t* key, const wchar_t* text) {
     std::string skip = ",";
     std::string token;
     bool ascii = true;
@@ -202,7 +222,7 @@ std::string RsxrStartup_ParseSkipSites(const wchar_t* text) {
             skip += token;
             skip += ",";
         } else {
-            RsxrLog("[debug] skip_sites: \"%s\" has a non-ASCII character and cannot name a site - ignored",
+            RsxrLog("[debug] %ls: \"%s\" has a non-ASCII character and cannot name a site - ignored", key,
                     token.c_str());
         }
 
@@ -217,10 +237,9 @@ std::string RsxrStartup_ParseSkipSites(const wchar_t* text) {
     return skip;
 }
 
-// Prepares every enabled hook before any site is written. The mid-hook stubs live for the whole process: a rollback
-// restores the sites but never frees code a thread could still be running. Startup runs once.
-// A failing site disables only its own feature group (platform/isolate.h); the round then restarts with that group
-// gone. Only a core failure aborts everything.
+// Prepares every enabled hook before any site is written. Mid-hook stubs live for the whole process, because a
+// rollback must never free code a thread could still run. A failing site disables its own group, and the round
+// restarts without it. A failure in the core or the native 7-string unit aborts everything.
 RsxrPatchResult RsxrStartup_WriteSites(const RsxrResolveResult& res, const std::vector<const RsxrHook*>& hooks,
                                        const std::string& skip, std::vector<size_t>& written) {
     static RsxrMid::Hook midHooks[kRsxrSiteCount];
@@ -255,7 +274,7 @@ RsxrPatchResult RsxrStartup_WriteSites(const RsxrResolveResult& res, const std::
         return !DeferredFg(*hooks[i]);
     };
     ops.prepare = [&](size_t i) {
-        if (res.sites[i].site->kind == RsxrKind::Bytes) {  // parsed here: apply runs inside the freeze
+        if (res.sites[i].site->kind == RsxrKind::Bytes) {  // parsed here, apply runs inside the freeze
             if (writeBytes[i].empty()) {
                 writeBytes[i] = WriteBytesFor(res.sites[i]);
             }
@@ -269,6 +288,11 @@ RsxrPatchResult RsxrStartup_WriteSites(const RsxrResolveResult& res, const std::
         }
 
         return Rsxr_PrepareMid(midHooks[i], res.sites[i], *hooks[i]);
+    };
+    // Inside the freeze, right before the write. Another mod such as RSMods may have patched the site after the
+    // resolve. Its patch is left alone and only this site's feature goes off.
+    ops.intact = [&](size_t i) {
+        return Intact(res.sites[i]);
     };
     ops.apply = [&](size_t i) {
         return Apply(res.sites[i], *hooks[i], midHooks[i].Entry(), writeBytes[i]);
@@ -298,14 +322,14 @@ RsxrPatchResult RsxrStartup_WriteSites(const RsxrResolveResult& res, const std::
     return result;
 }
 
-// The deferred FretGrid sites: the final round's feature state decides (a disabled Fretgrid group has none).
+// The deferred FretGrid sites. The final round's feature state decides.
 size_t RsxrStartup_DeferFretGrid(const RsxrResolveResult& res, const std::vector<const RsxrHook*>& hooks,
                                  const std::string& skip) {
     g_deferredFg.clear();
 
     for (size_t i = 0; i < res.sites.size(); ++i) {
         if (DeferredFg(*hooks[i]) && Writes(*hooks[i]) && !Skipped(skip, res.sites[i].site->id)) {
-            g_deferredFg.push_back({res.sites[i], hooks[i], WriteBytesFor(res.sites[i])});
+            g_deferredFg.push_back({res.sites[i], WriteBytesFor(res.sites[i])});
         }
     }
 
@@ -339,15 +363,7 @@ void RsxrStartup_LogSites(const RsxrResolveResult& res, const std::vector<const 
             RsxrLog("resolved %-4s at %08X (group %s disabled: not patched)", r.site->id, unsigned(r.addr),
                     Rsxr_FeatureName(Rsxr_FeatureOf(h)));
         } else {
-            RsxrLog("resolved %-4s at %08X (%s off: not patched)", r.site->id, unsigned(r.addr),
-                    h.privateOnly                      ? "the private extras"
-                    : (h.gates & kRsxrGateTestVariant) ? "[test] force_*"
-                    : (h.gates & kRsxrGatePegs)        ? "the native PegSet"
-                    : (h.gates & kRsxrGateStrings)     ? "the native GuitarStrings"
-                    : (h.gates & kRsxrGateFretgrid)    ? "the native FretGrid"
-                    : (h.gates & kRsxrGatePitch)       ? "the native pitch storage"
-                    : (h.gates & kRsxrGateNextgrid)    ? "the native next-note grid"
-                                                       : "diagnostics");
+            RsxrLog("resolved %-4s at %08X (%s off: not patched)", r.site->id, unsigned(r.addr), OffReason(h));
         }
     }
 }

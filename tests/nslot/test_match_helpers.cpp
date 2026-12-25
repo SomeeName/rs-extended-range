@@ -1,14 +1,16 @@
-// rsxrmatch::OctaveDyad, LowChord, Compact6 (the target-set predicates of the note matcher).
+// rsxrmatch::OctaveDyad, LowChord and Compact6, the target-set predicates of the note matcher.
 #include "features/nslot/match.h"
 #include "test.h"
+#include <cstring>
 
 using rsxrmatch::Compact6;
 using rsxrmatch::LowChord;
 using rsxrmatch::OctaveDyad;
+using rsxrmatch::OrderExtraOctave;
 
 TEST(match_octavedyad_lower_note_first) {
     const int32_t a[2] = {40, 52};
-    const int32_t b[3] = {0, 40, 52};  // zeros are skipped
+    const int32_t b[3] = {0, 40, 52};
     const int32_t c[4] = {-1, 40, 0, 52};
 
     CHECK(OctaveDyad(a, 2));
@@ -33,6 +35,37 @@ TEST(match_octavedyad_rejects_other_shapes) {
     CHECK(!OctaveDyad(three, 3));  // 64 is not first + 12
     CHECK(!OctaveDyad(three_b, 3));
     CHECK(!OctaveDyad(none, 0));
+}
+
+TEST(match_octave_on_an_extra_bass_string_is_put_in_order) {
+    // F#2 on the A string (slot 1) and F#1 on the low B (slot 4).
+    int32_t low_b[8] = {-1, 42, -1, -1, 30, -1, -1, -1};
+
+    CHECK(!OctaveDyad(low_b, 8));
+    CHECK(OrderExtraOctave(low_b, 8));
+    CHECK(OctaveDyad(low_b, 8));
+    CHECK_EQ(low_b[1], 30);
+    CHECK_EQ(low_b[4], 42);
+    CHECK(!OrderExtraOctave(low_b, 8));  // already in order
+}
+
+TEST(match_octave_order_leaves_other_chords_alone) {
+    const int32_t cases[][8] = {
+        {52, 40, -1, -1, -1, -1, -1, -1},  // the same octave on the four stock strings
+        {-1, 41, -1, -1, 30, -1, -1, -1},  // not an octave
+        {-1, 42, -1, 47, 30, -1, -1, -1},  // three notes
+        {-1, -1, -1, 48, -1, 60, -1, -1},  // the high C is the higher note
+        {-1, -1, -1, -1, 30, -1, -1, -1},  // one note
+        {-1, -1, -1, -1, -1, -1, -1, -1},
+    };
+
+    for (const auto& c : cases) {
+        int32_t notes[8];
+
+        std::memcpy(notes, c, sizeof notes);
+        CHECK(!OrderExtraOctave(notes, 8));
+        CHECK(!std::memcmp(notes, c, sizeof notes));
+    }
 }
 
 TEST(match_lowchord_two_or_three_notes_with_a_low_one) {
@@ -67,7 +100,7 @@ TEST(match_lowchord_zero_counts_as_a_note_but_not_as_lowest) {
     const int32_t zero_low[3] = {0, 40, 23};
 
     CHECK(!LowChord(open_zero, 2));
-    CHECK(LowChord(zero_low, 3));  // 0 counts toward 3 notes; the lowest positive is 23
+    CHECK(LowChord(zero_low, 3));  // 0 counts toward 3 notes, the lowest positive is 23
 }
 
 TEST(match_compact6_packs_non_negative_and_pads_with_minus_one) {

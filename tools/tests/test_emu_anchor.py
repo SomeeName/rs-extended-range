@@ -25,6 +25,9 @@ from unicorn.x86_const import (
 )
 
 from emu_harness import ALL_REGS, CODE, CS, DATA, EXT_REGS, emu_sites, run_ext_site, site_va
+from game_requirements import requires_emu
+
+pytestmark = requires_emu
 
 FRAME = DATA + 0xA000  # EBP of 0x55DDC0
 SONG = DATA + 0xB000

@@ -56,7 +56,7 @@ TEST(hooktable_table_of_matches_rows_by_address_not_by_id) {
 TEST(retry_calls_the_attempt_until_it_succeeds_or_the_tries_run_out) {
     struct Case {
         int tries;
-        int succeedOn;  // the call that returns true; 0 for never
+        int succeedOn;  // the call that returns true, or 0 for never
         int expectedCalls;
     };
 

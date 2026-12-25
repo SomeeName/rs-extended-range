@@ -1,6 +1,5 @@
-// Call-site mid-hooks (RsxrMid_BuildCall, Hook::PrepareCall; ARCHITECTURE.md section 14 "Call sites"): a small caller
-// `push imm32; call callee; ret` runs stock and hooked on identical registers and flags. The callee is
-// `inc [g_calleeRuns]; mov eax,[esp+4]; add eax,ecx; ret 4` (stdcall-like cleanup, flags from the ADD).
+// Call-site mid-hooks. A caller `push imm32; call callee; ret` must give the same registers and flags stock and
+// hooked. The callee is `inc [g_calleeRuns]; mov eax,[esp+4]; add eax,ecx; ret 4`.
 #include "executable.h"
 #include "midhook_run.h"
 #include "platform/midhook.h"
@@ -15,7 +14,7 @@ using namespace RsxrMidRun;
 uint32_t g_calleeRuns;
 constexpr uint32_t kArg = 0x11223344;
 
-// page + 0: stock caller, + 16: hooked caller (site at + 21), + 32: callee, + 128: the entry.
+// Page layout: +0 stock caller, +16 hooked caller with its site at +21, +32 callee, +128 the entry.
 struct Page {
     rsxrtest::CodePage code;
     uint8_t* p = code.p;
@@ -47,7 +46,6 @@ struct Page {
 
     uintptr_t Entry() const { return uintptr_t(p + 128); }
 
-    // Builds the entry for the hooked caller's call and retargets that call to it.
     bool Hook(RsxrMid::Callback callback, bool light, bool after) {
         const size_t n = RsxrMid_BuildCall(p + 128, 256, Site(), Callee(), Entry(), uintptr_t(callback), light ? 1 : 0,
                                            after ? 1 : 0);
@@ -163,12 +161,12 @@ TEST(midhook_call_before_skips_the_callee) {
             Regs stock = Run(page.Stock(), flags);
             const Regs r = Run(page.Hooked(), flags);
 
-            CHECK_EQ(g_calleeRuns, 1u);  // the stock run only
+            CHECK_EQ(g_calleeRuns, 1u);
             CHECK_EQ(r.eax, 77u);
-            CHECK_EQ(r.flags, flags);  // the callback left the incoming flags (no ADD ran)
+            CHECK_EQ(r.flags, flags);  // no ADD ran, so the incoming flags stay
             stock.eax = 77;
             stock.flags = flags;
-            CHECK(Same(r, stock));  // `ret 4` cleanup: the stack is balanced as after the callee
+            CHECK(Same(r, stock));  // `ret 4` balanced the stack as the callee would
         }
     }
 }
@@ -191,8 +189,8 @@ TEST(midhook_call_after_replaces_the_return_value) {
             CHECK_EQ(g_calleeRuns, 1u);
             CHECK_EQ(g_seen.jump, page.Site() + 5);
             CHECK_EQ(g_seen.eax, kArg + 5);
-            CHECK_EQ(g_seen.eflags, stock.flags);  // the callee's ADD flags
-            CHECK_EQ(g_seen.esp, atEntry + 8);     // past the return address and the `ret 4` argument
+            CHECK_EQ(g_seen.eflags, stock.flags);
+            CHECK_EQ(g_seen.esp, atEntry + 8);  // past the return address and the `ret 4` argument
             stock.eax = 2 * (kArg + 5);
             CHECK(Same(r, stock));
         }
@@ -224,15 +222,14 @@ TEST(midhook_call_after_keeps_an_x87_return_value_in_full_mode) {
 }
 
 namespace {
-// A call-in callback in place of the callee: EAX = the argument + ECX, as the callee computes it.
+// A call-in callback in place of the callee. It sets EAX to the argument plus ECX, like the callee.
 void __cdecl AddArg(RsxrMid::Context& c) {
     Record(c);
     c.eax = RsxrMid::Dword(c.esp + 4) + c.ecx;
 }
 }  // namespace
 
-// Call-in entries (RsxrMid::CallIn; ARCHITECTURE.md section 14 "Call-in entries"): the call entry with a `ret N`
-// continuation, no callee.
+// Call-in entries are the call entry with a `ret N` continuation and no callee.
 TEST(midhook_callin_build_sizes_and_rejections) {
     uint8_t out[32]{};
 
@@ -256,7 +253,7 @@ TEST(midhook_callin_returns_to_the_caller_with_the_edited_registers) {
         const uintptr_t entry = callIn.Entry();
 
         CHECK(page.p && entry != 0);
-        CHECK_EQ(callIn.Entry(), entry);  // built once: a later call returns the first entry
+        CHECK_EQ(callIn.Entry(), entry);  // built once, a later call returns the first entry
         page.Caller(16, entry);
 
         for (const uint32_t flags : kFlagPatterns) {
@@ -266,11 +263,11 @@ TEST(midhook_callin_returns_to_the_caller_with_the_edited_registers) {
             const Regs r = Run(page.Hooked(), flags);
 
             CHECK_EQ(g_callbacks, 1u);
-            CHECK_EQ(g_calleeRuns, 0u);  // no callee: the callback is the call
+            CHECK_EQ(g_calleeRuns, 0u);
             CHECK_EQ(g_seenReturn, page.Site() + 5);
-            CHECK_EQ(r.flags, flags);  // the callback left the incoming flags (the callee's ADD did not run)
+            CHECK_EQ(r.flags, flags);
             stock.flags = flags;
-            CHECK(Same(r, stock));  // `ret 4`: the stack is balanced as after the callee
+            CHECK(Same(r, stock));
         }
     }
 }
@@ -278,7 +275,7 @@ TEST(midhook_callin_returns_to_the_caller_with_the_edited_registers) {
 namespace {
 unsigned g_pcInside, g_pcOutside;
 
-// Inside RsxrMid::GameFcw: the caller's precision control; outside it: the thunk's (FNINIT, 64-bit).
+// Inside RsxrMid::GameFcw the caller's precision control applies, outside it the thunk's 64-bit FNINIT state.
 void __cdecl SeeFcw(RsxrMid::Context& c) {
     {
         const RsxrMid::GameFcw fcw(c);
@@ -296,7 +293,7 @@ TEST(midhook_game_fcw_runs_game_code_with_the_callers_control_word) {
 
     CHECK(page.p && callIn.Entry() != 0);
     page.Caller(16, callIn.Entry());
-    RsxrMid_Fldcw(0x27F);  // the caller: 53-bit precision
+    RsxrMid_Fldcw(0x27F);
     Run(page.Hooked(), 0x202);
 
     const unsigned after = _control87(0, 0) & _MCW_PC;

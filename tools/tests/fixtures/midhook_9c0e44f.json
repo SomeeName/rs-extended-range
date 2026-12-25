@@ -1,16 +1,4 @@
 {
-  "Rsxr_NsTplAt": {
-    "hex": "51 56 be e0 1a 16 5e b9 40 00 00 00 39 06 75 10 3b 56 04 73 0b 8b c2 c1 e0 07 03 46 08 5e 59 c3 83 c6 20 49 75 e6 8d 0c d2 8d 04 c8 5e 59 c3",
-    "fixups": [
-      {
-        "offset": 3,
-        "symbol": "g_rsxr_ns",
-        "addend": 0,
-        "relative": false
-      }
-    ],
-    "source": "stubs as built at 9c0e44f (refactor step 7 batch 5)"
-  },
   "Rsxr_PegOwnedZF": {
     "hex": "51 50 8b 44 24 0c 85 c0 74 11 b9 40 00 00 00 3b 04 8d bc 19 16 5e 74 06 49 75 f4 83 c9 01 58 59 c2 04 00",
     "fixups": [
@@ -161,24 +149,6 @@
       {
         "offset": 84,
         "symbol": "g_rsxr_target_NG9",
-        "addend": 0,
-        "relative": false
-      }
-    ],
-    "source": "stubs as built at 9c0e44f (refactor step 7 batch 5)"
-  },
-  "Rsxr_Stub_FGRB": {
-    "hex": "60 ff 75 0c ff 75 08 e8 64 fe ff ff 83 c4 08 61 b8 02 00 00 00 ff 25 cc 02 16 5e",
-    "fixups": [
-      {
-        "offset": 8,
-        "symbol": "RsxrFg_BuildExtra",
-        "addend": 0,
-        "relative": true
-      },
-      {
-        "offset": 23,
-        "symbol": "g_rsxr_resume_FGRB",
         "addend": 0,
         "relative": false
       }
@@ -635,18 +605,6 @@
     ],
     "source": "stubs as built at 9c0e44f (refactor step 7 batch 5)"
   },
-  "Rsxr_Stub_PUBWU": {
-    "hex": "9c 83 ec 04 60 57 6a 02 e8 73 f3 ff ff 83 c4 08 89 44 24 20 61 ff 74 24 04 9d c2 04 00",
-    "fixups": [
-      {
-        "offset": 9,
-        "symbol": "RsxrPublish_Target",
-        "addend": 0,
-        "relative": true
-      }
-    ],
-    "source": "stubs as built at 9c0e44f (refactor step 7 batch 5)"
-  },
   "Rsxr_Stub_PUBNL": {
     "hex": "50 9c 60 ff 74 24 2c 6a 00 e8 12 fa ff ff 83 c4 08 89 44 24 24 61 9d c3",
     "fixups": [
@@ -1067,96 +1025,6 @@
       {
         "offset": 26,
         "symbol": "g_rsxr_resume_LT1",
-        "addend": 0,
-        "relative": false
-      }
-    ],
-    "source": "stubs as built at 9c0e44f (refactor step 7 batch 5)"
-  },
-  "Rsxr_Stub_PSU1": {
-    "hex": "57 e8 0a ff ff ff 75 0c 66 83 f9 08 73 12 ff 25 78 19 16 5e 66 3b 4f 04 73 06 ff 25 78 19 16 5e ff 25 7c 19 16 5e",
-    "fixups": [
-      {
-        "offset": 2,
-        "symbol": "@Rsxr_PegOwnedZF",
-        "addend": 0,
-        "relative": true
-      },
-      {
-        "offset": 16,
-        "symbol": "g_rsxr_resume_PSU1",
-        "addend": 0,
-        "relative": false
-      },
-      {
-        "offset": 28,
-        "symbol": "g_rsxr_resume_PSU1",
-        "addend": 0,
-        "relative": false
-      },
-      {
-        "offset": 34,
-        "symbol": "g_rsxr_target_PSU1",
-        "addend": 0,
-        "relative": false
-      }
-    ],
-    "source": "stubs as built at 9c0e44f (refactor step 7 batch 5)"
-  },
-  "Rsxr_Stub_PSU2": {
-    "hex": "57 e8 da fe ff ff 75 0c 66 83 fb 08 72 12 ff 25 80 19 16 5e 66 3b 5f 04 72 06 ff 25 80 19 16 5e ff 25 84 19 16 5e",
-    "fixups": [
-      {
-        "offset": 2,
-        "symbol": "@Rsxr_PegOwnedZF",
-        "addend": 0,
-        "relative": true
-      },
-      {
-        "offset": 16,
-        "symbol": "g_rsxr_resume_PSU2",
-        "addend": 0,
-        "relative": false
-      },
-      {
-        "offset": 28,
-        "symbol": "g_rsxr_resume_PSU2",
-        "addend": 0,
-        "relative": false
-      },
-      {
-        "offset": 34,
-        "symbol": "g_rsxr_target_PSU2",
-        "addend": 0,
-        "relative": false
-      }
-    ],
-    "source": "stubs as built at 9c0e44f (refactor step 7 batch 5)"
-  },
-  "Rsxr_Stub_PSM1": {
-    "hex": "50 e8 6a ff ff ff 75 0c 66 83 f9 08 73 12 ff 25 8c 19 16 5e 66 3b 48 04 73 06 ff 25 8c 19 16 5e ff 25 90 19 16 5e",
-    "fixups": [
-      {
-        "offset": 2,
-        "symbol": "@Rsxr_PegOwnedZF",
-        "addend": 0,
-        "relative": true
-      },
-      {
-        "offset": 16,
-        "symbol": "g_rsxr_resume_PSM1",
-        "addend": 0,
-        "relative": false
-      },
-      {
-        "offset": 28,
-        "symbol": "g_rsxr_resume_PSM1",
-        "addend": 0,
-        "relative": false
-      },
-      {
-        "offset": 34,
-        "symbol": "g_rsxr_target_PSM1",
         "addend": 0,
         "relative": false
       }

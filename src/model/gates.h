@@ -1,28 +1,25 @@
 #pragma once
 #include <cstdint>
 
-// The switches a hook row can depend on (RsxrHook::gates, set with RsxrHook::Gate in a feature's registration.cpp).
-// The platform only stores the bits; Rsxr_ShouldPatch (src/hook_rules.cpp) writes a row only when every switch its
-// bits name is satisfied (including exclusions).
-constexpr uint32_t kRsxrGatePegs = 1u << 0;      // the native N-slot PegSet (headstock/pegset.h)
-constexpr uint32_t kRsxrGateStrings = 1u << 1;   // the native N-slot GuitarStrings (strings.h)
-constexpr uint32_t kRsxrGateFretgrid = 1u << 2;  // the native capacity-8 FretGrid ([neck] native_fretgrid)
-constexpr uint32_t kRsxrGatePitch = 1u << 3;     // the native 8-entry tuning / open-MIDI storage ([neck] native_pitch)
-constexpr uint32_t kRsxrGateNextgrid = 1u << 4;  // the native capacity-8 next-note grid
-constexpr uint32_t kRsxrGatePublish = 1u << 5;   // verified preparation ports: request + all five native prerequisites
-constexpr uint32_t kRsxrGateTuner = 1u << 6;     // the native 8-slot tuner and its prerequisites
+// Switches a hook row can depend on. Rsxr_ShouldPatch writes a row only when every switch its bits name is satisfied.
+constexpr uint32_t kRsxrGatePegs = 1u << 0;  // native N-slot PegSet
+constexpr uint32_t kRsxrGateStrings = 1u << 1;
+constexpr uint32_t kRsxrGateFretgrid = 1u << 2;
+constexpr uint32_t kRsxrGatePitch = 1u << 3;
+constexpr uint32_t kRsxrGateNextgrid = 1u << 4;
+constexpr uint32_t kRsxrGatePublish = 1u << 5;  // request + all five native prerequisites
+constexpr uint32_t kRsxrGateTuner = 1u << 6;
 constexpr uint32_t kRsxrGateClite = 1u << 7;
-constexpr uint32_t kRsxrGateNoClite = 1u << 8;
-constexpr uint32_t kRsxrGateString7Line = 1u << 9;  // [neck] string7_line (string7/settings.cpp)
-constexpr uint32_t kRsxrGateNoPublish = 1u << 10;
+constexpr uint32_t kRsxrGateString7Line = 1u << 9;  // [neck] string7_line
 constexpr uint32_t kRsxrGateChordloops = 1u << 11;
 constexpr uint32_t kRsxrGateColours = 1u << 12;
 constexpr uint32_t kRsxrGateTestVariant = 1u << 13;
 constexpr uint32_t kRsxrGateGlow = 1u << 14;
 constexpr uint32_t kRsxrGateDiagrams = 1u << 15;
 constexpr uint32_t kRsxrGateMenuLoad = 1u << 16;
-// A FretGrid site that startup leaves out of the main batch and writes later on the game thread. It is a marker on
-// top of kRsxrGateFretgrid and switches nothing by itself.
+// Written later on the game thread instead of in the main batch. Only a marker, it switches nothing.
 constexpr uint32_t kRsxrGateFgDeferred = 1u << 17;
 constexpr uint32_t kRsxrGateTones = 1u << 18;
-constexpr uint32_t kRsxrGateTuningFilter = 1u << 19;  // the tuning filter's extended entries (tuner/tuner.h)
+constexpr uint32_t kRsxrGateTuningFilter = 1u << 19;
+constexpr uint32_t kRsxrGateArrangementLabels = 1u << 20;
+constexpr uint32_t kRsxrGateSongLoad = 1u << 21;  // [fixes] song_load or its test delay

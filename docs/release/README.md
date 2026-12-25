@@ -16,7 +16,7 @@ Remastered (Steam, September 2022 build or Learn & Play). You need charts made f
    [RSCDLCEnabler-TooManyCoresFix](https://github.com/Lovrom8/RSCDLCEnabler-TooManyCoresFix).
 3. From the zip's `bin\Release` folder, copy `dinput8.dll`, `rsxr.ini`, the four `rsxr_headstock*.bin` files,
    `rsxr_headstock.LICENSE.md` and the `chord-diagrams` folder into the game folder.
-4. Put a chart (`*_rsxr_p.psarc`) in the game's `dlc` folder.
+4. Put a chart made for RS Extended Range (usually `*_rsxr_p.psarc`) in the game's `dlc` folder.
 5. Start the game and press **F9**. **Advanced > Status** shows whether the mod is running. No overlay? See
    [troubleshooting](INSTALL.md#troubleshooting).
 

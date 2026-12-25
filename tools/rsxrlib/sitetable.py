@@ -62,7 +62,7 @@ class Site:
     note: str
     write: bytes = b""  # kind "bytes": the bytes written over `expect` (same length)
     strings: str = ""  # "native": written only with the native GuitarStrings
-    fretgrid: str = ""  # "native": written only with [neck] native_fretgrid=1
+    fretgrid: str = ""  # "native": written only with the native FretGrid
     pitch: str = ""  # "native": written only with [neck] native_pitch=1
     nextgrid: str = ""  # "native": written only with the native next-note grid
     publish: str = ""  # "native": request + all five native layouts

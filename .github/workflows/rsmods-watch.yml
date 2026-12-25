@@ -1,0 +1,62 @@
+# Weekly check of RSMods' develop branch: does it now use addresses on or next to our sites? Needs no game files.
+# The tool compares RSMods' address literals with site_addrs.json (docs/DEVELOPMENT.md, "Continuous integration").
+# New findings open one issue labelled rsmods-watch, or update the open one.
+name: rsmods-watch
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"  # Mondays 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: rsmods-watch
+
+jobs:
+  watch:
+    # Only the private repo, which also knows the private sites. The public copy would open its issues in public.
+    if: github.repository == 'SomeeName/rs-extended-range-dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Lovrom8/RSMods
+          ref: develop
+          path: rsmods
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      # The tool uses only the standard library, so the project environment is not installed.
+      - name: Compare RSMods with our sites
+        id: watch
+        run: |
+          commit=$(git -C rsmods rev-parse HEAD)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          status=0
+          uv run --no-project python tools/rsmods_watch.py rsmods --commit "$commit" --report report.md || status=$?
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -eq 1 ]; then echo "new=true" >> "$GITHUB_OUTPUT"; elif [ "$status" -ne 0 ]; then exit "$status"; fi
+
+      - name: Open or update the rsmods-watch issue
+        if: steps.watch.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh label create rsmods-watch --color D93F0B --description "RSMods writes near our sites" --force
+          number=$(gh issue list --label rsmods-watch --state open --limit 1 --json number --jq '.[0].number')
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file report.md
+            gh issue comment "$number" --body "Checked again at RSMods \`${{ steps.watch.outputs.commit }}\`. The issue text now lists the current findings."
+          else
+            gh issue create --title "RSMods develop uses addresses at our sites" --label rsmods-watch --body-file report.md
+          fi

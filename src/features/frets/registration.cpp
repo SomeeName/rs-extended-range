@@ -1,6 +1,5 @@
-// The fret bars' hooks: looked up by src/registry.cpp (Rsxr_FindHook) and written by the main batch. Group Core, as
-// before the move: F1 and IN1 are base 7-string sites (no switch of their own; [neck] fret_extend is read at run
-// time), X_SETSCALE is a data reference (Entity_SetScale, also used by the headstock).
+// The fret bar hooks in group Core, always on.
+// X_SETSCALE is a data reference to Entity_SetScale, also used by the headstock.
 #include "features/frets/frets.h"
 #include "features/frets/hooks.h"
 #include "features/scene/scene.h"

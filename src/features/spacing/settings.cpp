@@ -1,5 +1,4 @@
-// The string spacing settings: [neck] spacing_bass5 / spacing_bass6 / spacing_guitar7 / spacing_guitar8 (overlay and
-// template) and their startup read.
+// The string spacing settings and their startup read.
 #include "platform/settings.h"
 #include "features/spacing/spacing.h"
 #include "platform/config.h"
@@ -12,7 +11,7 @@ float g_rsxr_spacing[4] = {};
 
 bool rsxrspacing::Parse(const wchar_t* text, float* out) {
     float v = 0.0f;
-    // All four rows share the range 0 .. kMax; below kMin is stock (0), as the overlay's Apply does.
+    // All four rows share the range 0 .. kMax. Below kMin is stock, like the overlay's Apply.
     const bool ok = !text || !*text || RsxrSet_ParseTableFloat(kRsxrSpacingSettings, "neck.spacing_guitar7", text, &v);
 
     *out = OrStock(v);
@@ -28,7 +27,7 @@ const wchar_t* const kKeys[4] = {L"spacing_bass5", L"spacing_bass6", L"spacing_g
 
 template <int I>
 void Apply(const RsxrSetValue& v) {
-    g_rsxr_spacing[I] = rsxrspacing::OrStock(v.f[0]);  // as the ini read (Parse)
+    g_rsxr_spacing[I] = rsxrspacing::OrStock(v.f[0]);  // same as the ini read
 }
 
 template <int I>

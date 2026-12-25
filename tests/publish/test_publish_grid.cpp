@@ -18,8 +18,8 @@ TEST(publish_grid_physical_order_and_barres) {
     }
 }
 
-// Catches: edges that only know 7/8-string guitar and 5/6-string bass. The thickest string of a guitar is its last
-// extra slot; a bass's thickest is its lowest extra (B, then F#), its thinnest the highest (C, then F).
+// Edges must handle more than 7/8-string guitar and 5/6-string bass. A guitar's thickest string is its last extra
+// slot. A bass's thickest is its lowest extra (B, then F#) and its thinnest the highest (C, then F).
 TEST(publish_grid_edges_follow_the_slot_order) {
     CHECK_EQ(rsxrpubgrid::PhysicalEdge(10, true), 9u);
     CHECK_EQ(rsxrpubgrid::PhysicalEdge(10, false), 5u);
@@ -44,13 +44,13 @@ TEST(publish_grid_finger_anchor_is_the_lowest_physical_string) {
 
     CHECK_EQ(rsxrpubgrid::FingerAnchor(barre8, 8, 0), 7u);
 
-    // A finger only on stock strings keeps its first string; another finger is ignored.
+    // A finger only on stock strings keeps its first string, and another finger is ignored.
     const uint8_t stock[8] = {255, 1, 1, 3, 255, 255, 3, 255};
 
     CHECK_EQ(rsxrpubgrid::FingerAnchor(stock, 7, 1), 1u);
     CHECK_EQ(rsxrpubgrid::FingerAnchor(stock, 7, 3), 6u);
 
-    // Six strings, an unused finger or an out-of-range string: unchanged.
+    // Six strings, an unused finger or an out-of-range string leave it unchanged.
     CHECK_EQ(rsxrpubgrid::FingerAnchor(barre7, 6, 0), 0u);
     CHECK_EQ(rsxrpubgrid::FingerAnchor(barre7, 7, 2), 2u);
     CHECK_EQ(rsxrpubgrid::FingerAnchor(barre7, 7, 9), 9u);
@@ -60,16 +60,16 @@ TEST(publish_grid_bass_finger_anchor_and_span_use_the_bass_order) {
     // Bass slots: E A D G in 0-3, low B in 4, high C in 5. Physical order B E A D G C.
     int span = 0;
 
-    // Low B + E barre, found first on the E: anchored on the B, two strings wide (slot order said five).
+    // A low B + E barre found first on the E is anchored on the B and two strings wide, not five.
     const uint8_t be[8] = {1, 255, 255, 255, 1, 255, 255, 255};
 
     CHECK_EQ(rsxrpubgrid::FingerAnchor(be, 6, 0, true), 4u);
     rsxrpubgrid::FingerSpan(be, 6, 1, &span, true);
     CHECK_EQ(span, 2);
     rsxrpubgrid::FingerSpan(be, 6, 1, &span);
-    CHECK_EQ(span, 5);  // the guitar order, for comparison
+    CHECK_EQ(span, 5);
 
-    // G + high C barre on six strings: two strings wide, anchored on the G.
+    // A G + high C barre on six strings is two strings wide, anchored on the G.
     const uint8_t gc[8] = {255, 255, 255, 2, 255, 2, 255, 255};
 
     CHECK_EQ(rsxrpubgrid::FingerAnchor(gc, 6, 3, true), 3u);
@@ -94,9 +94,8 @@ TEST(publish_grid_bass_finger_anchor_and_span_use_the_bass_order) {
 }
 
 TEST(publish_grid_finger_anchor_and_span_match_open_pitch_order_for_every_pattern) {
-    // Every finger pattern (none, thumb 0, fingers 1-4 on each string) of every extended instrument. The oracle
-    // orders the template slots by their open pitch, independent of FingerRank: the anchor must be the lowest
-    // string with that finger and the span must run from it to the highest.
+    // Every finger pattern of every extended instrument. The oracle orders the slots by open pitch, so the anchor
+    // must be the lowest string with that finger and the span must run from it to the highest.
     struct Case {
         unsigned n;
         bool bass;
@@ -106,14 +105,14 @@ TEST(publish_grid_finger_anchor_and_span_match_open_pitch_order_for_every_patter
     const Case cases[] = {
         {7, false, {40, 45, 50, 55, 59, 64, 35, 0}},
         {8, false, {40, 45, 50, 55, 59, 64, 35, 30}},
-        {6, true, {28, 33, 38, 43, 23, 0, 0, 0}},  // five-string bass: slot 5 unused
+        {6, true, {28, 33, 38, 43, 23, 0, 0, 0}},  // five-string bass, slot 5 unused
         {6, true, {28, 33, 38, 43, 23, 48, 0, 0}},
     };
     const uint8_t values[] = {255, 0, 1, 2, 3, 4};
     unsigned checked = 0;
 
     for (const Case& c : cases) {
-        const unsigned used = c.bass && c.midi[5] == 0 ? 5 : c.n;  // strings that can hold a finger
+        const unsigned used = c.bass && c.midi[5] == 0 ? 5 : c.n;
         unsigned total = 1;
 
         for (unsigned i = 0; i < used; ++i) {
@@ -192,7 +191,7 @@ TEST(publish_grid_native_query_guards_and_actual_cells) {
 }
 
 TEST(publish_edge_copy_follows_publish_ports_on_the_active_count) {
-    // The TU8A copy of StringAction carries PUBEDGE (7E72D0): same stock expression off, physical edge on.
+    // The TU8A copy of StringAction carries PUBEDGE (0x7E72D0), stock expression off and physical edge on.
     rsxrtest::Restore restore_g_rsxr_publish_ports(g_rsxr_publish_ports);
 
     for (unsigned n = 4; n <= 8; ++n) {
@@ -247,8 +246,8 @@ TEST(publish_guitar_cleanup_keeps_the_other_players_failure_and_deadline) {
     RsxrPublish_GridForgetAll();
 }
 
-// Rnd_FretGrid_Load (0x58F260) is polled until BuildCells returns 2: a not-ready that never clears held the song
-// load forever (tests/full-test REPORT.md). The wait is bounded per grid.
+// Rnd_FretGrid_Load (0x58F260) is polled until BuildCells returns 2. A not-ready that never cleared held the song
+// load forever, so the wait is bounded per grid.
 TEST(publish_grid_wait_is_bounded_per_grid) {
     using rsxrpubgrid::WaitEntry;
     WaitEntry t[2] = {};
@@ -261,13 +260,13 @@ TEST(publish_grid_wait_is_bounded_per_grid) {
     CHECK(!rsxrpubgrid::WaitStep(t, 2, &b, 3, 9999, 5000));
     CHECK_EQ(t[0].calls, 3u);
     CHECK_EQ(t[0].reason, 2u);
-    rsxrpubgrid::WaitDone(t, 2, &a);  // a got ready: its clock restarts
+    rsxrpubgrid::WaitDone(t, 2, &a);  // a got ready, so its clock restarts
     CHECK(!rsxrpubgrid::WaitStep(t, 2, &a, 1, 20000, 5000));
-    CHECK(!rsxrpubgrid::WaitStep(t, 2, &c, 1, 20001, 5000));  // full table: c replaces the oldest entry (b)
+    CHECK(!rsxrpubgrid::WaitStep(t, 2, &c, 1, 20001, 5000));  // full table, c replaces the oldest entry b
     CHECK(rsxrpubgrid::WaitStep(t, 2, &a, 1, 25000, 5000));
 }
 
-// Review F3: a wait entry belongs to one build; a failed neck is remembered per owner (the guitar).
+// A wait entry belongs to one build, and a failed neck is remembered per owner guitar.
 TEST(publish_grid_wait_entry_does_not_outlive_its_build) {
     using rsxrpubgrid::WaitEntry;
     WaitEntry t[2] = {};
@@ -279,7 +278,7 @@ TEST(publish_grid_wait_entry_does_not_outlive_its_build) {
     CHECK(rsxrpubgrid::Failed(t, 2, &guitar));
     CHECK(!rsxrpubgrid::Failed(t, 2, &other));
     CHECK(!rsxrpubgrid::Failed(t, 2, nullptr));
-    // The grid's address is reused much later: a new deadline, no failure, a fresh call count.
+    // The grid's address reused much later gets a new deadline, no failure and a fresh call count.
     CHECK(!rsxrpubgrid::WaitStep(t, 2, &grid, 1, 6000 + rsxrpubgrid::kWaitStaleMs + 1, 5000, &guitar));
     CHECK(!rsxrpubgrid::Failed(t, 2, &guitar));
     CHECK_EQ(t[0].calls, 1u);
@@ -287,12 +286,12 @@ TEST(publish_grid_wait_entry_does_not_outlive_its_build) {
     rsxrpubgrid::WaitEntry u[2] = {};
 
     CHECK(!rsxrpubgrid::WaitStep(u, 2, &grid, 1, 1000, 5000, &guitar));
-    CHECK(!rsxrpubgrid::WaitStep(u, 2, &grid, 1, 2000, 5000, &other));  // another owner: the 1000 ms clock is gone
+    CHECK(!rsxrpubgrid::WaitStep(u, 2, &grid, 1, 2000, 5000, &other));  // another owner, the 1000 ms clock is gone
     CHECK(!rsxrpubgrid::WaitStep(u, 2, &grid, 1, 6500, 5000, &other));  // 4.5 s since the new owner's first poll
     CHECK(rsxrpubgrid::WaitStep(u, 2, &grid, 1, 7000, 5000, &other));
     rsxrpubgrid::MarkFailed(u, 2, &grid);
     CHECK(rsxrpubgrid::Failed(u, 2, &other));
-    rsxrpubgrid::WaitDone(u, 2, nullptr, &other);  // the owner's grid got built: its entries, failed or not, go
+    rsxrpubgrid::WaitDone(u, 2, nullptr, &other);  // the owner's grid got built, so its entries go
     CHECK(!rsxrpubgrid::Failed(u, 2, &other));
     CHECK(u[0].grid == nullptr);
 }
@@ -303,30 +302,30 @@ TEST(publish_grid_barre_fit_reaches_the_span_at_the_neck_gap) {
     };
     const float g = 1.608f;  // the guitar gap, the clip's own
 
-    // Up to six strings at the clip's gap: stock (the seek (span - 1) / 5, no scale).
+    // Up to six strings at the clip's gap stay stock, with the seek (span - 1) / 5 and no scale.
     for (int span = -1; span <= 6; ++span) {
         CHECK(approx(rsxrpubgrid::BarreClipScale(span, g, g), 1.0f));
         CHECK(approx(rsxrpubgrid::BarreEntityScale(span, g, g), 1.0f));
     }
 
-    // Seven and eight strings: the clip stays at its end, the capsule grows to six / seven gaps.
+    // Seven and eight strings keep the clip at its end and grow the capsule to six or seven gaps.
     CHECK(approx(rsxrpubgrid::BarreClipScale(7, g, g), 1.0f));
     CHECK(approx(rsxrpubgrid::BarreEntityScale(7, g, g), 6.0f / 5.0f));
     CHECK(approx(rsxrpubgrid::BarreEntityScale(8, g, g), 7.0f / 5.0f));
 
-    // A wider gap within the clip: a longer seek, no scale (bass: 2 strings = one gap of 2.68).
+    // A wider gap within the clip gives a longer seek and no scale. On bass 2 strings are one gap of 2.68.
     CHECK(approx(rsxrpubgrid::BarreClipScale(2, 2.68f, g), 2.68f / g));
     CHECK(approx(rsxrpubgrid::BarreEntityScale(2, 2.68f, g), 1.0f));
-    // ... and beyond it: the clip's end, then the scale (a 6-string bass full barre: 5 gaps of 2.68).
+    // Beyond it, the clip's end and then the scale. A 6-string bass full barre is 5 gaps of 2.68.
     CHECK(approx(rsxrpubgrid::BarreClipScale(6, 2.68f, g), 1.0f));
     CHECK(approx(rsxrpubgrid::BarreEntityScale(6, 2.68f, g), 5.0f * 2.68f / (5.0f * g)));
 
-    // A narrow 8-string neck as wide as a six-string one: the full barre is the clip's end exactly, unscaled.
+    // A narrow 8-string neck as wide as a six-string one plays the full barre at the clip's end, unscaled.
     const float narrow = 5.0f * g / 7.0f;
 
     CHECK(approx(rsxrpubgrid::BarreClipScale(8, narrow, g), 1.0f));
     CHECK(approx(rsxrpubgrid::BarreEntityScale(8, narrow, g), 1.0f));
-    // ... and its two-string barre a shorter seek: one narrow gap of the 1/5 the stock seek gives.
+    // Its two-string barre gets a shorter seek, one narrow gap of the stock 1/5.
     CHECK(approx(rsxrpubgrid::BarreClipScale(2, narrow, g), narrow / g));
 
     // Bad gaps keep the stock seek.

@@ -1,7 +1,6 @@
-// SC1 - 0x593A1A in Rnd_Guitar_SendCameraMarkers (0x593980), before the guitar in ESI becomes InstrumentInfo.
-// The outgoing vector z values are [ESP+18h], [ESP+24h], [ESP+30h] and EDX (float bits from guitar+34h, NOT a
-// pointer). The fourth is stored at [ESP+3Ch] after replay. Shift all four with the floor, not the persistent
-// computed pair or the guitar position: each send starts from fresh stock values. Full mode, per camera send.
+// SC1 hooks 0x593A1A in Rnd_Guitar_SendCameraMarkers 0x593980, before ESI changes from guitar to InstrumentInfo.
+// The z values sent are [ESP+0x18], [ESP+0x24], [ESP+0x30] and EDX, which holds float bits from guitar+0x34, not a
+// pointer. The fourth is stored at [ESP+0x3C] after replay. All four shift with the floor on each send.
 #include "features/frets/hooks.h"
 #include "platform/safecopy.h"
 #include <cstring>
@@ -16,7 +15,7 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_SC1(RsxrMid::Context& c) 
     uint8_t* grid = nullptr;
     float shift[3];
     if (!guitar || !Rsxr_SafeCopyZero(&grid, guitar + rsxr::kGuitarGrid, sizeof grid) ||
-        rsxrfretglue::FloorOffset(guitar, grid, shift) <= 0 || shift[2] == 0.0f) {
+        rsxrfretglue::FloorOffset(guitar, grid, shift) < 0 || shift[2] == 0.0f) {
         return;
     }
 
@@ -29,5 +28,5 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_SC1(RsxrMid::Context& c) 
     std::memcpy(&z, &c.edx, sizeof z);
     z += shift[2];
     std::memcpy(&c.edx, &z, sizeof z);
-    // Default jump: replay mov esi,[esi+24h]; mov bl,[esi+9] with registers and flags preserved by the thunk.
+    // Then replay mov esi,[esi+0x24] and mov bl,[esi+9], with registers and flags preserved by the thunk.
 }

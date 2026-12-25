@@ -3,15 +3,14 @@
 #include <intrin.h>
 
 namespace {
-// Bad memory only: an access violation or a failed page-in. Anything else (a guard page, which the stack and some
-// allocators use on purpose) goes on to its own handler.
+// Bad memory only. A guard page, which the stack and some allocators use on purpose, goes on to its own handler.
 int Filter(unsigned long code) {
     return code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_IN_PAGE_ERROR ? EXCEPTION_EXECUTE_HANDLER
                                                                                  : EXCEPTION_CONTINUE_SEARCH;
 }
 
-// The one guarded copy behind every helper. REP MOVSB, not memcpy: the CRT memcpy uses XMM registers, and light
-// mid-hook callbacks (which read through these helpers) run without saving them (platform/midhook.h).
+// The one guarded copy behind every helper. REP MOVSB instead of memcpy, because the CRT memcpy uses XMM registers
+// and light mid-hook callbacks don't save them.
 bool GuardedCopy(void* dst, const void* src, size_t n) {
     __try {
         __movsb(static_cast<unsigned char*>(dst), static_cast<const unsigned char*>(src), n);

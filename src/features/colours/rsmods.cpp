@@ -1,7 +1,7 @@
-// RSMods found as resource data of the installed XInput proxy (its version resource, or Audio Bridge's export), and
-// the colour settings of its RSMods.ini (string colours and, from RSMods 2.0, its separate note colours).
+// Finds RSMods in the installed XInput proxy without running it, and reads the color settings of its RSMods.ini.
 #include "features/colours/state.h"
 #include "platform/peimage.h"
+#include "platform/rsmods_id.h"
 #include <windows.h>
 #include <cstring>
 #include <cwchar>
@@ -18,29 +18,9 @@ std::wstring ReadValue(const wchar_t* section, const wchar_t* key, const wchar_t
     return n < 255 ? std::wstring(value, n) : std::wstring(1, L'\x01');
 }
 
+// The system XInput DLL (or an unrelated proxy with the same filename) must not opt us in.
 bool IsRsmods(HMODULE module) {
-    if (!module) {
-        return false;
-    }
-
-    // RSMods' Version.rc identifies both InternalName and ProductName as RSMods.
-    // The system XInput DLL (or an unrelated proxy with the same filename) must not opt us in.
-    const HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(1), MAKEINTRESOURCEW(16));
-    const DWORD size = resource ? SizeofResource(module, resource) : 0;
-    const HGLOBAL data = resource ? LoadResource(module, resource) : nullptr;
-    const auto bytes = data ? static_cast<const unsigned char*>(LockResource(data)) : nullptr;
-    constexpr wchar_t marker[] = L"RSMods";
-    if (!bytes) {
-        return false;
-    }
-
-    for (size_t i = 0; i + sizeof(marker) <= size; i += sizeof(wchar_t)) {
-        if (!std::memcmp(bytes + i, marker, sizeof(marker))) {
-            return true;
-        }
-    }
-
-    return false;
+    return module && Rsxr_ModuleVersionNamesRsmods(module);
 }
 
 // The named export of a module mapped by LoadLibraryEx as an image resource (sections at their RVAs).
@@ -110,9 +90,9 @@ Colour Read(const wchar_t* iniPath, bool loaded) {
     }
 
     const auto text = ReadValue(L"String Colors", L"string0_CB", iniPath);
-    uint32_t rgb = 0;
+    uint32_t rgb = kString0CbDefault;
 
-    return Rsxr_ParseRgb(text.c_str(), &rgb) ? Colour{true, rgb} : Colour{};
+    return text.empty() || Rsxr_ParseRgb(text.c_str(), &rgb) ? Colour{true, rgb} : Colour{};
 }
 
 NoteMode ReadNoteMode(const wchar_t* iniPath) {
@@ -120,8 +100,8 @@ NoteMode ReadNoteMode(const wchar_t* iniPath) {
         return NoteMode::SameAsStrings;
     }
 
-    // RSMods 2.0: the mode is a number (missing or unreadable: 0, same as strings); its custom note palette is
-    // used only while the SeparateNoteColors toggle is on.
+    // RSMods 2.0 stores the mode as a number, 0 when missing. The custom palette only applies while the
+    // SeparateNoteColors toggle is on.
     const auto text = ReadValue(L"Mod Settings", L"SeparateNoteColorsMode", iniPath);
     wchar_t* end = nullptr;
     const long value = std::wcstol(text.c_str(), &end, 10);
@@ -144,7 +124,7 @@ Colour ReadNote(const wchar_t* iniPath, bool loaded) {
         return {};
     }
 
-    // Read takes string0_CB for the low B; the note palette's counterpart is note0_CB (RSMods' default when missing).
+    // Read takes string0_CB for the low B, and the note palette's counterpart is note0_CB.
     const auto text = ReadValue(L"String Colors", L"note0_CB", iniPath);
     uint32_t rgb = kNote0CbDefault;
 
@@ -161,17 +141,12 @@ void Resolve(const Colour& colour, bool enabled, uint32_t (&rgb)[2]) {
     }
 }
 
-bool ReadCustomGlow(const wchar_t* iniPath, bool exactColours) {
+bool ReadCustomGlow(const wchar_t* iniPath) {
     if (!iniPath || !*iniPath) {
         return false;
     }
 
-    // RSMods Settings: GetLongValue("CustomStringColors") == 2 (custom), IsOn(UseExactColors) is == "on"
-    // (compared case-insensitively, like ExtendedRange in Read).
-    const auto mode = ReadValue(L"Toggle Switches", L"CustomStringColors", iniPath);
-    const auto exact = ReadValue(L"Toggle Switches", L"UseExactColors", iniPath);
-
-    return std::wcstol(mode.c_str(), nullptr, 10) == 2 && (!exactColours || _wcsicmp(exact.c_str(), L"on") != 0);
+    return std::wcstol(ReadValue(L"Toggle Switches", L"CustomStringColors", iniPath).c_str(), nullptr, 10) == 2;
 }
 
 bool Identify(const wchar_t* proxyPath) {
@@ -179,8 +154,8 @@ bool Identify(const wchar_t* proxyPath) {
         return false;
     }
 
-    // Inspect the installed proxy as resource data. d3d9 loading does not mean
-    // RSMods has loaded yet, and the system XInput DLL can share its basename.
+    // Check the proxy as resource data. RSMods may not be loaded yet when d3d9 is, and the system XInput DLL can
+    // share its name.
     const HMODULE module = MapProxy(proxyPath);
     const bool identified = IsRsmods(module) || HasExport(module, kAudioBridgeExport);
 
@@ -199,87 +174,36 @@ std::wstring IniIn(const std::wstring& dir) {
     return dir + L"RSMods.ini";
 }
 
-bool ProxyExports(const wchar_t* path, const char* name) {
-    if (!path || !*path || !name) {
-        return false;
-    }
-
-    const HMODULE module = MapProxy(path);
-    const bool found = HasExport(module, name);
-
-    if (module) {
-        FreeLibrary(module);
-    }
-
-    return found;
-}
-
-bool IsAudioBridge(const wchar_t* proxyPath) {
-    return ProxyExports(proxyPath, kAudioBridgeExport);
-}
-
-Colour ReadProxy(const wchar_t* proxyPath) {
-    if (!proxyPath || !*proxyPath) {
+Installed ReadInstalled(const std::wstring& dir) {
+    const std::wstring ini = IniIn(dir);
+    if (ini.empty()) {
         return {};
     }
 
-    const std::wstring filename(proxyPath);
-    const auto slash = filename.find_last_of(L"\\/");
-    if (slash == std::wstring::npos) {
-        return {};
-    }
-
-    if (!Identify(proxyPath)) {
-        return {};
-    }
-
-    const auto ini = filename.substr(0, slash + 1) + L"RSMods.ini";
-
-    return Read(ini.c_str(), true);
+    return {true, ReadCustomGlow(ini.c_str()), Read(ini.c_str(), true), ReadNote(ini.c_str(), true)};
 }
 
 void Init() {
     wchar_t path[MAX_PATH] = {};
     const DWORD n = GetModuleFileNameW(nullptr, path, MAX_PATH);
+    const std::wstring filename(path, n < MAX_PATH ? n : 0);
 
-    if (!n || n >= MAX_PATH) {
-        g_colour.rsmods = g_colour.rsmodsNote = {};
-        g_colour.rsmodsPresent = g_colour.customGlow = false;
-        return;
-    }
-
-    const std::wstring filename(path, n);
-    const auto dir = filename.substr(0, filename.find_last_of(L"\\/") + 1);
-    const auto ini = dir + L"RSMods.ini";
-    // Map the proxy once: Identify + IsAudioBridge in one pass (ReadProxy would map it twice more).
-    const HMODULE module = MapProxy((dir + L"xinput1_3.dll").c_str());
-    const bool bridge = HasExport(module, kAudioBridgeExport);
-    const bool present = bridge || IsRsmods(module);
-
-    if (module) {
-        FreeLibrary(module);
-    }
-
-    g_colour.rsmods = present ? Read(ini.c_str(), true) : Colour{};
-    g_colour.rsmodsNote = present ? ReadNote(ini.c_str(), true) : Colour{};
-    g_colour.rsmodsPresent = present;
-    // Audio Bridge is built on an RSMods without UseExactColors, so that key does not apply to it.
-    g_colour.customGlow = present && ReadCustomGlow(ini.c_str(), !bridge);
+    g_colour.rsmods = ReadInstalled(filename.substr(0, filename.find_last_of(L"\\/") + 1));
 }
 
 bool Present() {
-    return g_colour.rsmodsPresent;
+    return g_colour.rsmods.present;
 }
 
 bool CustomGlow() {
-    return g_colour.customGlow;
+    return g_colour.rsmods.customGlow;
 }
 
 const Colour& Cached() {
-    return g_colour.rsmods;
+    return g_colour.rsmods.string;
 }
 
 const Colour& CachedGem() {
-    return Gem(g_colour.rsmods, g_colour.rsmodsNote);
+    return Gem(g_colour.rsmods.string, g_colour.rsmods.note);
 }
 }  // namespace rsxrrsmods

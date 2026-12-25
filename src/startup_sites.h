@@ -4,22 +4,19 @@
 #include <string>
 #include <vector>
 
-// The main batch of Rsxr_Startup (src/startup.cpp): writing the resolved sites in isolated rounds, the FretGrid
-// sites deferred to the game thread, and the per-site log. `hooks[i]` is the hook of `res.sites[i]`; `skip` is
-// [debug] skip_sites as ",ID,...,".
+// The main batch. `hooks[i]` is the hook of `res.sites[i]`, and `skip` is [debug] skip_sites as ",ID,...,".
 struct RsxrHook;
 struct RsxrResolveResult;
 
-// [debug] skip_sites text as ",ID,ID,": spaces are dropped. A comma-separated token with a non-ASCII character
-// cannot name a site, so it is left out and logged.
-std::string RsxrStartup_ParseSkipSites(const wchar_t* text);
-// Prepares and writes every site the features' switches enable (platform/isolate.h); `written` gets the written ones.
+// The text of [debug] skip_sites or fail_sites as ",ID,ID," without spaces. A token with a non-ASCII character cannot
+// name a site, so it is left out and logged with the key.
+std::string RsxrStartup_ParseSites(const wchar_t* key, const wchar_t* text);
+// Prepares and writes every site the features' switches enable. `written` gets the written ones.
 RsxrPatchResult RsxrStartup_WriteSites(const RsxrResolveResult& res, const std::vector<const RsxrHook*>& hooks,
                                        const std::string& skip, std::vector<size_t>& written);
-// After the main batch: hands the FretGrid layout sites the final round enables to the first guitar update
-// (rsxrfg::SetDeferredApply). Returns their count.
+// After the main batch, hands the enabled FretGrid layout sites to the first guitar update. Returns their count.
 size_t RsxrStartup_DeferFretGrid(const RsxrResolveResult& res, const std::vector<const RsxrHook*>& hooks,
                                  const std::string& skip);
-// One log line per site: resolved, deferred, patched or why not.
+// One log line per site: resolved, deferred, patched, or why not.
 void RsxrStartup_LogSites(const RsxrResolveResult& res, const std::vector<const RsxrHook*>& hooks,
                           const std::string& skip);

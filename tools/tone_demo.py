@@ -102,7 +102,7 @@ def generate(source, destination, arrangement, keys=None, start=5.0, interval=3.
         raise ValueError("provide a finite nonnegative start and a finite positive interval")
     magic = _package_kind(source)
     native = magic == b"PSXR"
-    files, meta = psarc_plain.read(source)
+    files, meta = nc.read_package(source)
     pool = {}
     for name in files:
         if name.lower().startswith("manifests/") and name.lower().endswith(".json"):

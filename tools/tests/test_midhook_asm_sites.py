@@ -9,7 +9,6 @@ What is compared: midhook_oracle.py and midhook_stock.py. Callees are replaced b
 
 from __future__ import annotations
 
-import dataclasses
 import struct
 
 import pytest
@@ -25,7 +24,7 @@ from unicorn.x86_const import (
 from emu_harness import DATA, DLL, SNAPSHOT
 from game_requirements import requires_emu
 from midhook_oracle import EBP, Case, Helper, Spec, oracle_tests
-from midhook_stock import RET_AT, Ref, W, ruled, stock_tests
+from midhook_stock import RET_AT, Ref, W, ruled, stock_tests, wrote
 
 pytestmark = requires_emu
 
@@ -178,7 +177,8 @@ def pe0_native(case: Case):
 def bt1_tails(case: Case):
     """BT1 with the real RsxrNs_OnEvalBuilt: the eval (D) gets its N-slot tails (unregistered template / ChordNotes: the
     empty tails), which the stock epilogue never writes."""
-    return W("writes")
+    empty = struct.pack("<ii", -1, -1) + bytes(8)  # midi and mask; fret, finger and slides, then vibrato (nslot.h)
+    return W("writes", writes=wrote(D + 0x29C, empty * 2))
 
 
 REFS: dict[str, Ref] = {
@@ -195,11 +195,11 @@ REFS: dict[str, Ref] = {
     "GIA1": Ref(  # RsxrGs_InfoAllocated for real: it registers the info in the DLL (not game-observable)
         **ruled(
             lambda case: (
-                dataclasses.replace(size_slot(0x48), keys=frozenset({"stack", "writes"}))
+                W("stack", "writes", at=size_slot(0x48).at, writes=wrote(case.stack[0] + 0x38, bytes(12) + b"RSXI"))
                 if case.stack[0]
                 else size_slot(0x48)
             ),
-            why="the native InstrumentInfo size 48h instead of 38h; a non-NULL info gets its extension (writes)",
+            why="the native InstrumentInfo size 48h instead of 38h; a non-NULL info gets its empty extension",
         ),
     ),
     "BT1": Ref(**ruled(lambda case: bt1_tails(case), why="the eval's N-slot tails, written by RsxrNs_OnEvalBuilt")),

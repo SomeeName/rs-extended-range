@@ -13,9 +13,8 @@
 #include <string>
 #include <vector>
 
-// Threads: Rsxr_NifHandler runs on the resource manager's loader threads (Res_WorkerLoopA/B), on a
-// master scene graph nothing else has seen yet. RsxrAsset_HeadFrame runs on the game thread (N5).
-// The stock path (headstocks=0) never reaches these files: the AL1 stub replays the entry itself.
+// Rsxr_NifHandler runs on the resource manager's loader threads, on a master scene graph nothing else has seen yet.
+// RsxrAsset_HeadFrame runs on the game thread. With g_rsxr_asset_on = 0 AL1 replays the stock entry.
 
 using namespace rsxrasset;
 using rsxrhead::g_head;
@@ -24,10 +23,10 @@ using rsxrhead::kLeft;
 using rsxrhead::kRight;
 
 namespace {
-// How long a frame load waits for a model build another thread is already running.
 constexpr unsigned kBuildWaitMs = 30000;
+constexpr long kBuildRunning = 1;  // RsxrAsset_RunOnce's state
 
-bool AttachChild(uint8_t* parent, uint8_t* child) {  // NiNode vtbl+0A0h, thiscall(child, bFirstAvail)
+bool AttachChild(uint8_t* parent, uint8_t* child) {  // NiNode vtbl+0xA0, thiscall(child, bFirstAvail)
     __try {
         void* const* vt = *reinterpret_cast<void* const* const*>(parent);
         using Fn = void(__fastcall*)(uint8_t*, void*, uint8_t*, uint32_t);
@@ -47,9 +46,8 @@ void* CallStock(const char* name, const void* buf, uint32_t size, void* ctx) {
     }
 }
 
-// Loads the edited file with the stock handler (same resource name) and hangs its top object,
-// renamed and culled, under the stock top object. The edited resource is kept (never released):
-// its NiStream holds the only other references and the master lives as long as the game.
+// Loads the edited file with the stock handler and hangs its top object, renamed and culled, under the stock top
+// object. The edited resource is never released, since the master lives as long as the game.
 void Merge(const char* name, void* res, const std::wstring& path, const std::vector<uint8_t>& bytes,
            const char* altName = kAltName) {
     uint8_t* top = TopObject(res);
@@ -102,8 +100,8 @@ void Merge(const char* name, void* res, const std::wstring& path, const std::vec
 }  // namespace
 
 std::wstring RsxrAsset_PublishedPath(const std::wstring& path, volatile long* state) {
-    // A wait budget expiring does not finish the builder. Acquire its completion publication
-    // before touching std::wstring storage; otherwise use the edited-file/stock fallback.
+    // A wait that expires doesn't finish the builder. Read its result only after it published completion, else fall
+    // back to the edited file or stock.
     if (_InterlockedCompareExchange(state, 2, 2) != 2) {
         return {};
     }
@@ -145,24 +143,22 @@ bool BuildBass(void* hand) {
                                lh ? RsxrHsKit::BassLh : RsxrHsKit::Bass, g_config.sbProtected);
 }
 
-// First bass-frame nif load without bass models (loader thread): the guitar kit (the shared textures), the bass kit
-// (its textures and the right-handed models), then for a left-handed frame the mirrored models. Once each.
+// First bass-frame nif load without current bass models, on a loader thread. Builds the guitar kit, the bass kit and,
+// for a left-handed frame, the mirrored models. Once each, and a failed kit ends it. False while another thread still
+// builds, when the files can change at any moment.
 bool BassSelfBuild(bool lh) {
-    if (!RsxrAsset_RunOnce(&g_head.sbShared, BuildSharedRh, nullptr, kBuildWaitMs) ||
-        !RsxrAsset_RunOnce(&g_head.hands[kRight].sbBass, BuildBass, &g_head.hands[kRight], kBuildWaitMs)) {
-        return false;
-    }
+    volatile long* const shared = &g_head.sbShared;
+    volatile long* const right = &g_head.hands[kRight].sbBass;
+    volatile long* const left = &g_head.hands[kLeft].sbBass;
+    const bool ok = RsxrAsset_RunOnce(shared, BuildSharedRh, nullptr, kBuildWaitMs) &&
+                    RsxrAsset_RunOnce(right, BuildBass, &g_head.hands[kRight], kBuildWaitMs) &&
+                    (!lh || RsxrAsset_RunOnce(left, BuildBass, &g_head.hands[kLeft], kBuildWaitMs));
 
-    if (lh) {
-        return RsxrAsset_RunOnce(&g_head.hands[kLeft].sbBass, BuildBass, &g_head.hands[kLeft], kBuildWaitMs);
-    }
-
-    return true;
+    return ok || (*shared != kBuildRunning && *right != kBuildRunning && (!lh || *left != kBuildRunning));
 }
 
-// First guitar-frame nif load (loader thread): build the model if it is not there yet. Other loader threads
-// wait (bounded) so every thread sees the final fileMain. With no model file at all, fileMain stays empty and the
-// stock model stays.
+// First guitar-frame nif load. Builds the model if it isn't there yet. Other loader threads wait so every thread sees
+// the final fileMain. Without any model file the stock model stays.
 bool BuildGuitar(void* hand) {
     const bool lh = hand == &g_head.hands[kLeft];
     std::wstring& published = g_config.hands[lh ? kLeft : kRight].fileMain;
@@ -170,9 +166,8 @@ bool BuildGuitar(void* hand) {
     published.clear();
     const ModelFiles model = ModelFilesFor(true);
     const std::wstring file = RsxrAsset_ResolveFile(lh ? model.fileLh : model.file, g_config.dir);
-    // The left-handed model references the shared rsxrhs_*.dds: the right-handed build (cached when there)
-    // puts them into the same folder first. Both jobs go through ONE owner of that build: the
-    // second job waits for / reuses its result instead of writing the same intermediate files concurrently.
+    // The left-handed model references the shared rsxrhs_*.dds, so the right-handed build writes them first. Both jobs
+    // go through one owner of that build instead of writing the same files concurrently.
     bool ok = RsxrAsset_RunOnce(&g_head.sbShared, BuildSharedRh, nullptr, kBuildWaitMs);
 
     if (ok && lh) {
@@ -180,8 +175,7 @@ bool BuildGuitar(void* hand) {
                                  g_config.sbProtected);
     }
 
-    // Without the 8-peg model (an older headstock package, or a failed build) the 7-peg one is used when it exists, not
-    // the stock headstock. A failed build also keeps a model file from an earlier build.
+    // Without the 8-peg model the 7-peg one is used when it exists. A failed build keeps an earlier model file.
     published = file;
 
     if (ResolveModel(lh ? kLeft : kRight)) {
@@ -202,8 +196,8 @@ void SelfBuildOnce(bool lh) {
     RsxrAsset_RunOnce(&hand.sbState, BuildGuitar, &hand, kBuildWaitMs);
 }
 
-// Whether the stock model just loaded is a guitar headstock frame (the node names the game binds:
-// Locator_Peg_1 and string_size_6 present, string_size_7 absent = not a bass frame).
+// Whether the stock model just loaded is a guitar headstock frame, with Locator_Peg_1 and string_size_6 and without
+// string_size_7.
 bool IsGuitarFrame(void* res) {
     uint8_t* top = TopObject(res);
     if (!top || !rsxrscene::IsKindOf(top, "NiNode")) {
@@ -213,25 +207,22 @@ bool IsGuitarFrame(void* res) {
     return FindByName(top, "Locator_Peg_1") && FindByName(top, "string_size_6") && !FindByName(top, "string_size_7");
 }
 
-// Whether it is a stock bass headstock frame (Locator_Peg_1 and the bass string_size_7..10).
+// Whether it is a stock bass headstock frame, with Locator_Peg_1 and string_size_7..10.
 bool IsBassFrame(void* res) {
     uint8_t* top = TopObject(res);
 
     return top && rsxrscene::IsKindOf(top, "NiNode") && FindByName(top, "Locator_Peg_1") &&
            FindByName(top, "string_size_7");
 }
+}  // namespace
 
-// Bass: the frame is loaded once and cached, before any song sets the string count, so it gets both models: the
-// 6-string one as rsxr_alt (its Locator_Peg_6 lets the stock binder take peg slot 5) and the 5-string one as rsxr_alt5;
-// the head shows the one the bass is built with (assetload_head.cpp). Returns the rsxr_alt file ("" = none), `fewer`
-// the rsxr_alt5 file ("" = none).
-std::wstring BassModels(const char* name, void* res, std::wstring& fewer) {
+std::wstring rsxrasset::BassModels(const char* name, void* res, std::wstring& fewer) {
     bool lh = false;
     const std::wstring six = RsxrAsset_BassPath(name, g_config.dir, 6),
                        five = RsxrAsset_BassPath(name, g_config.dir, 5, &lh);
 
-    // No bass model yet: the self-build writes the shipped ones (rsxr_headstock_bass*.bin).
-    // An outdated one (an update shipped a new package): rebuilt the same way, once.
+    // No bass model yet, or an outdated one after an update. The self-build writes the shipped ones, once. A failed
+    // build keeps the earlier model files.
     const bool stale = g_head.hands[lh ? kLeft : kRight].sbBassStale;
 
     if (g_head.sbBass && !five.empty() && ((!FilePresent(five) || !FilePresent(six)) || stale) && IsBassFrame(res)) {
@@ -245,9 +236,9 @@ std::wstring BassModels(const char* name, void* res, std::wstring& fewer) {
     return FilePresent(six) ? six : FilePresent(five) ? five : std::wstring();
 }
 
-// Our own model (`own`: textures registered first) or an edited one merged into the frame; a bass frame also gets the
-// 5-string model and a guitar frame with the 8-peg model the 7-peg one (`second`, rsxr_alt5), with their own textures
-// (the shared ones registered once).
+namespace {
+// Merges our own model with its textures, or an edited one, into the frame. A bass frame also gets the 5-string model
+// and a frame with the 8-peg model the 7-peg one, as rsxr_alt5.
 void MergeModels(const char* name, void* res, const void* buf, uint32_t size, bool own, const std::wstring& path,
                  std::vector<uint8_t>& bytes, const std::wstring& second) {
     std::vector<std::string> registered;
@@ -267,8 +258,7 @@ void MergeModels(const char* name, void* res, const void* buf, uint32_t size, bo
     }
 }
 
-// Eight strings: the 7-peg model file next to the 8-peg one, "" without one (or with eight off). The self-build writes
-// both in-line models.
+// With eight strings, the 7-peg model file next to the 8-peg one, else "".
 std::wstring FewerFile(bool lh) {
     const HandFiles& files = g_config.hands[lh ? kLeft : kRight];
     const std::wstring& f = files.fileFewer;
@@ -277,9 +267,8 @@ std::wstring FewerFile(bool lh) {
     return !primary && FilePresent(f) ? f : std::wstring();
 }
 
-// 3+3 peg (kLayouts comment): the in-line peg and its wilshire_hardware.dds from the in-line package (the game's
-// own reader; that package is not loaded with the 3+3 option), the texture registered in the peg's folder, the
-// peg merged as rsxr_alt (culled). Any failure: the stock peg only (one log line).
+// 3+3 peg. Merges the in-line peg and its wilshire_hardware.dds from the in-line package, which the 3+3 option doesn't
+// load, as a culled rsxr_alt. Any failure keeps the stock peg and logs one line.
 void MergeInlinePeg(const char* name, void* res, const void* stockBuf, uint32_t stockSize) {
     std::vector<uint8_t> peg, hw;
 
@@ -314,7 +303,7 @@ extern "C" void* __cdecl Rsxr_NifHandler(const char* name, const void* buf, uint
             return res;
         }
 
-        // The name is parsed once for the layout and hand, and the frame tree is walked at most once, on first use.
+        // The name is parsed once and the frame tree walked at most once, on first use.
         bool isLh = false;
         const HeadLayout* lay = RsxrAsset_LayoutOf(name, &isLh);
         const bool rh = lay && !isLh, lh = lay && isLh;
@@ -389,8 +378,7 @@ extern "C" void* __cdecl Rsxr_NifHandler(const char* name, const void* buf, uint
                     : path == ownMain ? FewerFile(lh)
                                       : L"");
     } catch (...) {
-        // For example std::length_error from RsxrAsset_DdsNames on a broken model. The shared failure limiter keeps
-        // this line from flooding the log.
+        // For example std::length_error from RsxrAsset_DdsNames on a broken model. The limiter keeps it off the log.
         if (RsxrLog_Upto(&g_head.logFail, 8)) {
             RsxrLog("assetload: %s: exception while merging the model - the merge stopped there", name);
         }

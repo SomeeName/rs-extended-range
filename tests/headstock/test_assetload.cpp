@@ -10,6 +10,17 @@
 #include <string>
 #include <vector>
 
+namespace {
+constexpr bool kRh = false, kLh = true;
+
+// Whether `name` is a frame of one of the layouts, for that hand.
+bool IsLayoutFrame(bool leftHanded, const char* name) {
+    bool lh = !leftHanded;
+
+    return RsxrAsset_LayoutOf(name, &lh) && lh == leftHanded;
+}
+}  // namespace
+
 TEST(assetload_timed_out_builder_does_not_publish_its_path) {
     volatile long state = 1;  // a waiter exhausted its budget while the builder is still running
     std::wstring path = L"C:\\headstock\\still-changing.nif";
@@ -44,14 +55,14 @@ TEST(assetload_ignores_everything_but_guitar_nifs) {
 }
 
 TEST(assetload_7string_model_applies_to_the_inline_right_hand_folder) {
-    CHECK(RsxrAsset_IsRhCandidate("data/assets/gameplay/guitar_standard_inline/epi_wilshire_cherry.nif"));
-    CHECK(RsxrAsset_IsRhCandidate("DATA\\Assets\\Gameplay\\Guitar_Standard_Inline\\Other.NIF"));
-    CHECK(!RsxrAsset_IsRhCandidate("data/assets/gameplay/guitar_standard_inline/epi_whilshire_cherry_lh.nif"));
-    CHECK(!RsxrAsset_IsRhCandidate("data/assets/gameplay/guitar_bass_inline/bass_thunder.nif"));
-    CHECK(!RsxrAsset_IsRhCandidate("data/assets/gameplay/guitar_bass/bass_jackcasady.nif"));
-    CHECK(!RsxrAsset_IsRhCandidate("data/assets/gameplay/guitar_standard_inline/sub/x.nif"));
-    CHECK(!RsxrAsset_IsRhCandidate("data/assets/gameplay/guitar_standard_inline/wilshire.dds"));
-    CHECK(!RsxrAsset_IsRhCandidate(nullptr));
+    CHECK(IsLayoutFrame(kRh, "data/assets/gameplay/guitar_standard_inline/epi_wilshire_cherry.nif"));
+    CHECK(IsLayoutFrame(kRh, "DATA\\Assets\\Gameplay\\Guitar_Standard_Inline\\Other.NIF"));
+    CHECK(!IsLayoutFrame(kRh, "data/assets/gameplay/guitar_standard_inline/epi_whilshire_cherry_lh.nif"));
+    CHECK(!IsLayoutFrame(kRh, "data/assets/gameplay/guitar_bass_inline/bass_thunder.nif"));
+    CHECK(!IsLayoutFrame(kRh, "data/assets/gameplay/guitar_bass/bass_jackcasady.nif"));
+    CHECK(!IsLayoutFrame(kRh, "data/assets/gameplay/guitar_standard_inline/sub/x.nif"));
+    CHECK(!IsLayoutFrame(kRh, "data/assets/gameplay/guitar_standard_inline/wilshire.dds"));
+    CHECK(!IsLayoutFrame(kRh, nullptr));
 }
 
 TEST(assetload_bass_frames_get_the_extended_bass_model) {
@@ -61,7 +72,7 @@ TEST(assetload_bass_frames_get_the_extended_bass_model) {
           L"C:\\rs\\head\\rsxr_bass5.nif");
     CHECK(RsxrAsset_BassPath("DATA/Assets/Gameplay/Guitar_Bass_Inline/Bass_Thunder_LH.NIF", dir, 5) ==
           L"C:\\rs\\head\\rsxr_bass5_lh.nif");
-    // A 2x2 frame gets the in-line model too (there is no 2+2 model).
+    // A 2x2 frame gets the in-line model too, since there is no 2+2 model.
     CHECK(RsxrAsset_BassPath("data/assets/gameplay/guitar_bass/bass_jackcasady.nif", dir, 5) ==
           L"C:\\rs\\head\\rsxr_bass5.nif");
     CHECK(RsxrAsset_BassPath("data/assets/gameplay/guitar_bass/bass_jackcasady_lh.nif", dir, 5) ==
@@ -79,19 +90,19 @@ TEST(assetload_bass_frames_get_the_extended_bass_model) {
 }
 
 TEST(assetload_lefty_model_applies_to_the_inline_left_hand_frame) {
-    CHECK(RsxrAsset_IsLhCandidate("data/assets/gameplay/guitar_standard_inline/epi_whilshire_cherry_lh.nif"));
-    CHECK(RsxrAsset_IsLhCandidate("DATA\\Assets\\Gameplay\\Guitar_Standard_Inline\\Other_LH.NIF"));
-    CHECK(!RsxrAsset_IsLhCandidate("data/assets/gameplay/guitar_standard_inline/epi_wilshire_cherry.nif"));
-    CHECK(!RsxrAsset_IsLhCandidate("data/assets/gameplay/guitar_bass_inline/bass_thunder_lh.nif"));
-    CHECK(!RsxrAsset_IsLhCandidate("data/assets/gameplay/guitar_standard_inline/sub/x_lh.nif"));
-    CHECK(!RsxrAsset_IsLhCandidate("data/assets/gameplay/guitar_standard_inline/wilshire_lh.dds"));
-    CHECK(!RsxrAsset_IsLhCandidate("_lh.nif"));
-    CHECK(!RsxrAsset_IsLhCandidate(nullptr));
+    CHECK(IsLayoutFrame(kLh, "data/assets/gameplay/guitar_standard_inline/epi_whilshire_cherry_lh.nif"));
+    CHECK(IsLayoutFrame(kLh, "DATA\\Assets\\Gameplay\\Guitar_Standard_Inline\\Other_LH.NIF"));
+    CHECK(!IsLayoutFrame(kLh, "data/assets/gameplay/guitar_standard_inline/epi_wilshire_cherry.nif"));
+    CHECK(!IsLayoutFrame(kLh, "data/assets/gameplay/guitar_bass_inline/bass_thunder_lh.nif"));
+    CHECK(!IsLayoutFrame(kLh, "data/assets/gameplay/guitar_standard_inline/sub/x_lh.nif"));
+    CHECK(!IsLayoutFrame(kLh, "data/assets/gameplay/guitar_standard_inline/wilshire_lh.dds"));
+    CHECK(!IsLayoutFrame(kLh, "_lh.nif"));
+    CHECK(!IsLayoutFrame(kLh, nullptr));
     CHECK(rsxrasset::kDefaultFile7Lh == std::wstring(L"rsxr_inline7_lh.nif"));
 }
 
-// Gitarrenkopfplatte = "3+3": the game loads guitar_standard/gib_lespaul.nif (pegs peg_bakelite.nif). Since
-// fix/headstock2 the 7-string model replaces it, and peg_bakelite.nif gets the in-line peg merged in.
+// Gitarrenkopfplatte "3+3" loads guitar_standard/gib_lespaul.nif with pegs peg_bakelite.nif. The 7-string model
+// replaces it, and peg_bakelite.nif gets the in-line peg merged in.
 TEST(assetload_3plus3_is_a_layout_row) {
     bool lh = true;
     const HeadLayout* l = RsxrAsset_LayoutOf("data/assets/gameplay/guitar_standard/gib_lespaul.nif", &lh);
@@ -100,8 +111,8 @@ TEST(assetload_3plus3_is_a_layout_row) {
     CHECK(std::strcmp(l->stockRh, "LP_RH") == 0 && std::strcmp(l->stockLh, "LP_LH") == 0);
     l = RsxrAsset_LayoutOf("data/assets/gameplay/guitar_standard/gib_lespaul_lh.nif", &lh);
     CHECK(l != nullptr && lh);
-    CHECK(RsxrAsset_IsRhCandidate("data/assets/gameplay/guitar_standard/gib_lespaul.nif"));
-    CHECK(RsxrAsset_IsLhCandidate("data/assets/gameplay/guitar_standard/gib_lespaul_lh.nif"));
+    CHECK(IsLayoutFrame(kRh, "data/assets/gameplay/guitar_standard/gib_lespaul.nif"));
+    CHECK(IsLayoutFrame(kLh, "data/assets/gameplay/guitar_standard/gib_lespaul_lh.nif"));
     l = RsxrAsset_LayoutOf("data/assets/gameplay/guitar_standard_inline/epi_wilshire_cherry.nif", &lh);
     CHECK(l != nullptr && std::strcmp(l->option, "6 in Reihe") == 0 && l->peg == nullptr);
     CHECK(RsxrAsset_LayoutOf("data/assets/gameplay/guitar_standard_inline2/epi_wilshire_cherry.nif", &lh) == nullptr);
@@ -120,7 +131,7 @@ TEST(assetload_layout_peg) {
     CHECK(!RsxrAsset_IsLayoutPeg(nullptr));
 }
 
-// LT1: with no head showing the 7-string model the letter rule gets the InstrumentInfo's own in-line byte.
+// LT1 gives the letter rule the InstrumentInfo's own in-line byte when no head shows the 7-string model.
 TEST(assetload_letter_inline_own_byte) {
     uint8_t info[0x38] = {};
 
@@ -130,7 +141,7 @@ TEST(assetload_letter_inline_own_byte) {
     CHECK(RsxrAsset_LetterInline(nullptr) == 0);
 }
 
-// PGH1: a peg-pass mesh is hidden only inside a culled part next to rsxr_alt (or rsxr_alt itself).
+// PGH1 hides a peg-pass mesh only inside a culled part next to rsxr_alt, or rsxr_alt itself.
 namespace {
 struct PegNode {
     alignas(4) uint8_t b[0xE0] = {};
@@ -170,15 +181,15 @@ TEST(assetload_peg_mesh_hidden_only_in_a_swapped_part) {
     altMesh.Parent(alt);
     otherMesh.Parent(other);
 
-    alt.Cull(true);  // stock peg shown: the in-line knob is the hidden part
+    alt.Cull(true);  // stock peg shown, so the in-line knob is hidden
     CHECK(!RsxrAsset_PegMeshHidden(stockMesh.b));
     CHECK(RsxrAsset_PegMeshHidden(altMesh.b));
     alt.Cull(false);
-    stock.Cull(true);  // swapped: the bakelite knob is hidden
+    stock.Cull(true);  // swapped, so the bakelite knob is hidden
     CHECK(RsxrAsset_PegMeshHidden(stockMesh.b));
     CHECK(!RsxrAsset_PegMeshHidden(altMesh.b));
     CHECK(!RsxrAsset_PegMeshHidden(otherMesh.b));
-    root.Cull(true);  // culled without an rsxr_alt sibling (a stock hide): drawn as before
+    root.Cull(true);  // a stock hide without an rsxr_alt sibling is drawn as before
     CHECK(RsxrAsset_PegMeshHidden(stockMesh.b));
     stock.Cull(false);
     CHECK(!RsxrAsset_PegMeshHidden(stockMesh.b));
@@ -194,13 +205,13 @@ TEST(assetload_headstock_layout_table) {
         CHECK(l.option && l.option[0] && l.stockRh && l.stockLh);
         const size_t n = std::strlen(l.folder);
 
-        CHECK(n > 2 && l.folder[0] == '/' && l.folder[n - 1] == '/');  // matched with the slash on both sides
+        CHECK(n > 2 && l.folder[0] == '/' && l.folder[n - 1] == '/');
 
         for (int j = 0; j < i; ++j) {
             CHECK(std::strcmp(kLayouts[j].folder, l.folder) != 0);
         }
 
-        // The stock parts name a Wilshire / Les Paul tree, one per handedness.
+        // The stock parts name a Wilshire or Les Paul tree, one per handedness.
         CHECK(std::strstr(l.stockRh, "RH") != nullptr && std::strstr(l.stockLh, "LH") != nullptr);
     }
 
@@ -219,7 +230,7 @@ TEST(assetload_resolve_file_value) {
 }
 
 TEST(assetload_dds_names_of_a_nif) {
-    // NIF string table style: u32 length + text, plus a path and a near miss.
+    // NIF string table style, u32 length + text, plus a path and a near miss.
     const char raw[] = "\x0e\0\0\0rsxrhs_wood.dds\x10\0\0\0cubemap_tail.DDS\x05\0\0\0x.ddsx"
                        "assets/gameplay/foo/rsxrhs_env.dds\0rsxrhs_wood.dds\0.dds\0";
     const auto n = RsxrAsset_DdsNames(reinterpret_cast<const uint8_t*>(raw), sizeof raw - 1);
@@ -265,8 +276,8 @@ TEST(assetload_dxt1_darkening_keeps_every_block_mode) {
 
     std::memcpy(d.data(), "DDS ", 4);
     std::memcpy(d.data() + 84, "DXT1", 4);
-    // block 0: 4-colour, white / grey; block 1: 3-colour (c0 <= c1); block 2: 4-colour, close end points;
-    // block 3: 4-colour, red vs green (u16 order by red)
+    // Block 0 is 4-color white and grey, block 1 3-color (c0 <= c1), block 2 4-color with close end points, block 3
+    // 4-color red vs green.
     const uint16_t cs[4][2] = {{0xFFFF, 0x8410}, {0x0010, 0x0020}, {0x0841, 0x0840}, {0x0800, 0x07E0}};
 
     for (int b = 0; b < 4; ++b) {
@@ -293,7 +304,7 @@ TEST(assetload_dxt1_darkening_keeps_every_block_mode) {
         CHECK(four ? (n0 > n1 || allZero) : n0 <= n1);
     }
 
-    const uint8_t* w = d.data() + 128;  // white -> about half: r 31 -> 16
+    const uint8_t* w = d.data() + 128;  // white becomes about half, r 31 -> 16
 
     CHECK(((w[0] | (w[1] << 8)) >> 11) == 16);
     std::vector<uint8_t> bad(200, 0);
@@ -311,16 +322,16 @@ TEST(assetload_wood_colour_texture_names) {
 }
 
 TEST(assetload_default_dir_is_relative_to_the_dll_folder) {
-    // The built-in dir is rsxr\headstock next to the DLL (the game folder); the 7-string model is in it.
+    // The built-in dir is rsxr\headstock next to the DLL, in the game folder. The 7-string model is in it.
     const std::wstring dllDir = L"C:\\Games\\Rocksmith2014\\";
     const std::wstring dir = RsxrAsset_ResolveDir(L"", dllDir);
 
     CHECK(dir == L"C:\\Games\\Rocksmith2014\\rsxr\\headstock\\");
     CHECK(RsxrAsset_ResolveFile(rsxrasset::kDefaultFile7, dir) ==
           L"C:\\Games\\Rocksmith2014\\rsxr\\headstock\\rsxr_inline7.nif");
-    // The overlay writes the table's default text back into the INI: the same folder.
+    // The overlay writes the table's default text back into the INI, so it must be the same folder.
     CHECK(RsxrAsset_ResolveDir(L"rsxr\\headstock\\", dllDir) == dir);
-    // Absolute values are kept; a relative value without a DLL folder stays relative.
+    // Absolute values are kept. A relative value without a DLL folder stays relative.
     CHECK(RsxrAsset_ResolveDir(L"D:\\models", dllDir) == L"D:\\models");
     CHECK(RsxrAsset_ResolveDir(L"models\\", L"") == L"models\\");
     // The built-in defaults name no user profile.
@@ -329,7 +340,7 @@ TEST(assetload_default_dir_is_relative_to_the_dll_folder) {
 }
 
 namespace {
-// Fake NiAVObject property lists: obj +B8h -> node {next, ?, prop}; the test's type query reads prop +4.
+// Fake NiAVObject property lists. obj +0xB8 -> node {next, ?, prop}. The test's type query reads prop +4.
 struct FakeProp {
     uint32_t vt;
     int type;
@@ -354,14 +365,14 @@ int FakeType(const uint8_t* prop) {
 }
 }  // namespace
 
-TEST(assetload_layer_property_offsets_match_the_game) {  // 0x534CE0..: type 0xC, u16 at +20h
+TEST(assetload_layer_property_offsets_match_the_game) {  // 0x534CE0, type 0xC, u16 at +0x20
     static_assert(offsetof(FakeProp, layer) == rsxrasset::kLayerValue, "fake layout");
     static_assert(offsetof(FakeObj, props) == rsxrasset::kPropList, "fake layout");
 
     CHECK(rsxrasset::kLayerType == 0xC);
 }
 
-TEST(assetload_string_size_7_gets_string_size_6s_draw_layer) {  // issue #23
+TEST(assetload_string_size_7_gets_string_size_6s_draw_layer) {
     FakeProp shade6{0, 0x8, {}, 0, 0}, layer6{0, 0xC, {}, 11, 0};
     FakeProp shade7{0, 0x8, {}, 99, 0}, alpha7{0, 0x0, {}, 98, 0}, layer7{0, 0xC, {}, 1, 0};
     FakeNode n6b{nullptr, nullptr, &layer6}, n6a{&n6b, nullptr, &shade6};
@@ -379,7 +390,7 @@ TEST(assetload_string_size_7_gets_string_size_6s_draw_layer) {  // issue #23
     CHECK(value == 11);
     CHECK(rsxrasset::SetLayer(reinterpret_cast<uint8_t*>(&seg7), value, FakeType, &was) == 1);
     CHECK(was == 1 && layer7.layer == 11);
-    CHECK(shade7.layer == 99 && alpha7.layer == 98 && layer6.layer == 11);  // nothing else written
+    CHECK(shade7.layer == 99 && alpha7.layer == 98 && layer6.layer == 11);
     CHECK(rsxrasset::SetLayer(reinterpret_cast<uint8_t*>(&seg7), value, FakeType, &was) == 0);
 }
 
@@ -404,19 +415,19 @@ TEST(assetload_draw_layer_needs_a_layer_property) {
     CHECK(rsxrasset::GamePropType(nullptr) == -1);
 }
 
-TEST(assetload_segment_layer_follows_the_string_order) {  // issue #623, 0x58E1A8..0x58E1B7
+TEST(assetload_segment_layer_follows_the_string_order) {  // 0x58E1A8..0x58E1B7
     CHECK(rsxrasset::StockSegLayer(false) == 11);
     CHECK(rsxrasset::StockSegLayer(true) == 0);
-    // The stock string_size_6 has a layer: its value wins in both orders (the loader set it for this frame).
+    // A stock string_size_6 layer set by the loader for this frame wins in both orders.
     CHECK(rsxrasset::SegmentLayer(true, 11, false) == 11);
     CHECK(rsxrasset::SegmentLayer(true, 0, true) == 0);
     CHECK(rsxrasset::SegmentLayer(true, 7, true) == 7);
-    // No stock layer: the loader's rule for the order.
+    // Without a stock layer the loader's rule for the order applies.
     CHECK(rsxrasset::SegmentLayer(false, 7, false) == 11);
     CHECK(rsxrasset::SegmentLayer(false, 7, true) == 0);
 }
 
-TEST(assetload_reversed_order_moves_every_segment_to_the_stock_layer) {  // issue #623
+TEST(assetload_reversed_order_moves_every_segment_to_the_stock_layer) {
     FakeProp stockLayer{0, 0xC, {}, 0, 0}, l1{0, 0xC, {}, 11, 0}, l7{0, 0xC, {}, 11, 0};
     FakeNode ns{nullptr, nullptr, &stockLayer}, n1{nullptr, nullptr, &l1}, n7{nullptr, nullptr, &l7};
     FakeObj stock6{}, alt6{}, alt7{};
@@ -432,7 +443,7 @@ TEST(assetload_reversed_order_moves_every_segment_to_the_stock_layer) {  // issu
     CHECK(rsxrasset::SetLayer(reinterpret_cast<uint8_t*>(&alt6), layer, FakeType, &was) == 1 && was == 11);
     CHECK(rsxrasset::SetLayer(reinterpret_cast<uint8_t*>(&alt7), layer, FakeType, &was) == 1 && was == 11);
     CHECK(l1.layer == 0 && l7.layer == 0 && stockLayer.layer == 0);
-    // Back to normal order: the loader gives the stock segment 11 again and the segments follow.
+    // Back in normal order the loader gives the stock segment 11 again and the segments follow.
     stockLayer.layer = 11;
     CHECK(rsxrasset::ReadLayer(reinterpret_cast<uint8_t*>(&stock6), FakeType, &stock) && stock == 11);
     CHECK(rsxrasset::SetLayer(reinterpret_cast<uint8_t*>(&alt6), rsxrasset::SegmentLayer(true, stock, false), FakeType,
@@ -440,12 +451,12 @@ TEST(assetload_reversed_order_moves_every_segment_to_the_stock_layer) {  // issu
     CHECK(l1.layer == 11);
 }
 
-// Review #14: the right-handed and left-handed jobs share one owner of the common build output.
+// The right-handed and left-handed jobs share one owner of the common build output.
 
 namespace {
 volatile long g_builds = 0, g_inside = 0, g_overlap = 0;
 
-// Shared counters are only touched through these, so every access stays interlocked.
+// Shared counters are only touched through these, so every access is interlocked.
 long Load(volatile long* p) {
     return _InterlockedCompareExchange(p, 0, 0);
 }
@@ -520,7 +531,7 @@ TEST(assetload_shared_build_runs_once_for_concurrent_left_and_right_jobs) {
 
     if (entered == WAIT_OBJECT_0) {
         CHECK_EQ(Load(&state), 1L);
-        // The owner cannot complete until released: this caller must observe the pending build.
+        // The owner can't complete until released, so this caller must see the pending build.
         CHECK(!RsxrAsset_RunOnce(&state, SlowBuild, nullptr, 0));
         CHECK_EQ(Load(&g_builds), 1L);
     }
@@ -529,10 +540,10 @@ TEST(assetload_shared_build_runs_once_for_concurrent_left_and_right_jobs) {
     rsxrtest::Join(owner, 10000);
     CloseHandle(events.entered);
     CloseHandle(events.release);
-    CHECK_EQ(Load(&g_builds), 1L);  // one owner wrote the files
+    CHECK_EQ(Load(&g_builds), 1L);
     CHECK_EQ(Load(&g_overlap), 0L);
     CHECK(a.result);
-    CHECK(RsxrAsset_RunOnce(&state, SlowBuild, nullptr, 0));  // later callers reuse it too, no rebuild
+    CHECK(RsxrAsset_RunOnce(&state, SlowBuild, nullptr, 0));  // later callers reuse it, no rebuild
     CHECK_EQ(Load(&g_builds), 1L);
 }
 
@@ -541,13 +552,13 @@ TEST(assetload_shared_build_failure_is_shared_and_contained) {
 
     g_builds = 0;
     CHECK(!RsxrAsset_RunOnce(&state, FailingBuild, nullptr, 0));
-    CHECK(!RsxrAsset_RunOnce(&state, FailingBuild, nullptr, 0));  // the waiter does not retry or write
+    CHECK(!RsxrAsset_RunOnce(&state, FailingBuild, nullptr, 0));  // the waiter doesn't retry or write
     CHECK_EQ(g_builds, 1L);
     volatile long thrown = 0;
 
     CHECK(!RsxrAsset_RunOnce(&thrown, ThrowingBuild, nullptr, 0));  // no exception escapes, state leaves "building"
     CHECK_EQ(long(thrown), 3L);
-    volatile long stuck = 1;  // owner still building: the waiter times out, builds nothing
+    volatile long stuck = 1;  // owner still building, so the waiter times out and builds nothing
 
     g_builds = 0;
     CHECK(!RsxrAsset_RunOnce(&stuck, SlowBuild, nullptr, 100));

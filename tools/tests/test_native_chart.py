@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import struct
 import zlib
 from pathlib import Path
@@ -234,6 +235,100 @@ def test_truncation_and_missing_padding(instrument, strings):
     damaged[-1] = 1
     with pytest.raises(ValueError, match="padding"):
         nc.to_stock(bytes(damaged))
+
+
+def native_with(strings, *edits):
+    """A native guitar body with the given (section, offset in the section, bytes) written over it."""
+    body, offsets = core(0, strings, True)
+    data = bytearray(pack("4sBBBB", b"SNXR", 1, 0, strings, 0) + body + bytes(256))
+    for section_name, at, value in edits:
+        start = 8 + offsets[section_name] + at
+        data[start : start + len(value)] = value
+    return bytes(data)
+
+
+# Offsets of string `column` in the first record of an N-string chart, behind the array count.
+def fret_at(strings, column):
+    return 4 + 4 + column
+
+
+def finger_at(strings, column):
+    return 4 + 4 + strings + column
+
+
+def slide_at(strings, column):
+    return 4 + 392 * strings + column
+
+
+def unpitched_at(strings, column):
+    return 4 + 393 * strings + column
+
+
+@pytest.mark.parametrize("strings,column", [(7, 0), (8, 0), (8, 1)])
+@pytest.mark.parametrize(
+    "fret,finger,valid",
+    [
+        (24, 4, True),
+        (0, -1, True),
+        (-1, -1, True),
+        (25, 1, False),
+        (-2, -1, False),
+        (3, 5, False),
+        (3, -2, False),
+        (-1, 0, False),
+    ],
+)
+def test_template_limits_on_the_extra_strings(strings, column, fret, finger, valid):
+    data = native_with(
+        strings,
+        ("templates", fret_at(strings, column), pack("b", fret)),
+        ("templates", finger_at(strings, column), pack("b", finger)),
+    )
+    if valid:
+        assert len(nc.to_stock(data)) == len(data)
+    else:
+        with pytest.raises(ValueError, match="extra string"):
+            nc.to_stock(data)
+
+
+@pytest.mark.parametrize("strings,column", [(7, 0), (8, 0), (8, 1)])
+@pytest.mark.parametrize("place", [slide_at, unpitched_at])
+@pytest.mark.parametrize("fret,valid", [(-1, True), (0, True), (24, True), (25, False), (-2, False)])
+def test_slide_limits_on_the_extra_strings(strings, column, place, fret, valid):
+    data = native_with(strings, ("chord_notes", place(strings, column), pack("b", fret)))
+    if valid:
+        assert len(nc.to_stock(data)) == len(data)
+    else:
+        with pytest.raises(ValueError, match="extra string"):
+            nc.to_stock(data)
+
+
+@pytest.mark.parametrize("bends,valid", [(32, True), (33, False)])
+@pytest.mark.parametrize("column", range(7))
+def test_bend_limit_on_every_string(bends, valid, column):
+    data = native_with(7, ("chord_notes", 4 + 4 * 7 + 388 * column + 384, pack("I", bends)))
+    if valid:
+        assert len(nc.to_stock(data)) == len(data)
+    else:
+        with pytest.raises(ValueError, match="bend count"):
+            nc.to_stock(data)
+
+
+def test_stock_columns_are_not_limited():
+    """The mod leaves the six stock strings to the game."""
+    data = native_with(
+        7,
+        ("templates", fret_at(7, 1), pack("b", 30)),
+        ("templates", finger_at(7, 6), pack("b", 9)),
+        ("chord_notes", slide_at(7, 1), pack("b", 30)),
+    )
+    assert len(nc.to_stock(data)) == len(data)
+
+
+def test_limits_are_those_of_the_mod():
+    header = (Path(__file__).resolve().parents[2] / "src/model/extblock.h").read_text(encoding="utf-8")
+    mod = {name: int(value) for name, value in re.findall(r"constexpr int (kMax\w+) = (\d+);", header)}
+    assert (nc.MAX_FRET, nc.MAX_FINGER, nc.MAX_BENDS) == (mod["kMaxFret"], mod["kMaxFinger"], mod["kMaxBends"])
 
 
 def test_no_block_defaults_and_strings_argument():
@@ -527,6 +622,8 @@ def test_manifest_to_native_errors(arrangement, tuning, message):
     [
         ("Lead", {"Version": 2}, SIX),
         ("Lead", {"Version": "1"}, SIX),
+        ("Lead", {"Version": 1.0}, SIX),
+        ("Lead", {"Version": True}, SIX),
         ("Lead", 1, SIX),
         ("Lead", {"Version": 1}, {"string0": 0}),
         ("Lead", {"Version": 1}, {f"string{i}": 0 for i in range(5)}),

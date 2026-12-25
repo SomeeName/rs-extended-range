@@ -1,5 +1,4 @@
 #pragma once
-// Shared helpers of the native tests.
 #include <windows.h>
 #include <cstdio>
 #include <cstdlib>

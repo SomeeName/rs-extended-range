@@ -1,8 +1,10 @@
 #include "features/fretgrid/fretgrid.h"
+#include "features/string7/string7.h"
 #include "model/instrument.h"
 #include "test.h"
 #include <windows.h>
 #include <cstring>
+#include <vector>
 
 namespace {
 uint8_t g_fresh[rsxrfg::kSizeNative], g_stock[rsxrfg::kSizeStock];
@@ -147,7 +149,7 @@ TEST(fretgrid_registry_exhaustion_skips_stock_grids_waiting_for_migration) {
         }
 
         for (auto& grid : native) {
-            rsxrfg::OnGridCreated(&grid);
+            rsxrfg::OnGridCreated(&grid, nullptr);
         }
 
         CHECK(rsxrfg::RegistryFailed());
@@ -166,4 +168,55 @@ TEST(fretgrid_registry_exhaustion_skips_stock_grids_waiting_for_migration) {
         std::memcpy(m.guitar + rsxr::kGuitarGrid, &unknown, sizeof unknown);
         m.Update(true);  // an unregistered native grid is also skipped, never migrated as stock
     }
+}
+
+namespace {
+// The guitar's destructor frees its GuitarStrings, whose first field is the guitar.
+void Destroy(uint8_t* guitar) {
+    uint8_t* gs[0x10] = {guitar};
+
+    Rsxr_GuitarStringsFreed(gs);
+}
+}  // namespace
+
+TEST(fretgrid_songs_never_fill_the_registry) {
+    Migration m;
+    uint8_t firstGuitar[0x40] = {};
+    std::vector<uint8_t> grids(rsxrfg::kRegistryCapacity + 1), guitars(grids.size());
+
+    CHECK(rsxrfg::OnGuitarUpdate(firstGuitar));
+
+    for (size_t i = 0; i < grids.size(); ++i) {
+        RsxrMid::Context c = {};
+
+        c.eax = uint32_t(uintptr_t(&grids[i]));
+        c.esi = uint32_t(uintptr_t(&guitars[i]));
+        Rsxr_Mid_FGCT(c);
+        CHECK(rsxrfg::IsNative(&grids[i]));
+        Rsxr_GuitarGone(&guitars[i]);  // replaced, but maybe still held
+        CHECK(rsxrfg::IsNative(&grids[i]));
+        Destroy(&guitars[i]);
+    }
+
+    CHECK(!rsxrfg::RegistryFailed());
+    CHECK_EQ(rsxrfg::RegistrySize(), 0u);
+    m.Update(false);  // the next guitar still gets its update
+    CHECK(m.Grid() == g_fresh);
+    Destroy(m.guitar);  // a migrated grid belongs to its guitar too
+    CHECK(!rsxrfg::IsNative(g_fresh));
+}
+
+TEST(fretgrid_fault_before_the_layout_switch_turns_the_native_grid_off) {
+    Migration m;
+
+    rsxrfg::SetDeferredApply([](bool) -> rsxrfg::ApplyResult {
+        RaiseException(EXCEPTION_ACCESS_VIOLATION, 0, 0, nullptr);
+
+        return rsxrfg::ApplyResult::Failed;
+    });
+    CHECK(rsxrfg::LayoutPending());
+    m.Update(false);
+    CHECK_EQ(g_rsxr_native_fretgrid, uintptr_t(0));  // nobody waits for a layout that never comes
+    CHECK(!rsxrfg::LayoutPending());
+    CHECK_EQ(rsxrfg::RowStride(), rsxrfg::kRowStock);
 }

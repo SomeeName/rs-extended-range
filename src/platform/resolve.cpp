@@ -35,7 +35,7 @@ bool Rsxr_LocateSite(const RsxrSite& s, const uint8_t* text, size_t size, const 
         return false;
     }
 
-    // `expect` doubles as the rollback bytes: a wildcard there would restore 0x00
+    // `expect` is also the rollback, and a wildcard there would restore 0x00.
     if (std::find(exp.wild.begin(), exp.wild.end(), true) != exp.wild.end()) {
         *why = "expect has a wildcard";
         return false;
@@ -56,7 +56,7 @@ bool Rsxr_LocateSite(const RsxrSite& s, const uint8_t* text, size_t size, const 
         return false;
     }
 
-    // signed: a negative offset before the start of .text must fail, not wrap
+    // Signed, so an offset before the start of .text fails instead of wrapping.
     const int64_t soff = static_cast<int64_t>(hits[0]) + s.offset;
 
     if (soff < 0 || static_cast<uint64_t>(soff) + exp.bytes.size() > size) {
@@ -73,7 +73,7 @@ bool Rsxr_LocateSite(const RsxrSite& s, const uint8_t* text, size_t size, const 
 RsxrResolveResult Rsxr_ResolveAll(const RsxrSite* sites, int count, const uint8_t* text, size_t size,
                                   uintptr_t textVa) {
     RsxrResolveResult r{true, {}, {}, {}, {}};
-    size_t hist[256];  // one pass over .text: each pattern scans for its rarest fixed byte
+    size_t hist[256];  // one pass over .text
 
     Rsxr_ByteHistogram(text, size, hist);
 
@@ -98,7 +98,7 @@ RsxrResolveResult Rsxr_ResolveAll(const RsxrSite* sites, int count, const uint8_
         RsxrResolved res{&s, textVa + off, 0, expect};
 
         if (s.targetRelAt >= 0) {
-            const size_t relSize = s.targetRelSize == 1 ? 1u : 4u;  // ReadRel reads 4 bytes for anything but 1
+            const size_t relSize = s.targetRelSize == 1 ? 1u : 4u;
 
             if (off + static_cast<size_t>(s.targetRelAt) + relSize > size) {
                 r.errors.push_back(Err(s, "branch target field runs past .text"));
@@ -109,7 +109,7 @@ RsxrResolveResult Rsxr_ResolveAll(const RsxrSite* sites, int count, const uint8_
             res.target = textVa + off + s.targetInsnEnd + ReadRel(text + off + s.targetRelAt, s.targetRelSize);
         }
 
-        if (s.kind == RsxrKind::Ref) {  // data reference: the "target" is the dword at the site
+        if (s.kind == RsxrKind::Ref) {  // data reference, the target is the dword at the site
             if (off + 4 > size) {
                 r.errors.push_back(Err(s, "ref site runs past .text"));
                 r.failed.push_back(&s);

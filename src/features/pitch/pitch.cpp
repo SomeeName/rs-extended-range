@@ -1,5 +1,4 @@
-// The native pitch storage's logic (pitch.h): the capacity-entry tuning, open-MIDI and lowest-open values the tails
-// hold.
+// Logic of the native pitch storage, the tuning, open-note and lowest-open values in the tails.
 #include "features/pitch/pitch.h"
 #include "model/slots.h"
 
@@ -63,7 +62,7 @@ int Floor(int reset, int lowest) {
 uint32_t ExpectedPitch8(const int16_t tuning8[kSlots], uint32_t instrument, uint32_t string, uint32_t fret) {
     const bool bass = rsxr::IsBassKind(int(instrument));
 
-    // Bass stays at its stock strings here: the extra bass bases come from rsxrbass::ExtraBase.
+    // Bass stays at its stock strings here. The extra bass bases come from rsxrbass::ExtraBase.
     if (string >= (bass ? rsxr::kStockBassStrings : rsxr::kMaxGuitarSlots)) {
         return fret - 1;
     }

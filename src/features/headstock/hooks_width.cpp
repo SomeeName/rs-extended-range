@@ -1,8 +1,7 @@
-// [neck] spacing_*: the headstock frame narrowed across the strings by the factor the instrument's attach points were
-// scaled by (features/spacing), so the frame's string segments (string_size_N, static model geometry at the stock
-// pitch) meet the neck strings at the nut. The frame root's rotation (+4Ch) gets its string axis (local z; the attach
-// points differ only in z and are centred on z 0, CONFIRMED in the spacing log lines) scaled by k, and the pegs are
-// re-placed on their moved locators. Game thread, every N5 frame of an extended instrument.
+// [neck] spacing_* narrows the headstock frame across the strings by the instrument's attach factor, so the static
+// string segments meet the neck strings at the nut. The frame root's rotation (+0x4C) gets its string axis, local z,
+// scaled by k (the attach points differ only in z and are centered on 0, CONFIRMED in the logs). The pegs are placed
+// again on the moved locators. Game thread, every N5 frame of an extended instrument.
 #include "features/headstock/assetload_scene.h"
 #include "features/headstock/hooks.h"
 #include "features/headstock/pegset.h"
@@ -69,10 +68,10 @@ void RsxrHead_Width(uint8_t* guitar, bool extended) {
     }
 
     if (w->guitar == guitar && w->root != root) {
-        *w = Width{};  // a new frame instance (or none): the old one went with its model
+        *w = Width{};  // a new frame instance, the old one went with its model
     }
     if (k == 1.0f && w->guitar != guitar) {
-        return;  // stock and nothing to restore: the common case
+        return;  // stock and nothing to restore, the common case
     }
     if (!root || !g_rsxr_fn_setpos || !g_rsxr_fn_setrot || !g_rsxr_fn_euler) {
         return;

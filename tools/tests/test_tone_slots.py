@@ -142,6 +142,26 @@ def variant_package(tmp_path, tones):
     return source, files
 
 
+@pytest.mark.parametrize(
+    "at,value",
+    [
+        (8, b"lzma"),  # another compression
+        (20, (99).to_bytes(4, "big")),  # more entries than the table has
+        (20, bytes(4)),  # no entries at all
+    ],
+)
+def test_demo_reports_a_malformed_package(tmp_path, capsys, at, value):
+    source, keys = plain_package(tmp_path)
+    data = bytearray(source.read_bytes())
+    data[at : at + len(value)] = value
+    source.write_bytes(data)
+    arguments = [str(source), str(tmp_path / "demo.psarc"), "--arrangement", "PLAIN_ID", "--keys", *keys]
+    with pytest.raises(SystemExit) as stop:
+        tone_demo.main(arguments)
+    assert stop.value.code == 1
+    assert "malformed plain PSARC" in capsys.readouterr().err
+
+
 @pytest.fixture
 def variant_tone():
     return {

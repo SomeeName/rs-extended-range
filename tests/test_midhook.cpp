@@ -25,7 +25,7 @@ TEST(midhook_relocation_and_rejections) {
     const uint8_t loop[] = {0xe2, 0xfe, 0x90, 0x90, 0x90};
     const uint8_t pic[] = {0xe8, 0, 0, 0, 0};
     const uint8_t cut[] = {0x8b, 0x84, 0x24, 0, 0};
-    const uint8_t prefix[] = {0xf3, 0x90, 0x90, 0x90, 0x90};  // REP (PAUSE): only 66 is whitelisted
+    const uint8_t prefix[] = {0xf3, 0x90, 0x90, 0x90, 0x90};  // REP PAUSE, only 66 is whitelisted
 
     for (const auto* p : {middle, loop, pic, cut, prefix}) {
         CHECK_EQ(RsxrMid_Relocate(out, sizeof out, p, 0x1000, 5, 0x2000), 0u);
@@ -54,7 +54,7 @@ void __cdecl ClobberFp(RsxrMid::Context&) {
 }  // namespace
 
 TEST(midhook_native_build_and_execute) {
-    // mov eax,7; ret: only MOV is stolen; the original RET is the continuation.
+    // mov eax,7; ret. Only the MOV is stolen and the original RET is the continuation.
     auto* page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
 
     CHECK(page != nullptr);
@@ -96,8 +96,7 @@ TEST(midhook_hooks_share_an_arena_and_outlive_their_hook) {
         }
     }
 
-    // Earlier tests may have filled the current arena, so the first two hooks can sit in different arenas. Three
-    // small hooks start at most one new arena, so one neighbouring pair shares an arena.
+    // Earlier tests may have filled the arena. Three small hooks start at most one new one, so one pair shares it.
     const bool firstPair = entries[1] > entries[0] && entries[1] - entries[0] < 256;
     const uintptr_t first = firstPair ? entries[0] : entries[1];
     const uintptr_t second = firstPair ? entries[1] : entries[2];
@@ -139,8 +138,7 @@ TEST(midhook_native_preserves_x87_sse_state) {
         fxrstor original
     }
 
-    // Reserved bytes / selectors are implementation-dependent. Compare the
-    // documented control/status/tag, pointer, MXCSR, ST and XMM fields.
+    // Reserved bytes and selectors are implementation-dependent. Compare the documented fields only.
     CHECK(std::memcmp(before, after, 5) == 0);
     CHECK(std::memcmp(before + 6, after + 6, 22) == 0);
     CHECK(std::memcmp(before + 32, after + 32, 256) == 0);
@@ -197,20 +195,19 @@ TEST(midhook_native_overhead_per_call) {
 
 TEST(midhook_x87_memory_forms_and_trailing_ret) {
     uint8_t out[128]{};
-    // CMUV 00518BC0: FST dword ptr [ecx+eax*4+890h] (D9 /2, mod 2, SIB) is position independent.
+    // CMUV at 0x518BC0 has FST dword ptr [ecx+eax*4+0x890] (D9 /2, mod 2, SIB), which is position independent.
     const uint8_t fst[] = {0xd9, 0x94, 0x81, 0x90, 0x08, 0x00, 0x00};
 
     CHECK_EQ(RsxrMid_Relocate(out, sizeof out, fst, 0x518bc0, sizeof fst, 0x2000), sizeof fst);
     CHECK(std::memcmp(out, fst, sizeof fst) == 0);
 
-    // FLD / FSTP / FLDCW / FNSTCW memory forms are accepted too.
     for (int reg : {0, 2, 3, 5, 7}) {
-        const uint8_t m[] = {0xd9, uint8_t(0x40 | (reg << 3)), 0x10, 0x90, 0x90};  // [eax+10h]
+        const uint8_t m[] = {0xd9, uint8_t(0x40 | (reg << 3)), 0x10, 0x90, 0x90};  // [eax+0x10]
 
         CHECK_EQ(RsxrMid_Relocate(out, sizeof out, m, 0x1000, sizeof m, 0x2000), sizeof m);
     }
 
-    // Register forms (FXCH/FLD1/FCHS...), FLDENV/FNSTENV and the reserved /1 stay rejected.
+    // Register forms, FLDENV, FNSTENV and the reserved /1 stay rejected.
     const uint8_t reg[] = {0xd9, 0xc9, 0x90, 0x90, 0x90}, fld1[] = {0xd9, 0xe8, 0x90, 0x90, 0x90};
     const uint8_t env[] = {0xd9, 0x60, 0x10, 0x90, 0x90}, nst[] = {0xd9, 0x70, 0x10, 0x90, 0x90};
     const uint8_t r1[] = {0xd9, 0x48, 0x10, 0x90, 0x90};
@@ -219,16 +216,16 @@ TEST(midhook_x87_memory_forms_and_trailing_ret) {
         CHECK_EQ(RsxrMid_Relocate(out, sizeof out, p, 0x1000, 5, 0x2000), 0u);
     }
 
-    // CMBUILD 0051966C: POP ESI / POP EBX / MOV ESP,EBP / POP EBP / RET - the RET is copied as is.
+    // CMBUILD at 0x51966C ends in pop esi, pop ebx, mov esp,ebp, pop ebp, ret. The RET is copied as is.
     const uint8_t build[] = {0x5e, 0x5b, 0x8b, 0xe5, 0x5d, 0xc3};
 
     CHECK_EQ(RsxrMid_Relocate(out, sizeof out, build, 0x51966d, sizeof build, 0x2000), sizeof build);
     CHECK(std::memcmp(out, build, sizeof build) == 0);
-    // A RET anywhere but last would leave dead stolen bytes behind it: rejected.
+    // A RET anywhere but last would leave dead stolen bytes behind it, so it is rejected.
     const uint8_t early[] = {0x5e, 0xc3, 0x90, 0x90, 0x90, 0x90};
 
     CHECK_EQ(RsxrMid_Relocate(out, sizeof out, early, 0x1000, sizeof early, 0x2000), 0u);
-    // C2 (RET imm16) is copied as is, also only as the last instruction; a cut immediate is rejected.
+    // C2 (RET imm16) is copied as is, also only as the last instruction. A cut immediate is rejected.
     const uint8_t retn[] = {0x5e, 0x5b, 0x5d, 0xc2, 0x04, 0x00};
 
     CHECK_EQ(RsxrMid_Relocate(out, sizeof out, retn, 0x1000, sizeof retn, 0x2000), sizeof retn);
@@ -255,7 +252,7 @@ TEST(midhook_stolen_ret_does_not_jump_back) {
         return;
     }
 
-    // mov eax,7 / ret stolen as a whole; the byte after the RET is INT3 (the real game has CC padding).
+    // mov eax,7; ret is stolen as a whole. The byte after the RET is INT3, like the game's CC padding.
     const uint8_t original[] = {0xb8, 7, 0, 0, 0, 0xc3, 0xcc};
 
     std::memcpy(page, original, sizeof original);
@@ -264,7 +261,7 @@ TEST(midhook_stolen_ret_does_not_jump_back) {
     CHECK_EQ(n, 15u + 6u);  // entry stub + replay, no trailing jump back
     CHECK_EQ(page[64 + n - 1], 0xc3);
     g_midCallbacks = 0;
-    CHECK_EQ(reinterpret_cast<int (*)()>(page + 64)(), 7);  // callback, replayed RET returns to the caller
+    CHECK_EQ(reinterpret_cast<int (*)()>(page + 64)(), 7);  // the replayed RET returns to the caller
     CHECK_EQ(g_midCallbacks, 1);
     VirtualFree(page, 0, MEM_RELEASE);
 }
@@ -338,10 +335,10 @@ void __cdecl LightEdit(RsxrMid::Context& c) {
     c.eax += 1;
     c.ecx = 0x1234;
     c.ebx = 0x5678;
-    c.eflags |= 1;  // CF
+    c.eflags |= 1;
     RsxrMid::Push(c, 0xfeedface);
     RsxrMid::Push(c, 0xcafef00d);
-    c.esp += 8;  // pushed, then dropped again: the frame copy runs over the pushed bytes
+    c.esp += 8;  // pushed and dropped again, so the frame copy runs over the pushed bytes
 }
 }  // namespace
 
@@ -353,7 +350,7 @@ TEST_NO_ASAN(midhook_light_matches_full_contract) {
         return;
     }
 
-    // nop x5; ret: the callback's edits reach the caller unchanged.
+    // nop x5; ret. The callback's edits reach the caller unchanged.
     const uint8_t original[] = {0x90, 0x90, 0x90, 0x90, 0x90, 0xc3};
 
     std::memcpy(page, original, sizeof original);
@@ -362,7 +359,7 @@ TEST_NO_ASAN(midhook_light_matches_full_contract) {
     auto fn = page + 64;
     uint32_t eaxOut, ecxOut, ebxOut, esiOut, ediOut, ebpOut, flagsOut, espBefore, espAfter, ebpBefore;
 
-    // EBP stays the frame pointer here (locals are EBP-relative); the emulator tests cover an edited EBP.
+    // EBP stays the frame pointer here because locals are EBP-relative. The emulator tests cover an edited EBP.
     __asm {
         push ebx
         push esi
@@ -402,7 +399,7 @@ TEST_NO_ASAN(midhook_light_matches_full_contract) {
     CHECK_EQ(ediOut, 60u);
     CHECK_EQ(ebpOut, ebpBefore);
     CHECK(flagsOut & 1);
-    // Context as the callback saw it: EDI ESI EBP ESP EBX EDX ECX EAX; ESP is the site's (below fn and the return).
+    // The context as the callback saw it, EDI ESI EBP ESP EBX EDX ECX EAX. ESP is the site's, below fn and the return.
     CHECK_EQ(g_lightSeen[0], 60u);
     CHECK_EQ(g_lightSeen[1], 50u);
     CHECK_EQ(g_lightSeen[2], ebpBefore);

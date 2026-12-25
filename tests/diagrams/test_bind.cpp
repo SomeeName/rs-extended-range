@@ -219,6 +219,36 @@ TEST(diagram_bind_skips_a_dictionary_whose_addref_faulted) {
     CHECK_EQ(dictionary.refs, 1);
 }
 
+// A reloaded song is bound again with a new dictionary. The slot drops its reference to the old one.
+TEST(diagram_bind_of_a_bound_song_releases_the_old_dictionary) {
+    vt[0] = reinterpret_cast<uintptr_t>(&Add);
+    vt[1] = reinterpret_cast<uintptr_t>(&Release);
+    vt[0x5c / 4] = reinterpret_cast<uintptr_t>(&Dictionary);
+    Json first{vt}, second{vt}, attributes{vt};
+    uint8_t song[0x10] = {};
+    rsxrtest::Restore restoreDiagrams(g_rsxr_diagrams);
+
+    g_rsxr_diagrams = 1;
+    const int before = RsxrDiagram_Bindings();
+
+    attributes.dictionary = &first;
+    RsxrDiagram_Bind(song, &attributes);
+    CHECK_EQ(first.refs, 2);
+
+    attributes.dictionary = &second;
+    RsxrDiagram_Bind(song, &attributes);
+    CHECK_EQ(first.refs, 1);
+    CHECK_EQ(second.refs, 2);
+
+    RsxrDiagram_Bind(song, &attributes);  // the same dictionary again
+    CHECK_EQ(second.refs, 2);
+    CHECK_EQ(RsxrDiagram_Bindings(), before + 1);
+
+    RsxrDiagram_Drop(song);
+    CHECK_EQ(second.refs, 1);
+    CHECK_EQ(RsxrDiagram_Bindings(), before);
+}
+
 namespace {
 unsigned g_builtForTest = 6;
 
@@ -227,9 +257,8 @@ unsigned BuiltForTest() {
 }
 }  // namespace
 
-// Common Chords (issue #622): the content panel's non-song route passes no attributes; its six-column database shape
-// gets muted rows for a guitar built with 7/8 strings, nothing for six strings (a bass also reads as six), and a song
-// chord without extension data keeps the stock six rows.
+// Common Chords pass no attributes. Their six-column shape gets muted rows on a guitar built with 7 or 8 strings and
+// nothing on six strings, where a bass also reads as six. A song chord without extension data keeps the stock rows.
 TEST(diagram_common_chords_mute_the_extra_rows_of_the_built_guitar) {
     vt[0] = reinterpret_cast<uintptr_t>(&Add);
     vt[1] = reinterpret_cast<uintptr_t>(&Release);
@@ -279,7 +308,7 @@ TEST(diagram_common_chords_mute_the_extra_rows_of_the_built_guitar) {
     RsxrDiagram_Manifest(&props, &array, &array, &attributes, &chord, 0);
     CHECK(props.empty());
 
-    // The game read: with C-lite off the guitar counts as six strings.
+    // The game read. With C-lite off the guitar counts as six strings.
     rsxrdiagram::SetBuiltStringsForTest(nullptr);
     g_rsxr_clite = 0;
     props.clear();
@@ -290,7 +319,7 @@ TEST(diagram_common_chords_mute_the_extra_rows_of_the_built_guitar) {
 namespace {
 using RestoreGlobal = rsxrtest::Restore<uintptr_t>;
 
-// The diagram hooks on the fake dictionary functions, and a native colour manager (X_CM) whose state 1 slot s holds
+// The diagram hooks on the fake dictionary functions, and a native color manager (X_CM) whose state 1 slot s holds
 // green (s + 1) / 255. Restores the hook globals and leaves the bass swap off.
 struct ColourDiagrams {
     alignas(4) uint8_t mgr[rsxrcolour::kSize] = {};
@@ -331,7 +360,7 @@ struct ColourDiagrams {
 
     ~ColourDiagrams() { Swap(false); }
 
-    // The game's table build: every slot of state 1 points at its own colour again.
+    // The game's table build points every slot of state 1 at its own color again.
     void BuildTable() {
         for (uint32_t s = 0; s < rsxrcolour::kWidth; ++s) {
             rgb[s][1] = float(s + 1) / 255;
@@ -339,7 +368,7 @@ struct ColourDiagrams {
         }
     }
 
-    // Song setup: the song-wide bass swap on (a solo extended bass) or off.
+    // Song setup turns the song-wide bass swap on for a solo extended bass, or off.
     void Swap(bool on) {
         rsxrcolour::SetBassLowB(on);
         rsxrcolour::Publish(mgr);
@@ -354,8 +383,8 @@ struct ColourDiagrams {
 };
 }  // namespace
 
-// #626: the bass swap still in place after a five-string bass song. A Common Chords diagram (no attributes) and a bound
-// song without an extended-bass block get the stock B and high e colours; an unbound song chord keeps the stock push.
+// The bass swap is still in place after a five-string bass song. A Common Chords diagram and a bound song without an
+// extended-bass block get the stock B and high e colors, and an unbound song chord keeps the stock push.
 TEST(diagram_colours_after_a_bass_song_restore_the_stock_b_and_high_e) {
     ColourDiagrams d;
     Json unbound{vt}, unboundDictionary{vt};
@@ -382,8 +411,8 @@ TEST(diagram_colours_after_a_bass_song_restore_the_stock_b_and_high_e) {
     CHECK(props.count("B_Color") == 0 && props.count("HighE_Color") == 0);
 }
 
-// A five-string bass song's own diagrams. Solo (the swap in place) they keep the stock push, which already shows the
-// grey low B. In co-op with a guitar player (no swap) they get the bass's colours (#621).
+// A five-string bass song's own diagrams. Solo, with the swap in place, they keep the stock push, which already shows
+// the gray low B. In co-op with a guitar player there is no swap, so they get the bass's colors.
 TEST(diagram_colours_of_a_bass_song_solo_and_coop) {
     ColourDiagrams d;
     uint8_t bassSong[16] = {};
@@ -399,13 +428,13 @@ TEST(diagram_colours_of_a_bass_song_solo_and_coop) {
     d.Manifest(&d.attributes);
     CHECK(props.count("B_Color") == 0 && props.count("HighE_Color") == 0);
 
-    // Publish points the extra slots at the mod's own palette; the table build gives them the test colours back.
+    // Publish points the extra slots at the mod's own palette, and the table build gives them the test colors back.
     d.Swap(false);
     d.BuildTable();
     d.Manifest(&d.attributes);
     CHECK(props.count("B_Color") == 1 && props.count("HighE_Color") == 1);
-    CHECK_EQ(props["B_Color"], d.Colour(6));                          // the low B: string 6's colour
-    CHECK_EQ(props["HighE_Color"], d.Colour(rsxrcolour::kBassLowB));  // the high C: the B string's
+    CHECK_EQ(props["B_Color"], d.Colour(6));                          // the low B gets string 6's color
+    CHECK_EQ(props["HighE_Color"], d.Colour(rsxrcolour::kBassLowB));  // the high C gets the B string's
 
     RsxrDiagram_Drop(bassSong);
     RsxrExt_Store(bassSong, nullptr);

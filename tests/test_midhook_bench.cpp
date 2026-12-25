@@ -1,5 +1,5 @@
-// Mid-hook cost breakdown (ARCHITECTURE.md section 14, "Cost"): the production thunks against ablated copies of the
-// full thunk, a direct call and the stock code, on a dummy `mov eax,7; ret` site. Prints numbers, checks only results.
+// Mid-hook cost breakdown. The production thunks against ablated copies of the full thunk, a direct call and the
+// stock code, on a `mov eax,7; ret` site. Prints numbers and checks only results.
 #include "platform/midhook.h"
 #include "test.h"
 #include <windows.h>
@@ -11,7 +11,7 @@
 namespace {
 void __cdecl BenchNoop(RsxrMid::Context&) {}
 
-// The full thunk without FNINIT (FXSAVE / FXRSTOR kept).
+// The full thunk without FNINIT.
 __declspec(naked) void ThunkNoFninit() {
     __asm {
         pushfd
@@ -54,7 +54,7 @@ __declspec(naked) void ThunkNoFninit() {
     }
 }
 
-// The full thunk without any floating-point save (no FXSAVE / FNINIT / FXRSTOR, no aligned save area).
+// The full thunk without any floating-point save or aligned save area.
 __declspec(naked) void ThunkNoFx() {
     __asm {
         pushfd
@@ -92,7 +92,7 @@ __declspec(naked) void ThunkNoFx() {
     }
 }
 
-// Lower bound: PUSHFD / PUSHAD, call, POPAD / POPFD (no context copy, no writable ESP / jump).
+// Lower bound with PUSHFD, PUSHAD, call, POPAD and POPFD only.
 __declspec(naked) void ThunkMin() {
     __asm {
         pushfd
@@ -152,7 +152,7 @@ TEST(midhook_cost_breakdown) {
     const uint8_t stock[] = {0xb8, 7, 0, 0, 0, 0xc3};
 
     std::memcpy(page, stock, sizeof stock);
-    // Direct call: call BenchNoop; mov eax,7; ret.
+    // Direct call, call BenchNoop; mov eax,7; ret.
     page[16] = 0xe8;
     const auto rel = int32_t(uintptr_t(&BenchNoop) - uintptr_t(page + 21));
 

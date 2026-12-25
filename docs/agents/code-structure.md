@@ -45,7 +45,6 @@ Each feature has one function prefix and one namespace. New code uses the name f
 | `scene` | none | `rsxrscene` | |
 | `string7` | `RsxrString7_` | `rsxrs7` | |
 | `strings` | `RsxrGs_` | `rsxrgs` | |
-| `testdrive` | `RsxrVariant_` | none | `RsxrFast_` |
 | `tuner` | `RsxrTuner_` | `rsxrtuner` | `RsxrTuner8_`, `RsxrTu8_`, `rsxrtn`, `rsxrtu` |
 
 Every other feature uses its folder name, for example `RsxrChord_` in `chords` and `rsxrclite` in `clite`.
@@ -73,7 +72,7 @@ Use a C++ mid-hook (`RsxrMid`). Choose the mode that fits how often the site run
 | Light | Hot, integer-only sites | No x87, MMX or SSE, including in callees |
 | SSE | Hot sites needing float math | SSE is allowed; no x87 or MMX, including in callees |
 
-List light and SSE callbacks in `LIGHT_CALLBACKS` or `SSE_CALLBACKS`, so that the emulator checks them.
+The emulator tests read the mode of a callback from its registration row and check light and SSE callbacks.
 For a call site, choose `Before`, `After` or `Wrap` based on when the callback needs to run.
 New hand-written `__asm` needs a reason in the stub's header and a baseline update in the same pull request.
 See the [mid-hook guide](../architecture/14-mid-hook-contract-and-cold-site-conversion.md) for the contract and measurements.
@@ -92,8 +91,8 @@ New hooks are C++ mid-hooks (`RsxrMid`, a callback that takes `Context&`). Choos
 - Otherwise, keep the site in asm.
 
 A light callback must not use x87/MMX/SSE. This means no floats and no zero-initialized or copied structs. An sse
-callback may use SSE but not x87/MMX: no non-inlined function that returns float/double, and no CRT math. List the
-site in `LIGHT_CALLBACKS` / `SSE_CALLBACKS` (`tools/tests/emu_harness.py`). Their tests reject such
+callback may use SSE but not x87/MMX: no non-inlined function that returns float/double, and no CRT math. The
+emulator tests take the mode from the registration row (`tools/tests/hook_rows.py`) and reject such
 instructions ([ARCHITECTURE.md section 14](../architecture/14-mid-hook-contract-and-cold-site-conversion.md#14-mid-hook-contract-and-cold-site-conversion)).
 
 On a `call rel32` site, choose the placement:

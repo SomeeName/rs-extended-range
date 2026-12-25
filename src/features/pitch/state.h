@@ -9,24 +9,33 @@
 
 namespace rsxrp {
 struct State {
-    // Cold writers hold tailedLock for keys, ages, clock and eviction logging; hot readers acquire only the keys.
+    // Writers hold tailedLock. Hot readers only acquire the keys.
     std::atomic<uintptr_t> tailed[kTailedMax]{};
     uint32_t tailedAge[kTailedMax]{};
     uint32_t tailedClock = 0;
     long tailedLock = 0;
     bool tailedEvictLogged = false;
 
-    // Game-thread tuning/reset callbacks own these tables; no lock.
-    // Kept 7/8-entry song tuning counts, detector widths (cleared by PR0/next S4) and recorded reset floors.
+    // Owned by the game thread's tuning and reset callbacks, no lock.
     rsxr::ObjTable<const uint8_t*, size_t, rsxr::kMaxGuitars> song;
     rsxr::ObjTable<const uint8_t*, unsigned, rsxr::kMaxGuitars> songCount;
     rsxr::ObjTable<const uint8_t*, int, rsxr::kMaxGuitars> floor;
 
-    // Game-thread PBH and song setup own channel 0/2 bend holds and the first-40-notes log budget; no lock.
+    // The loaded song each detector was set up for. A loader thread may free the song, so both fields are atomic.
+    // Only the game thread takes and changes entries. song = nullptr means the song is gone.
+    struct DetectorSong {
+        std::atomic<const uint8_t*> det{nullptr};
+        std::atomic<const void*> song{nullptr};
+    };
+
+    DetectorSong songs[rsxr::kMaxGuitars];
+    unsigned nextSong = 0;  // the entry a full table replaces next
+
+    // Owned by the game thread's PBH and song setup, no lock.
     rsxrbass::BendHold bendHold[2];
     long bendLogged = 0;
 
-    // storeLock guards the side store (exclusive writers, shared readers). Map() retains first-use construction.
+    // storeLock guards the side store, exclusive writers and shared readers.
     SRWLOCK storeLock = SRWLOCK_INIT;
     std::optional<std::unordered_map<uintptr_t, RsxrEntry>> store;
 };

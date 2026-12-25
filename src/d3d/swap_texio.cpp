@@ -9,9 +9,8 @@ namespace {
 struct Locked {
     IDirect3DTexture9* tex;
     UINT level;
-} g_locked;  // the level a read or write holds locked (the fault handler unlocks it)
+} g_locked;  // the fault handler unlocks it
 
-// LockRect/UnlockRect with the level remembered, so the fault handler can unlock it.
 bool LockLevel(IDirect3DTexture9* t, UINT k, D3DLOCKED_RECT* lr, DWORD flags) {
     if (FAILED(t->LockRect(k, lr, nullptr, flags))) {
         return false;
@@ -39,7 +38,7 @@ bool ReadLevels(IDirect3DTexture9* t, std::vector<RsxrImage>& out, char* why, si
             return false;
         }
 
-        if (d.Format != D3DFMT_A8R8G8B8 && d.Format != D3DFMT_X8R8G8B8) {  // rows below are read as 32-bit pixels
+        if (d.Format != D3DFMT_A8R8G8B8 && d.Format != D3DFMT_X8R8G8B8) {  // rows are read as 32-bit pixels
             std::snprintf(why, whyLen, "level %u: format %u is not 32-bit RGB", k, unsigned(d.Format));
             return false;
         }
@@ -57,7 +56,7 @@ bool ReadLevels(IDirect3DTexture9* t, std::vector<RsxrImage>& out, char* why, si
 
         const auto* src = static_cast<const uint8_t*>(lr.pBits);
 
-        if (!src) {  // never after a successful LockRect; keeps the copy below provably non-null
+        if (!src) {  // keeps the copy below provably non-null
             UnlockLevel(t, k);
             std::snprintf(why, whyLen, "LockRect level %u returned no bits", k);
             return false;
@@ -138,7 +137,7 @@ bool LineDiffers(const RsxrImage& a, const RsxrImage& b, unsigned y) {
     return std::memcmp(&a.px[size_t(y) * a.w], &b.px[size_t(y) * a.w], size_t(a.w) * 4) != 0;
 }
 
-// Writes the lines of `src` that differ between `a` and `b` into level k of t. False: why.
+// Writes the lines of `src` that differ between `a` and `b` into level k of t.
 bool WriteLines(IDirect3DTexture9* t, UINT k, const RsxrImage& a, const RsxrImage& b, const RsxrImage& src,
                 unsigned* lines, char* why, size_t whyLen) {
     D3DLOCKED_RECT lr{};
@@ -150,7 +149,7 @@ bool WriteLines(IDirect3DTexture9* t, UINT k, const RsxrImage& a, const RsxrImag
 
     auto* dst = static_cast<uint8_t*>(lr.pBits);
 
-    if (!dst) {  // never after a successful LockRect; keeps the copy below provably non-null
+    if (!dst) {  // keeps the copy below provably non-null
         UnlockLevel(t, k);
         std::snprintf(why, whyLen, "LockRect (write) level %u returned no bits", k);
         return false;
@@ -168,7 +167,7 @@ bool WriteLines(IDirect3DTexture9* t, UINT k, const RsxrImage& a, const RsxrImag
     return true;
 }
 
-// Reads level k back and compares every line with `want`. False: why.
+// Reads level k back and compares every line with `want`.
 bool ReadBack(IDirect3DTexture9* t, UINT k, const RsxrImage& want, char* why, size_t whyLen) {
     D3DLOCKED_RECT lr{};
 
@@ -195,7 +194,7 @@ bool ReadBack(IDirect3DTexture9* t, UINT k, const RsxrImage& want, char* why, si
 
 bool PaintInPlace(IDirect3DTexture9* t, const Inspection& in, const uint32_t rgb[2], PaintReport& rep, char* why,
                   size_t whyLen) {
-    // The eighth string's band (V7) is painted with every ramp: unused lines on 6/7-string guitars.
+    // The eighth string's band (V7) is painted with every ramp. Its lines are unused on 6/7-string guitars.
     const uint32_t rgb8[2] = {rsxrcolour::Colour8(0), rsxrcolour::Colour8(1)};
     const RsxrRampBuild b = RsxrRamp_Build(in.lv, rgb, rgb8);
     const RsxrRampCheck chk = RsxrRamp_Verify(in.lv, b, rgb, rgb8);
@@ -222,7 +221,7 @@ bool PaintInPlace(IDirect3DTexture9* t, const Inspection& in, const uint32_t rgb
         return true;
     }
 
-    // Put the old lines back on every level written so far (best effort; a lock that failed above fails here too).
+    // Put the old lines back on every level written so far, best effort.
     const size_t used = std::strlen(why);
     unsigned restored = 0;
     char ignored[64] = {};

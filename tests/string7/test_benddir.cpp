@@ -1,5 +1,5 @@
-// BD5 (features/string7/hooks_benddir.cpp): the chord sustain's bend direction vote counts the bent strings 6/7 with
-// string 0's perStringMode (issue #593). The callback runs on a fake frame of the chord sustain builder 0x7A7770.
+// BD5 counts the bent strings 6 and 7 with string 0's perStringMode in the chord sustain's bend direction vote.
+// The callback runs on a fake frame of the chord sustain builder 0x7A7770.
 #include "features/nslot/nslot.h"
 #include "model/instrument.h"
 #include "platform/midhook.h"
@@ -16,7 +16,7 @@ constexpr uint32_t kFrameSize = 0x200;
 constexpr uint32_t kMaskBend = 0x1000;
 constexpr uint8_t kUnused = 0xFF;
 constexpr uint32_t kBass = 1, kTreble = 0;  // perStringMode values
-constexpr uint32_t kStockMode1 = 2;         // EDI after the stock loop in these tests: two strings of mode 1
+constexpr uint32_t kStockMode1 = 2;         // EDI after the stock loop here, two strings of mode 1
 constexpr uint32_t kStockMode0 = 1;
 constexpr int kString7 = rsxrns::kExtraSlot, kString8 = rsxrns::kExtraSlot + 1;
 
@@ -56,7 +56,7 @@ struct Chord {
         std::memcpy(notes.data() + rsxrns::kC8Mask + 4 * s, &mask, 4);
     }
 
-    // The counts after the hook: {mode 0, mode 1}.
+    // The counts after the hook, {mode 0, mode 1}.
     void Run(uint32_t& mode0, uint32_t& mode1) {
         RsxrMid::Context c{};
 

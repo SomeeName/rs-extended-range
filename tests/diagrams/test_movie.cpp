@@ -1,4 +1,5 @@
 #include "features/diagrams/diagrams.h"
+#include "movie_fixture.h"
 #include "test.h"
 #include "testutil.h"
 #include <windows.h>
@@ -77,7 +78,7 @@ TEST(diagrammovie_cpp_swap_matches_all_three_owner_movies_and_refuses_tampering)
     }
 }
 
-// ---- FileOpener hook frame (vtable 0x121F2C4 slot 3: thiscall, 4 stack args, ret 0x10) ----
+// FileOpener hook frame. Vtable 0x121F2C4 slot 3 is thiscall with 4 stack args and ret 0x10.
 namespace {
 struct FakeFile {
     const void* const* vt;
@@ -158,7 +159,7 @@ TEST(diagrammovie_open_hook_frame_failure_paths_leave_wrapper_untouched) {
     rsxrtest::Restore restore_g_rsxr_diagrams(g_rsxr_diagrams);
 
     g_rsxr_diagrams = 1;
-    // recipe present but garbage movie -> SwapMovie refuses
+    // Recipe present but the movie is garbage, so SwapMovie refuses.
     rsxrdiagram::SetRecipeForTest(0, std::vector<uint8_t>(100, 7));
     FakeFile ff{kFfVt, std::vector<uint8_t>(64, 1)};
     uint8_t adapter[0x1c] = {};
@@ -174,7 +175,7 @@ TEST(diagrammovie_open_hook_frame_failure_paths_leave_wrapper_untouched) {
     Wrapper w{0x121F748, 1, adapter};
     int dummy;
 
-    // non-target url: original called with all four args, result returned, nothing swapped
+    // A non-target url calls the original with all four args and swaps nothing.
     g_opened.ret = &w;
     void* r = hook((void*)0x1234, "data\\gfxassets\\views\\other.gfx", &dummy, 0x21, 0x1B6);
 
@@ -202,7 +203,7 @@ TEST(diagrammovie_open_hook_frame_failure_paths_leave_wrapper_untouched) {
     w.adapter = adapter;
     *reinterpret_cast<void**>(adapter + 0x18) = nullptr;
     CHECK(hook((void*)0x1234, "data\\gfxassets\\libs\\CommonLib.gfx", &dummy, 0x21, 0x1B6) == &w);
-    // diagrams7=0: nothing is touched even for a target url
+    // With diagrams7=0 nothing is touched, even for a target url.
     *reinterpret_cast<FakeFile**>(adapter + 0x18) = &ff;
     g_rsxr_diagrams = 0;
     CHECK(hook((void*)0x1234, "data\\gfxassets\\libs\\CommonLib.gfx", &dummy, 0x21, 0x1B6) == &w);
@@ -212,7 +213,7 @@ TEST(diagrammovie_open_hook_frame_failure_paths_leave_wrapper_untouched) {
     rsxrdiagram::SetRecipeForTest(0, {});
     CHECK(!rsxrdiagram::SwapWrapperFile(&w, "data\\gfxassets\\libs\\CommonLib.gfx", &why));
     CHECK(why != nullptr);
-    // a stream that was already read is never swapped: the patched movie has no matching position
+    // A stream that was already read is never swapped, because the patched movie has no matching position.
     rsxrdiagram::SetRecipeForTest(0, {1});
     ff.pos = 3;
     why = nullptr;
@@ -223,6 +224,61 @@ TEST(diagrammovie_open_hook_frame_failure_paths_leave_wrapper_untouched) {
     ff.pos = 0;
     rsxrdiagram::SetRecipeForTest(0, {});
     rsxrdiagram::SetOpenForTest(nullptr);
+}
+
+namespace {
+// Opens `movie` at `url` through the hook with recipe `target` loaded. The game's file must be released once and the
+// new one, at position 0, must hold exactly `expected`.
+void ExpectSwapped(int target, const char* url, const std::vector<uint8_t>& movie, const std::vector<uint8_t>& recipe,
+                   const std::vector<uint8_t>& expected) {
+    auto hook = reinterpret_cast<OpenCall>(rsxrdiagram::OpenHookForTest());
+
+    rsxrdiagram::SetOpenForTest(reinterpret_cast<void*>(&FakeOpen));
+    rsxrtest::Restore restore_g_rsxr_diagrams(g_rsxr_diagrams);
+
+    g_rsxr_diagrams = 1;
+    rsxrdiagram::SetRecipeForTest(target, recipe);
+    FakeFile ff{kFfVt, movie, 0};
+    uint8_t adapter[0x1c] = {};
+    FakeFile* p = &ff;
+
+    std::memcpy(adapter + 0x18, &p, 4);
+    adapter[4] = 5;
+    adapter[0x10] = 1;
+    Wrapper w{0x121F748, 1, adapter};
+
+    g_opened.ret = &w;
+    CHECK(hook((void*)1, url, nullptr, 0x21, 0x1B6) == &w);
+    rsxrdiagram::SetOpenForTest(nullptr);
+    rsxrdiagram::SetRecipeForTest(target, {});
+    CHECK_EQ(ff.released, 1);
+    CHECK_EQ(adapter[4], 0);
+    CHECK_EQ(adapter[0x10], 1);
+    auto* nf = *reinterpret_cast<void***>(adapter + 0x18);
+
+    CHECK(static_cast<void*>(nf) != static_cast<void*>(&ff));
+    if (static_cast<void*>(nf) == static_cast<void*>(&ff)) {
+        return;
+    }
+
+    auto vtable = *reinterpret_cast<void***>(nf);
+    auto size = reinterpret_cast<uint32_t(__thiscall*)(void*)>(vtable[4])(nf);
+
+    CHECK_EQ(size, uint32_t(expected.size()));
+    std::vector<uint8_t> got(size);
+
+    CHECK_EQ(reinterpret_cast<uint32_t(__thiscall*)(void*)>(vtable[5])(nf), 0u);
+    CHECK_EQ(reinterpret_cast<uint32_t(__thiscall*)(void*, void*, uint32_t)>(vtable[3])(nf, got.data(), size), size);
+    CHECK(got == expected);
+    reinterpret_cast<LONG(__thiscall*)(void*)>(vtable[2])(nf);  // an owned file starts at refs=1 and is freed
+}
+}  // namespace
+
+TEST(diagrammovie_open_hook_swaps_an_authored_movie) {
+    const auto movie = rsxrtest::Movie();
+
+    ExpectSwapped(1, "data\\gfxassets\\views\\ContentPanel.gfx", movie, rsxrtest::GrowingRecipe(movie),
+                  rsxrtest::GrownMovie());
 }
 
 TEST(diagrammovie_open_hook_installs_owned_file_for_owner_movie) {
@@ -242,39 +298,6 @@ TEST(diagrammovie_open_hook_installs_owned_file_for_owner_movie) {
         return;
     }
 
-    auto hook = reinterpret_cast<OpenCall>(rsxrdiagram::OpenHookForTest());
-
-    rsxrdiagram::SetOpenForTest(reinterpret_cast<void*>(&FakeOpen));
-    rsxrtest::Restore restore_g_rsxr_diagrams(g_rsxr_diagrams);
-
-    g_rsxr_diagrams = 1;
-    rsxrdiagram::SetRecipeForTest(0, Bytes(repo / "data" / "chord-diagrams" / "commonlib.rsxrda"));
-    FakeFile ff{kFfVt, original, 0};
-    uint8_t adapter[0x1c] = {};
-    FakeFile* p = &ff;
-
-    std::memcpy(adapter + 0x18, &p, 4);
-    adapter[4] = 5;
-    adapter[0x10] = 1;
-    Wrapper w{0x121F748, 1, adapter};
-
-    g_opened.ret = &w;
-    CHECK(hook((void*)1, "data\\gfxassets\\libs\\CommonLib.gfx", nullptr, 0x21, 0x1B6) == &w);
-    CHECK_EQ(ff.released, 1);
-    CHECK_EQ(adapter[4], 0);
-    CHECK_EQ(adapter[0x10], 1);
-    auto* nf = *reinterpret_cast<void***>(adapter + 0x18);
-
-    CHECK(static_cast<void*>(nf) != static_cast<void*>(&ff));
-    auto vt = *reinterpret_cast<void***>(nf);
-    auto size = reinterpret_cast<uint32_t(__thiscall*)(void*)>(vt[4])(nf);
-
-    CHECK_EQ(size, uint32_t(expected.size()));
-    std::vector<uint8_t> got(size);
-
-    CHECK_EQ(reinterpret_cast<uint32_t(__thiscall*)(void*, void*, uint32_t)>(vt[3])(nf, got.data(), size), size);
-    CHECK(got == expected);
-    reinterpret_cast<LONG(__thiscall*)(void*)>(vt[2])(nf);  // owned file starts at refs=1 -> freed
-    rsxrdiagram::SetOpenForTest(nullptr);
-    rsxrdiagram::SetRecipeForTest(0, {});
+    ExpectSwapped(0, "data\\gfxassets\\libs\\CommonLib.gfx", original,
+                  Bytes(repo / "data" / "chord-diagrams" / "commonlib.rsxrda"), expected);
 }

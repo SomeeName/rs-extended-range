@@ -1,9 +1,8 @@
 #pragma once
 
-// The faults our own guarded code (a __try around a game read, a call into game or library code) turns into a failed
-// call: bad memory, a bad instruction, an integer trap, and a C++ exception escaping game or library code. Anything
-// else keeps searching: a breakpoint (a debugger), a guard page (the stack's or an allocator's), a stack overflow
-// (swallowed, it would leave the thread without a guard page) and the game's own exception codes.
+// Turns the faults of our own guarded code into a failed call. That is bad memory, a bad instruction, an integer trap
+// and a C++ exception from game or library code. Breakpoints, guard pages, stack overflows and the game's own
+// exception codes keep searching.
 //   __try { ... } __except (Rsxr_FaultFilter(GetExceptionCode())) { ... }
 inline int Rsxr_FaultFilter(unsigned long code) {
     switch (code) {

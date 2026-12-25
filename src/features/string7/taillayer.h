@@ -4,20 +4,17 @@
 #include <cstddef>
 #include <cstdint>
 
-// The noteway draw layer of a note tail (TL1, hooks_taillayer.cpp). The game draws the highest layer first, so a
-// lower layer is in front. Stock: layer = (string + kTailBase) * kTailStep, so each string towards the outside of the
-// highway (the low E side) is one step lower and in front of its neighbour.
+// The noteway draw layer of a note tail (TL1). The game draws the highest layer first, so a lower layer is in front.
+// Stock layer = (string + kTailBase) * kTailStep, so each string toward the low E side is in front of its neighbor.
 namespace rsxrtl {
 constexpr uint32_t kTailBase = 0x14;  // the stock `add cx,14h` at 0x5325CA
 constexpr uint32_t kTailStep = 2;     // the stock `add cx,cx` at 0x5325CE
 constexpr uint32_t kFirstExtra = uint32_t(rsxrns::kExtraSlot);
 constexpr size_t kBassLowCount = sizeof rsxr::kBassLowSlots / sizeof *rsxr::kBassLowSlots;
 
-// How many strings a slot sits beyond the low E (string 0) on the outside of the highway, 0 for a string that is not
-// outside it. Guitar: string 6 (the 7th string, next to the low E) is 1, string 7 (the 8th string) 2. Extended bass
-// (`bass`, the chart's slots follow model/slots.h): the low extras in kBassLowSlots order, so slot 4 (the low B) is 1
-// and slot 6 (the low F#) 2. The bass's high extras (slot 5, the high C) sit on the thin side, past the G, where the
-// stock rule already puts them behind it, like the guitar's high e.
+// How many strings a slot sits outside the low E, or 0. On guitar string 6 is 1 and string 7 is 2. On an extended
+// bass the low extras count in kBassLowSlots order, so slot 4 (low B) is 1 and slot 6 (low F#) 2. The high C sits on
+// the thin side, where the stock rule already puts it behind the G.
 constexpr uint32_t BelowLowE(uint32_t s, bool bass) {
     if (!bass) {
         return s >= kFirstExtra ? s - kFirstExtra + 1 : 0;
@@ -32,7 +29,7 @@ constexpr uint32_t BelowLowE(uint32_t s, bool bass) {
     return 0;
 }
 
-// The stock layer of slot `s`: the formula at 0x5325C6.
+// The stock layer of slot `s`, the formula at 0x5325C6.
 constexpr uint32_t StockLayer(uint32_t s) {
     return (s + kTailBase) * kTailStep;
 }

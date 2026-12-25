@@ -7,67 +7,53 @@
 
 struct RsxrHookTable;
 struct RsxrSetTable;
-// N1 N5 N12 N13 N18-N21 and the X_* game function references (group Core): registration.cpp.
 extern const RsxrHookTable kRsxrString7Hooks;
 
-// The per-guitar 7-string frame behind N5 (Rnd_Guitar_Update, every frame): hooks.cpp. String 6 itself is a stock
-// object of the native GuitarStrings (features/strings/strings.h); the stage-1 DLL-owned 7th string object S7 / S7G
-// (N2-N4, N6, N7, N10, N11, N14-N17) was removed in 1.0.
-//  - A guitar is driven by its build count alone (C-lite with the native publication). Without the publication at
-//    runtime (a runtime loss of the Publish group) every guitar gets the stock six-string look; the older per-song
-//    rule (S4 marked and armed a guitar) was removed.
-//  - N12/N13 put string 6 into the SNG Section.stringMask (Rsxr_String7MaskBackfill), so the stock section dimming
-//    covers it; N18-N21 and PL1 reach the native string 6 through Rsxr_String7BendTarget / Rsxr_String7Pluck.
+// N5 runs the per-guitar frame from Rnd_Guitar_Update. A guitar shows the string count it was built with. Without
+// native publication every guitar keeps the stock six-string look. N12 and N13 add strings 6 and 7 to the SNG section
+// string mask so the stock section dimming covers them.
 
-// Game functions and data, bound by Rsxr_Startup from callref/ref sites (never written); the native GuitarStrings,
-// pegs, frets and headstock model use them.
 extern "C" {
-__declspec(dllexport) extern uintptr_t g_rsxr_frame_global;  // X_DT      0x135FBFC (dt float at [[it]+0C0h])
-// Some player in 7-string mode at the last song setup (S4). Log/diagnostics only.
+__declspec(dllexport) extern uintptr_t g_rsxr_frame_global;  // X_DT 0x135FBFC, dt float at [[it]+0xC0]
+// Some player used seven strings at the last song setup. For the log.
 __declspec(dllexport) extern volatile long g_rsxr_any7;
 
-// N5 (the per-frame mid-hook, full mode). None throws.
+// N5, a Full mode mid-hook. None of these throw.
 __declspec(dllexport) void __cdecl Rsxr_GuitarFrame(uint8_t* guitar);
-// The native GuitarStrings are freed (features/strings/hooks_copies.cpp): forgets the guitar's fret and
-// headstock-model state.
+// Forgets the guitar's fret and headstock model state when its native GuitarStrings are freed.
 __declspec(dllexport) void __cdecl Rsxr_GuitarStringsFreed(void* gs);
-// PL1 (chord string 6): plucks the native string 6 (the native copy of the stock pluck). 1 = done.
+// PL1 plucks the native string 6 for a chord. Returns 1 when done.
 __declspec(dllexport) int __cdecl Rsxr_String7Pluck(void* gs, uint32_t sngFret, uint32_t fret);
-// The same for added string `string` (6 or 7; the native pluck copy checks the active count).
+// The same for string 6 or 7. The native pluck copy checks the active count.
 __declspec(dllexport) int __cdecl Rsxr_String7PluckString(void* gs, uint32_t string, uint32_t sngFret, uint32_t fret);
-// N13 (integer-only, every level of every SNG load): the stock back-fill for bit 6 of
-// Section.stringMask[level] (song = the SNG song: sections at +0F4h/+0F8h, 0x58 bytes each, mask
-// bytes at +34h + level). A no-op without string-6 notes.
+// N13 runs the stock back-fill for bits 6 and 7 of Section.stringMask[level] on every SNG load. Sections sit at +0xF4
+// and +0xF8, 0x58 bytes each, with the mask byte at +0x34 + level. Integer only.
 __declspec(dllexport) void __cdecl Rsxr_String7MaskBackfill(uint8_t* song, uint32_t level);
 // The native string 6 of this GuitarStrings, else nullptr.
 __declspec(dllexport) uint8_t* __cdecl Rsxr_String7DimTarget(void* gs);
-// N19 / N20 (light mid-hooks, integer only, no log): the native string 6 of this GuitarStrings (ghost: its ghost
-// string; the callers pass 0), else nullptr. Rsxr_String7BendTarget without the log.
+// N19 and N20, Light mode with no log. The native string 6, or its ghost, else nullptr.
 __declspec(dllexport) uint8_t* __cdecl Rsxr_String7BendObject(void* gs, uint32_t ghost);
-// N18: the native string 6 the stock string-bend call of 0x7E3700 (Rnd_GuitarString_SetBend 0x598910 from the detected
-// bend) acts on, else nullptr. kind: 0 (bend; the only one left, logs the first per song) or 1 (release, no log). The
-// arguments stay as the emulator oracle records them (tools/tests/test_midhook_cold.py).
+// N18 returns the native string 6 that the bend call of 0x7E3700 to Rnd_GuitarString_SetBend 0x598910 acts on.
+// kind 0 is a bend and logs the first per song, 1 is a release. The arguments match the emulator oracle.
 __declspec(dllexport) uint8_t* __cdecl Rsxr_String7BendTarget(void* gs, uint32_t kind, uint32_t fret,
                                                               uint32_t amountBits);
 }
 
 namespace rsxrs7 {
-using rsxr::kMaxGuitars;  // side table entries (GuitarStrings*)
-// The SNG song's section vector (begin at +F4h, end at +F8h) and the size of one section.
+using rsxr::kMaxGuitars;
 constexpr uint32_t kSongSectionsBegin = 0xF4, kSongSectionsEnd = 0xF8, kSectionSize = 0x58;
 }  // namespace rsxrs7
 
-// fix/escrebuild: the guitar object `guitar` is gone (released by the game, e.g. a clite rebuild): every per-guitar
-// state keyed by its address is dropped WITHOUT touching the object (assetload headstock slot, fret bar slot, grid
-// state). Idempotent; null is ignored. Game thread.
+// The game released a guitar object, for example in a C-lite rebuild. Drops all per-guitar state keyed by its
+// address without touching the object. Safe to repeat, and null is ignored. Game thread.
 void Rsxr_GuitarGone(void* guitar);
 
-// The per-guitar work of the other features runs from a table, the way song setup does (features/pitch/pitch.h), so
-// this feature does not include theirs. `frame` rows run every frame for a native guitar, in table order. `gone` rows
-// run when a guitar object is gone. `stringsFreed` rows run when its native GuitarStrings are freed, before `gone`.
+// Other features' per-guitar work runs from this table, so this feature does not include theirs. frame rows run
+// every frame for a native guitar. stringsFreed rows run when its GuitarStrings are freed, then gone rows when the
+// guitar is gone.
 struct RsxrGuitarFrame {
     uint8_t* guitar;
-    uint8_t* gs;    // its native GuitarStrings
+    uint8_t* gs;
     bool extended;  // an extended range guitar or bass
     bool want;      // an extended range guitar, which gets the added strings and peg
 };
@@ -81,43 +67,34 @@ struct RsxrGuitarHooks {
     size_t freed;
 };
 
-// The table (src/registry.cpp).
 extern const RsxrGuitarHooks kRsxrGuitarHooks;
-void RsxrString7_ResetLog();  // song setup: the string7 log lines may appear again
-// Whether this song's note tails use the extended bass slot layout, where slot 4 is the low B outside the low E (TL1,
-// hooks_taillayer.cpp). Set with the colours' low B (features/bass/hooks.cpp).
+void RsxrString7_ResetLog();  // at song setup, so the log lines appear again
+// Whether this song's note tails use the extended bass layout with the low B in slot 4. Set with the colors' low B.
 void RsxrString7_SetBassTails(bool on);
-// The guitar's native string 6 (Rsxr_String7DimTarget of its GuitarStrings), else nullptr.
+// The guitar's native string 6, else nullptr.
 uint8_t* RsxrString7_ObjectOf(void* guitar);
 
-// The back-fill of SNG PostProcessNotes 0x55CD30..0x55CE3D for one string bit and one level over
-// `count` sections (stride 0x58, mask byte at +34h + level): walking down from the last section, a
-// section that uses the string lights it in the section before (one step only). Returns the number
-// of sections that use the string after the back-fill; *added = the sections it lit early.
+// The back-fill of SNG PostProcessNotes 0x55CD30..0x55CE3D for one string bit and level. Walking down from the
+// last section, a section that uses the string also lights it in the section before, one step only. Returns how
+// many sections use the string afterwards, and *added holds how many were lit early.
 int RsxrString7_BackfillBit(uint8_t* sections, int count, uint32_t level, uint8_t bit, int* added);
+// How many sections have any of the bits set.
+int RsxrString7_SectionsWith(const uint8_t* sections, int count, uint32_t level, uint8_t bits);
 
-// ---- settings (settings.cpp)
-
-// [neck] string7_line.
 extern const RsxrSetTable kRsxrString7Settings;
-// The 7th string line's player setting and status row (platform/uilayout.h).
 struct RsxrUiTable;
 extern const RsxrUiTable kRsxrString7Ui;
 
-// [neck] as read at startup.
-//   string7_line=0|1         1 (default): the 7th string line on the neck (native strings, features/strings/strings.h).
-//                            0: N1 / N21 request the stock instance counts and N12 keeps string 6 out
-//                            of the SNG section mask (the sites stay patched).
+// [neck] string7_line, 1 by default, shows the extra string lines on the neck. With 0, the frame hides them and strings
+// 6 and 7 stay out of the section mask. The string instances are requested and loaded either way.
 struct RsxrString7Config {
     int string7LineRaw = 1;
-    bool string7Line = true;  // raw != 0
+    bool string7Line = true;
 };
 
-// Reads [neck] string7_line from a resolved ini path (nullptr: the default).
+// Reads [neck] string7_line from an ini path, nullptr gives the default.
 RsxrString7Config RsxrString7_ReadIni(const wchar_t* iniPath);
-// The last startup read (RsxrSet_ReadIni).
 const RsxrString7Config& RsxrString7_Config();
-// At startup, before any site is patched: the 7th string line switch (g_rsxr_string7_on) follows the last startup read.
+// Sets g_rsxr_string7_on from the last startup read, before any site is patched.
 void RsxrString7_Configure();
-// The startup log line of [neck] string7_line.
 void RsxrString7_LogConfig();

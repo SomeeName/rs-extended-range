@@ -28,10 +28,51 @@ void AssignProfile(uint8_t* guitar, uint8_t* info, unsigned count) {
     Rsxr_Mid_GIP1(c);
 }
 
-void CheckStockLoops(uint8_t* gs, uint8_t* info) {
+int LiveNative() {
+    RsxrGsStats stats = {};
+
+    RsxrGs_Stats(&stats);
+
+    return stats.native;
+}
+
+// The entry arguments of one kind, which lead to the GuitarStrings the way the game's do.
+struct UseArgs {
+    uint8_t context[0x10] = {}, session[rsxr::kSessionGuitar + 4] = {}, renderer[8] = {}, load[8] = {};
+    uint8_t *reg, *guitar, *info;
+
+    UseArgs(uint8_t* gs, uint8_t* owner, uint8_t* ownerInfo) : reg(gs), guitar(owner), info(ownerInfo) {
+        rsxrgs::UncheckedField<uint8_t*>(context, 0x0C) = session;
+        rsxrgs::UncheckedField<uint8_t*>(session, rsxr::kSessionGuitar) = guitar;
+        rsxrgs::UncheckedField<uint8_t*>(renderer, 4) = gs;
+        rsxrgs::UncheckedField<uint8_t*>(load, 4) = guitar;
+    }
+
+    int Use(uint32_t kind) {
+        switch (kind) {
+            case kGsDim:
+                return RsxrGs_Use(kind, nullptr, uint32_t(uintptr_t(context)), 0);
+            case kGsGlow:
+                return RsxrGs_Use(kind, nullptr, uint32_t(uintptr_t(renderer)), 0);
+            case kGsHeadCol:
+                return RsxrGs_Use(kind, nullptr, 0, uint32_t(uintptr_t(guitar)));
+            case kGsLoad:
+                return RsxrGs_Use(kind, reg, 0, uint32_t(uintptr_t(load)));
+            case kGsInitCol:
+                return RsxrGs_Use(kind, reg, 0, uint32_t(uintptr_t(info)));
+            default:
+                return RsxrGs_Use(kind, reg, 0, 0);
+        }
+    }
+};
+
+// Every loop of a complete GuitarStrings runs the native copy, and of an incomplete one the stock code.
+void CheckLoops(uint8_t* guitar, uint8_t* gs, uint8_t* info, int native, unsigned strings) {
+    UseArgs args(gs, guitar, info);
+
     for (unsigned kind = kGsBind; kind < kGsKinds; ++kind) {
-        CHECK_EQ(RsxrGs_Use(kind, gs, 0, 0), 0);
-        CHECK_EQ(info[rsxr::kInfoStrings], 6u);
+        CHECK_EQ(args.Use(kind), native);
+        CHECK_EQ(info[rsxr::kInfoStrings], strings);
     }
 }
 }  // namespace
@@ -57,7 +98,10 @@ TEST(strings_profile_assignment_respects_extra_allocation) {
             rsxrgs::UncheckedField<uint8_t*>(guitar, rsxr::kGuitarStrings) = gs;
             g_allocation = 0;
             g_failAt = fail;
+            const int before = LiveNative();
+
             RsxrGs_Construct(guitar, gs);
+            CHECK_EQ(LiveNative(), before + 1);
             AssignProfile(guitar, info, n);
             const unsigned want = fail < 4 ? 6u : n;
             const unsigned loaded = fail < 4 ? 6u : 8u;
@@ -65,13 +109,10 @@ TEST(strings_profile_assignment_respects_extra_allocation) {
             CHECK_EQ(info[rsxr::kInfoStrings], want);
             CHECK_EQ(info[rsxrgs::kInfoActive], want);
             CHECK_EQ(info[rsxrgs::kInfoLoaded], loaded);
-            if (fail < 4) {
-                CheckStockLoops(gs, info);
-            } else {
-                CHECK_EQ(RsxrGs_Use(kGsBind, gs, 0, 0), 1);
-            }
+            CheckLoops(guitar, gs, info, fail < 4 ? 0 : 1, want);
             CHECK_EQ(RsxrGs_MeshCount(gs), loaded);
             CHECK_EQ(RsxrGs_Use(kGsFree, gs, 0, 0), 1);
+            CHECK_EQ(LiveNative(), before);
             CHECK_EQ(RsxrGs_InfoFreeSize(info), rsxrgs::kInfoSize);
         }
     }
@@ -113,7 +154,7 @@ TEST(strings_registry_exhaustion_caps_later_profile_assignment) {
         RsxrGs_Construct(guitar, gs);
         AssignProfile(guitar, info, n);
         CHECK_EQ(info[rsxr::kInfoStrings], 6u);
-        CheckStockLoops(gs, info);
+        CheckLoops(guitar, gs, info, 0, 6);
         CHECK_EQ(RsxrGs_MeshCount(gs), 6u);
         CHECK_EQ(RsxrGs_Use(kGsFree, gs, 0, 0), 1);
         CHECK_EQ(RsxrGs_InfoFreeSize(info), rsxrgs::kStockInfoSize);
@@ -196,7 +237,7 @@ TEST(strings_without_the_ports_load_only_the_build_count) {
     rsxrtest::Restore line(g_rsxr_string7_on);
     uint8_t info[rsxrgs::kInfoSize] = {};
 
-    // The 7th string line used to add a string to a six-string guitar here. Without the ports nothing is added.
+    // Without the ports nothing adds a 7th string to a six-string guitar here.
     g_rsxr_publish_ports = 0;
     g_rsxr_string7_on = 1;
     info[rsxr::kInfoStrings] = 6;

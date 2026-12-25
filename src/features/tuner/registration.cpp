@@ -5,11 +5,11 @@
 #include "model/groups.h"
 #include <iterator>
 
-// The tuner's hooks, looked up by src/registry.cpp (Rsxr_FindHook) and written by the main batch.
+// The tuner's hooks, looked up by src/registry.cpp.
 
 extern "C" {
 #define RSXR_TS8_DECL(ID, IDX) void Rsxr_Mid_##ID(RsxrMid::Context&);
-RSXR_TU8S_SPECS(RSXR_TS8_DECL)  // hooks_entries.cpp
+RSXR_TU8S_SPECS(RSXR_TS8_DECL)
 #undef RSXR_TS8_DECL
 void Rsxr_Mid_TU8H(RsxrMid::Context&);
 void Rsxr_Mid_TU8C(RsxrMid::Context&);
@@ -19,20 +19,17 @@ void Rsxr_Mid_TU8INIT(RsxrMid::Context&);
 void Rsxr_Mid_TU8FREE(RsxrMid::Context&);
 void Rsxr_Mid_AT(RsxrMid::Context&);
 extern uintptr_t g_rsxr_resume_TU8FREE;
-void Rsxr_Mid_TF1(RsxrMid::Context&);  // hooks_camera.cpp
+void Rsxr_Mid_TF1(RsxrMid::Context&);
 void Rsxr_Mid_TF2(RsxrMid::Context&);
 extern uintptr_t g_rsxr_resume_TF1;
 }
 
-// A native-session row: written only with the native tuner and its prerequisites (Rsxr_ShouldPatch).
-// clang-format off
-// clang-format on
+// Written only when the native tuner and its prerequisites are on.
 #define RSXR_TS8_ROW(ID, IDX) Rsxr_Mid(#ID, &Rsxr_Mid_##ID).Gate(kRsxrGateTuner),
 #define RSXR_TS8_MID(ID) Rsxr_Mid(#ID, &Rsxr_Mid_##ID).Gate(kRsxrGateTuner),
 
 namespace {
-// The native 8-slot tuner session (group Tuner): GuitarStrings readers, the grown session, the method copies
-// (tools/gen_tuner8s.py) and the mid-hooks in the uncopied methods.
+// The native tuner session, group Tuner.
 const RsxrHook kSessionHooks[] = {Rsxr_Mid("TU8H", &Rsxr_Mid_TU8H).Gate(kRsxrGateTuner),
                                   Rsxr_Mid("TU8C", &Rsxr_Mid_TU8C).Gate(kRsxrGateTuner),
                                   Rsxr_Mid("TU8A", &Rsxr_Mid_TU8A).Gate(kRsxrGateTuner),
@@ -40,12 +37,12 @@ const RsxrHook kSessionHooks[] = {Rsxr_Mid("TU8H", &Rsxr_Mid_TU8H).Gate(kRsxrGat
                                   Rsxr_Site("TU8ALLOC").Gate(kRsxrGateTuner),
                                   Rsxr_Mid("TU8INIT", &Rsxr_Mid_TU8INIT).Gate(kRsxrGateTuner),
                                   Rsxr_Mid("TU8FREE", &Rsxr_Mid_TU8FREE, &g_rsxr_resume_TU8FREE).Gate(kRsxrGateTuner),
-                                  RSXR_TU8S_SPECS(RSXR_TS8_ROW)  // TS8SEL ... TS8HNT
-                                  RSXR_TS8_MID(TS8F1) RSXR_TS8_MID(TS8F2) RSXR_TS8_MID(TS8F3) RSXR_TS8_MID(TS8RS)
-                                      RSXR_TS8_MID(TS8DT) RSXR_TS8_MID(TS8WR) RSXR_TS8_MID(TS8SN1) RSXR_TS8_MID(TS8SN2)
-                                          RSXR_TS8_MID(TS8PA) RSXR_TS8_MID(TS8PZ)};
+                                  RSXR_TU8S_SPECS(RSXR_TS8_ROW) RSXR_TS8_MID(TS8F1) RSXR_TS8_MID(TS8F2)
+                                      RSXR_TS8_MID(TS8F3) RSXR_TS8_MID(TS8RS) RSXR_TS8_MID(TS8DT) RSXR_TS8_MID(TS8WR)
+                                          RSXR_TS8_MID(TS8SN1) RSXR_TS8_MID(TS8SN2) RSXR_TS8_MID(TS8PA)
+                                              RSXR_TS8_MID(TS8PZ)};
 
-// The shared tuner hooks and the tuning names with their refs (group Core, as before the move).
+// The shared tuner hooks and the tuning names, group Core.
 const RsxrHook kCoreHooks[] = {
     Rsxr_Ref("X_TMGR", &g_rsxr_tuner_mgr),
     Rsxr_Ref("X_GETDET", &g_rsxr_fn_getdet),
@@ -71,15 +68,22 @@ const RsxrHook kCoreHooks[] = {
     Rsxr_Mid("TF2", &Rsxr_Mid_TF2),
 };
 
-// The tuning filter's extended entries (group TuningFilter, issue #620): TFLL appends them with the game's own vector
-// calls X_VSTRINS / X_VINTGROW, TFLM answers the per-song check for their ids. The refs are gated so that they belong
-// to this group and not to the core: when another program has changed one of these places, only the extra filter
-// entries are lost (the stock entries stay).
+// Extended entries of the tuning filter, issue #620. TFLL adds them with the game's own vector calls and TFLM checks
+// a song against them. The refs belong to this group, so if another program changed one of these places only our
+// extra entries are lost.
 const RsxrHook kFilterHooks[] = {
     Rsxr_Ref("X_VSTRINS", &g_rsxr_fn_vstrins).Gate(kRsxrGateTuningFilter),
     Rsxr_Ref("X_VINTGROW", &g_rsxr_fn_vintgrow).Gate(kRsxrGateTuningFilter),
     Rsxr_Mid("TFLL", &Rsxr_Mid_TFLL).Gate(kRsxrGateTuningFilter),
     Rsxr_Mid("TFLM", &Rsxr_Mid_TFLM, &g_rsxr_resume_TFLM).Gate(kRsxrGateTuningFilter),
+};
+
+// The string count in the arrangement labels, issue #692.
+const RsxrHook kLabelHooks[] = {
+    Rsxr_Ref("X_TNUUID", &g_rsxr_fn_tnuuid).Gate(kRsxrGateArrangementLabels),
+    Rsxr_Mid("LBREC", &Rsxr_Mid_LBREC).Gate(kRsxrGateArrangementLabels),
+    Rsxr_Mid("LBSA", &Rsxr_Mid_LBSA).Gate(kRsxrGateArrangementLabels),
+    Rsxr_Mid("LBNSP", &Rsxr_Mid_LBNSP).Gate(kRsxrGateArrangementLabels),
 };
 }  // namespace
 
@@ -90,3 +94,5 @@ extern const RsxrHookTable kRsxrTunerHooks = {Rsxr_Group(RsxrFeature::Tuner), kS
 extern const RsxrHookTable kRsxrTunerCoreHooks = {Rsxr_Group(RsxrFeature::Core), kCoreHooks, std::size(kCoreHooks)};
 extern const RsxrHookTable kRsxrTunerFilterHooks = {Rsxr_Group(RsxrFeature::TuningFilter), kFilterHooks,
                                                     std::size(kFilterHooks)};
+extern const RsxrHookTable kRsxrTunerLabelHooks = {Rsxr_Group(RsxrFeature::ArrangementLabels), kLabelHooks,
+                                                   std::size(kLabelHooks)};

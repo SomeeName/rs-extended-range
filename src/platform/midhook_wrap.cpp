@@ -1,5 +1,5 @@
-// The Wrap placement's entry (ARCHITECTURE.md section 14 "Wrap placement"): the callee runs as a subroutine on copies
-// of its stack arguments between an optional before and an after callback, so both see the caller's own arguments.
+// The Wrap placement's entry (ARCHITECTURE.md section 14). The callee runs as a subroutine on copies of its stack
+// arguments between an optional before and after callback, so both see the caller's arguments.
 #include "platform/midhook.h"
 #include "platform/midhook_emit.h"
 
@@ -22,7 +22,7 @@ extern "C" size_t __cdecl RsxrMid_BuildWrap(uint8_t* out, size_t capacity, uintp
     w.LeaEsp(-int32_t(locals));
     w.Callback(before, thunk);
 
-    // The copies, last argument first: every push moves ESP by 4, so the same displacement reaches the next one.
+    // Copy the arguments, last first. Every push moves ESP by 4, so the same displacement reaches the next one.
     for (uint32_t i = 0; i < args; ++i) {
         w.PushStackDword(locals + 16 + 4 * args);
     }

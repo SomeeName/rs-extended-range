@@ -402,7 +402,7 @@ for sid, (string_reg, (base_reg, base), join) in BEND_SITES.items():
             for v, m in itertools.product(STRINGS, MODES)
         ],
     )
-# BD1 leaves through the target for a string-6 mode other than 0, BD2-BD4 only for strings above 6.
+# BD1 leaves through the target for a string 6 or 7 with a mode other than 0, BD2-BD4 only for strings above 7.
 
 # ---- D5: gem position log of strings 0 and 6 (diagnostics); replays `fld [ebx+14h]; mov eax,[esp+10h]` ------
 GEM = D + 0x4800

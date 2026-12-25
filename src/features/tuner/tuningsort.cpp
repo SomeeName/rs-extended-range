@@ -63,10 +63,10 @@ std::string SortKey(uint32_t packed, const std::string& stockKey) {
 }
 
 namespace {
-// Common extended tunings, one or two per kind (keep it short: the game's list shows nine rows at a time). Append
-// only: a row's position is its filter id.
-constexpr int kStd = 0;    // B Standard (7 and 5/6 strings) and F# Standard (8 strings): no offset
-constexpr int kTone = -2;  // a whole step down: A Standard, E Standard 8Str, the drop of the lowest string
+// Common extended tunings, one or two per kind. Keep the list short, because the game shows nine rows at a time.
+// Append only, because a row's position is its filter id.
+constexpr int kStd = 0;    // B Standard, or F# Standard on 8 strings
+constexpr int kTone = -2;  // a whole step down
 constexpr FilterEntry kFilters[] = {
     {kSortSeven, {kStd, kStd, kStd, kStd, kStd, kStd, kStd, 0}},             // B Standard 7Str
     {kSortSeven, {kStd, kStd, kStd, kStd, kStd, kStd, kTone, 0}},            // Drop A 7Str

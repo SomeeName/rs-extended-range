@@ -2,6 +2,7 @@
 #include "platform/config.h"
 #include "platform/log.h"
 #include <windows.h>
+#include <algorithm>
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
@@ -14,12 +15,10 @@ namespace {
 using T = RsxrSetType;
 using W = RsxrSetWhen;
 
-// The registered tables (RsxrSet_Register), in their order.
 const RsxrSetTable* const* g_tables = nullptr;
 int g_tableCount = 0;
 
-// Every table's rows in the registered order, and their state. Built at the first use after RsxrSet_Register (the
-// tables are constant).
+// All rows and their state, built on the first use after RsxrSet_Register.
 struct Flat {
     std::vector<const RsxrSetDef*> defs;
     std::vector<RsxrSetState> state;
@@ -29,8 +28,7 @@ Flat& All() {
     static Flat flat;
     static std::once_flag built;
 
-    // The list registers itself in a static initializer of another file. A call that runs before that initializer sees
-    // no keys, and the rows are still collected on the first call after it.
+    // The list registers itself in another file's static initializer. Rows are collected on the first call after it.
     if (g_tables) {
         std::call_once(built, [] {
             for (int t = 0; t < g_tableCount; ++t) {
@@ -137,8 +135,7 @@ bool InRange(const RsxrSetDef& d, double v) {
     return v >= double(d.lo) - 1e-6 && v <= double(d.hi) + 1e-6;
 }
 
-// Checks a text value of n characters: shorter than kRsxrSetTextMax, at most d.hi characters when hi is set, and
-// printable ASCII only.
+// A text value must be shorter than kRsxrSetTextMax, at most d.hi characters when set, and printable ASCII.
 bool TextFits(const RsxrSetDef& d, const char* s, size_t n) {
     if (n >= size_t(kRsxrSetTextMax) || (d.hi > 0 && double(n) > double(d.hi))) {
         return false;
@@ -153,7 +150,7 @@ bool TextFits(const RsxrSetDef& d, const char* s, size_t n) {
     return true;
 }
 
-// Ini-text -> value (strict: the whole text, in range). False: out untouched.
+// Parses ini text strictly. On false, out is untouched.
 bool Parse(const RsxrSetDef& d, const char* text, RsxrSetValue* out) {
     RsxrSetValue v{};
 
@@ -229,7 +226,7 @@ bool Valid(const RsxrSetDef& d, const RsxrSetValue& v) {
             return std::isfinite(v.f[0]) && InRange(d, v.f[0]);
         case T::Rgb:
             return v.rgb <= 0xFFFFFF;
-        case T::Text: {  // the same bounds as Parse(Text): terminated, ASCII, max length (d.hi)
+        case T::Text: {  // the same bounds as Parse
             const void* z = std::memchr(v.text, 0, sizeof v.text);
             if (!z) {
                 return false;
@@ -252,8 +249,7 @@ RsxrSetValue Default(const RsxrSetDef& d) {
     return v;
 }
 
-// Every character outside printable ASCII becomes 0x01, which no type accepts (Text allows 0x20..0x7E only), so a
-// value with such a character is rejected instead of read with a stand-in character.
+// Non-ASCII characters become 0x01, which no type accepts, so such a value is rejected.
 std::string Narrow(const std::wstring& w) {
     std::string s;
 
@@ -264,8 +260,7 @@ std::string Narrow(const std::wstring& w) {
     return s;
 }
 
-// The ini's text of a key ("" = missing), and whether it was there. *cut: longer than kRsxrIniValueMax, so its text is
-// only a prefix and must not pass as the value (RsxrConfig_ReadInt rejects it the same way).
+// The ini text of a key and whether it exists. *cut means it was longer than kRsxrIniValueMax and is rejected.
 bool ReadIni(const RsxrSetDef& d, const wchar_t* ini, std::string* out, bool* cut) {
     std::wstring w;
     if (!RsxrConfig_ReadPresent(d.section, d.key, ini, &w, cut)) {
@@ -298,11 +293,13 @@ const char* IntReason(const char* text, bool cut) {
     return "is out of range";
 }
 
-// The value of a Bool / Int row whose ini text did not parse or is out of range: 0 (off) until fixed, or the row's
-// default when 0 is not allowed.
+// The value used for a bad Bool / Int ini value. 0 (off), or the default when 0 is not allowed.
 RsxrSetValue BadIntValue(const RsxrSetDef& d) {
     return InRange(d, 0.0) ? RsxrSetValue{} : Default(d);
 }
+
+// The rows whose bad value a feature's own read logged already. RsxrSet_InitFromIni does not log them again.
+std::vector<const RsxrSetDef*> g_badLogged;
 
 // Logs an ini value of a Bool / Int row that did not parse or is out of the row's range, and the value used instead.
 void LogBadInt(const RsxrSetDef& d, const char* text, bool cut, int used) {
@@ -324,8 +321,8 @@ std::wstring ErrorText(DWORD e) {
     return buf;
 }
 
-// Runs every table's read with a resolved ini path (RsxrConfig_ResolveIniPath). An empty path is invalid: it is logged
-// and every table gets its defaults. Returns whether the file exists.
+// Runs every table's read with a resolved ini path. An empty path is logged and gives defaults. True if the file
+// exists.
 bool ReadTables(const std::wstring& path) {
     const DWORD attr = path.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(path.c_str());
     const bool found = attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY);
@@ -427,6 +424,7 @@ int RsxrSet_ReadTableInt(const RsxrSetTable& t, const char* id, const wchar_t* i
         if (ReadIni(d, iniPath, &text, &cut) && (cut || !Parse(d, text.c_str(), &v))) {
             v = BadIntValue(d);
             LogBadInt(d, text.c_str(), cut, v.i);
+            g_badLogged.push_back(&d);
         }
 
         return v.i;
@@ -440,7 +438,6 @@ int RsxrSet_ReadTableInt(const RsxrSetTable& t, const char* id, const wchar_t* i
 bool RsxrSet_ParseTableFloat(const RsxrSetTable& t, const char* id, const wchar_t* text, float* out) {
     *out = 0.0f;
 
-    // Row ids are unique, so the first row with this id is the only candidate.
     const int i = FindTableRow(t, id);
     if (i < 0 || t.defs[i].type != T::Float) {
         return false;
@@ -474,8 +471,7 @@ bool RsxrSet_ParseTableFloat(const RsxrSetTable& t, const char* id, const wchar_
 bool RsxrSet_InitFromIni(const wchar_t* iniPath) {
     RsxrSet_ResetToDefaults();
     const std::wstring path = RsxrConfig_ResolveIniPath(iniPath);
-    // Every feature's own startup read: the same validation and the same defaults as the game uses
-    // (RsxrSetDef::startup). It logs an invalid path and hands every table its defaults.
+    // Every feature's own startup read, with the same validation and defaults as in game.
     const bool found = ReadTables(path);
 
     if (path.empty()) {
@@ -495,9 +491,11 @@ bool RsxrSet_InitFromIni(const wchar_t* iniPath) {
 
         if (s.fromIni && (cut || !Parse(d, text.c_str(), &v))) {
             if (d.type == T::Bool || d.type == T::Int) {
-                // The same value as the feature's own read (RsxrSet_ReadTableInt).
                 v = BadIntValue(d);
-                LogBadInt(d, text.c_str(), cut, v.i);
+
+                if (std::find(g_badLogged.begin(), g_badLogged.end(), &d) == g_badLogged.end()) {
+                    LogBadInt(d, text.c_str(), cut, v.i);
+                }
             } else {
                 v = Default(d);
             }
@@ -508,6 +506,8 @@ bool RsxrSet_InitFromIni(const wchar_t* iniPath) {
         }
         s.value = s.running = s.saved = v;
     }
+
+    g_badLogged.clear();
 
     return found;
 }

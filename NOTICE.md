@@ -8,9 +8,10 @@ for those parts:
                                    rsxr_headstock.LICENSE.md)
   - third_party/imgui/LICENSE.txt (Dear ImGui)
 
-This project ships no Ubisoft assets. The seven-peg headstock model and the
-seven-row chord diagrams are built or patched at runtime from the user's own
-Rocksmith 2014 installation. Generated files contain data from that
+This project ships no Ubisoft assets. The headstock models for
+extended-range guitars and basses and the chord diagrams with seven and eight
+rows are built or patched at runtime from the user's own Rocksmith 2014
+installation. Generated files contain data from that
 installation and must not be redistributed.
 
 Rocksmith is a trademark of Ubisoft. This project is not affiliated with or

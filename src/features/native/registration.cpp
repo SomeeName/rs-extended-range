@@ -1,4 +1,4 @@
-// The native chart hooks (native.h), looked up by src/registry.cpp (Rsxr_FindHook) and written by the main batch.
+// The native chart hooks, looked up by src/registry.cpp.
 #include "features/native/native.h"
 #include "model/groups.h"
 #include <iterator>

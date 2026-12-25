@@ -5,7 +5,7 @@
 struct RsxrFreezeCompletion {
     HANDLE done = nullptr;
     volatile LONG busy = 0, submitted = 0, completed = 0;
-    void (*hook)() = nullptr;  // tests: pause between signalling completion and publishing idle
+    void (*hook)() = nullptr;  // tests pause here between signaling completion and publishing idle
 
     LONG Start();
     void Publish(LONG generation);

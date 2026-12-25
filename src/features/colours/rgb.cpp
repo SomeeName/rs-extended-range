@@ -1,4 +1,4 @@
-// Colour channels: float channels, recolouring a ramp line (the 0xRRGGBB text parser is platform/config.h).
+// Converts colors to float channels and recolors ramp lines. The RRGGBB text parser is in platform/config.h.
 #include "features/colours/colours.h"
 
 void Rsxr_RgbToFloats(uint32_t rgb, float out[3]) {

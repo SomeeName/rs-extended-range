@@ -1,4 +1,4 @@
-// model/instrument.h and model/slots.h: the instrument predicates and string counts every feature shares.
+// Instrument predicates and string counts shared by every feature.
 #include "model/instrument.h"
 #include "model/slots.h"
 #include "model/tuning.h"
@@ -6,7 +6,6 @@
 #include <cstring>
 #include <iterator>
 
-// Catches: a bass check that also matches guitar (0/1) or another instrument code.
 TEST(model_is_bass_kind_matches_only_the_bass_code) {
     for (int kind : {-1, 0, 1, 3, 255}) {
         CHECK(!rsxr::IsBassKind(kind));
@@ -15,7 +14,7 @@ TEST(model_is_bass_kind_matches_only_the_bass_code) {
     CHECK(rsxr::IsBassKind(rsxr::kKindBass));
 }
 
-// Catches: a stock (6-string guitar / 4-string bass) or an unsupported count taken for an extended instrument.
+// Stock counts and unsupported counts are not extended instruments.
 TEST(model_extended_string_counts) {
     struct Row {
         unsigned count;
@@ -31,7 +30,6 @@ TEST(model_extended_string_counts) {
     }
 }
 
-// Catches: GuitarInfo reading the wrong offset, or dereferencing a null guitar.
 TEST(model_guitar_info_reads_the_info_pointer) {
     uint8_t info[0x10] = {};
     uint8_t guitar[0x40] = {};
@@ -44,8 +42,7 @@ TEST(model_guitar_info_reads_the_info_pointer) {
     CHECK(rsxr::GuitarInfo(guitar) == nullptr);
 }
 
-// Catches: the bass neighbour table pointing an extended string at a missing stock string (>= 4) or a stock string
-// away from itself; the low strings (B, F#) must sit next to the E, the high ones (C, F) next to the G.
+// Each extended bass string sits next to a stock string. B and F# next to the E, C and F next to the G.
 TEST(model_bass_neighbour_table) {
     for (unsigned s = 0; s < rsxr::kStockBassStrings; ++s) {
         CHECK_EQ(static_cast<unsigned>(rsxr::kBassNeighbour[s]), s);
@@ -58,7 +55,7 @@ TEST(model_bass_neighbour_table) {
     CHECK_EQ(sizeof rsxr::kBassNeighbour, size_t{rsxr::kBassTuningSlots});
 }
 
-// Catches: swapped bass / guitar limits, and GuitarStrings accepting a corrupt tuning size (0, 9, a bass count).
+// Bass and guitar limits are not swapped, and GuitarStrings rejects corrupt tuning sizes.
 TEST(model_slot_limits_and_guitar_strings) {
     CHECK_EQ(rsxr::MaxSlots(false), 8u);
     CHECK_EQ(rsxr::MaxSlots(true), 6u);
@@ -73,7 +70,7 @@ TEST(model_slot_limits_and_guitar_strings) {
     }
 }
 
-// Catches: a clamp that uses the other instrument's limits or lets a count outside them through.
+// The clamp uses the limits of the right instrument.
 TEST(model_clamp_strings) {
     const unsigned counts[] = {0, 3, 4, 5, 6, 7, 8, 9, 255};
     const unsigned bass[] = {4, 4, 4, 5, 6, 6, 6, 6, 6};
@@ -85,7 +82,7 @@ TEST(model_clamp_strings) {
     }
 }
 
-// Catches: a NativeIndex that is not the inverse of NativeSlot, or that accepts a slot the string count does not use.
+// NativeIndex is the inverse of NativeSlot and rejects slots the string count does not use.
 TEST(model_native_index_inverts_native_slot) {
     for (int bass = 0; bass < 2; ++bass) {
         for (int count = 0; count <= 9; ++count) {
@@ -107,22 +104,20 @@ TEST(model_native_index_inverts_native_slot) {
     CHECK_EQ(rsxr::NativeIndex(true, 5, 4), 0);
 }
 
-// Catches: an open-MIDI table edit that breaks the extended strings (guitar low B / F#, bass low B / high C), whose
-// pitches are a fourth below / above their neighbours.
+// Extended open strings sit a fourth below or above their neighbors.
 TEST(model_open_midi_of_the_extended_strings) {
     CHECK_EQ(rsxr::kGuitarOpenMidi[6], rsxr::kGuitarOpenMidi[0] - 5);
     CHECK_EQ(rsxr::kGuitarOpenMidi[7], rsxr::kGuitarOpenMidi[6] - 5);
     CHECK_EQ(rsxr::kBassOpenMidi[4], rsxr::kBassOpenMidi[0] - 5);
     CHECK_EQ(rsxr::kBassOpenMidi[5], rsxr::kBassOpenMidi[3] + 5);
-    CHECK_EQ(rsxr::kGuitarOpenMidi[8], rsxr::kGuitarOpenMidi[7] - 5);  // C#1
-    CHECK_EQ(rsxr::kGuitarOpenMidi[9], rsxr::kGuitarOpenMidi[8] - 5);  // G#0
-    CHECK_EQ(rsxr::kBassOpenMidi[6], rsxr::kBassOpenMidi[4] - 5);      // F#0
-    CHECK_EQ(rsxr::kBassOpenMidi[7], rsxr::kBassOpenMidi[5] + 5);      // F3
+    CHECK_EQ(rsxr::kGuitarOpenMidi[8], rsxr::kGuitarOpenMidi[7] - 5);
+    CHECK_EQ(rsxr::kGuitarOpenMidi[9], rsxr::kGuitarOpenMidi[8] - 5);
+    CHECK_EQ(rsxr::kBassOpenMidi[6], rsxr::kBassOpenMidi[4] - 5);
+    CHECK_EQ(rsxr::kBassOpenMidi[7], rsxr::kBassOpenMidi[5] + 5);
 }
 
-// Catches: a slot order that puts a string out of pitch order. For every count the tuning tables describe, the
-// strings counted from the thickest must rise in pitch, use each slot below the count once, and keep the stock
-// strings in their stock slots.
+// For every count, strings counted from the thickest rise in pitch, use each slot below the count once and
+// keep the stock strings in their stock slots.
 TEST(model_slot_order_follows_the_pitch) {
     for (int bass = 0; bass < 2; ++bass) {
         const int* open = bass ? rsxr::kBassOpenMidi : rsxr::kGuitarOpenMidi;
@@ -150,9 +145,9 @@ TEST(model_slot_order_follows_the_pitch) {
         CHECK_EQ(rsxr::SlotOrder(bass != 0, stock - 1, 0), -1);
     }
 
-    CHECK_EQ(rsxr::SlotOrder(false, 10, 0), 9);  // G#0
-    CHECK_EQ(rsxr::SlotOrder(false, 10, 3), 6);  // B1
-    CHECK_EQ(rsxr::SlotOrder(true, 8, 0), 6);    // F#0
-    CHECK_EQ(rsxr::SlotOrder(true, 8, 7), 7);    // F3
-    CHECK_EQ(rsxr::SlotOrder(true, 7, 6), 5);    // C3
+    CHECK_EQ(rsxr::SlotOrder(false, 10, 0), 9);
+    CHECK_EQ(rsxr::SlotOrder(false, 10, 3), 6);
+    CHECK_EQ(rsxr::SlotOrder(true, 8, 0), 6);
+    CHECK_EQ(rsxr::SlotOrder(true, 8, 7), 7);
+    CHECK_EQ(rsxr::SlotOrder(true, 7, 6), 5);
 }

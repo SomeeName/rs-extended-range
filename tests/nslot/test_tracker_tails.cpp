@@ -36,15 +36,15 @@ TEST(fold_tails_ands_each_sounding_test_and_keeps_the_last) {
     uint8_t last = 0x5A;
 
     CHECK_EQ(rsxrtrack::FoldTails(e.ev, 0x800, false, false, 1, &last), 1);
-    CHECK_EQ(last, 0x5A);  // nothing sounds: unchanged
+    CHECK_EQ(last, 0x5A);
     e.Set(0, 35, 0x800);
     e.Set(1, 30, 0);
     CHECK_EQ(rsxrtrack::FoldTails(e.ev, 0x800, false, false, 1, &last), 0);
     CHECK_EQ(last, 0);
-    CHECK_EQ(rsxrtrack::FoldTails(e.ev, 0x800, false, true, 1, &last), 0);  // "none": string 6 slides
+    CHECK_EQ(rsxrtrack::FoldTails(e.ev, 0x800, false, true, 1, &last), 0);  // "none" means string 6 slides
     CHECK_EQ(last, 1);
     e.Set(0, 35, 0x1010);
-    CHECK_EQ(rsxrtrack::FoldTails(e.ev, 0x10, true, false, 1, &last), 0);  // byte mask: string 7 has no tremolo
+    CHECK_EQ(rsxrtrack::FoldTails(e.ev, 0x10, true, false, 1, &last), 0);  // byte mask, string 7 has no tremolo
 }
 
 TEST(extreme_slide_continues_the_min_max_rule) {

@@ -28,7 +28,7 @@ void TimelineAfter(RsxrMid::Context& c, bool automatic) {
 }
 }  // namespace
 
-// 0x56774C: EAX = Attributes.Tones collection, [EBP+0Ch] = parent arrangement, [EBP-3A0h] = UUID.
+// 0x56774C: EAX = Attributes.Tones collection, [EBP+0x0C] = parent arrangement, [EBP-0x3A0] = UUID.
 extern "C" __declspec(dllexport) void Rsxr_Mid_ToneLoad(RsxrMid::Context& c) {
     rsxrtones::Identity id;
     const RsxrMid::GameFcw fcw(c);

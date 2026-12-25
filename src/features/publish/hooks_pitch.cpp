@@ -1,6 +1,4 @@
-// The three guarded pitch readers (PUBNL PUBAN PUBAC): native copies built from tools/gen_publish_pitch.py, chosen per
-// call by RsxrPublishPitch_Target (entry mid-hooks in hooks_entries.cpp), the chord tail their copy calls, the expected
-// pitch over the tail the PUBAN copy calls, and the standard-zero expected-pitch sites PUBZ0-PUBZ6.
+// The guarded pitch readers PUBNL, PUBAN and PUBAC as native copies, their call-ins, and the PUBZ0-PUBZ6 sites.
 #include "features/nslot/nslot.h"
 #include "features/pitch/pitch.h"
 #include "features/publish/hooks.h"
@@ -52,9 +50,8 @@ struct PitchSpec {
 using rsxrpubhooks::Pair;
 using rsxrpubhooks::UncheckedRead;
 
-// The detector of a pitch reader's object: a matcher (kind 0) holds it at +4; for a tracker (PUBAN, PUBAC) it is
-// +4 of the detect-input object at tracker+4C19Ch, as the game reads it (CONFIRMED 0x875430: the tuning at
-// [[tracker+4C19Ch]+4]+134Ch). That object holds the matcher at +8 (hooks.cpp, Matcher).
+// The detector of a pitch reader's object. A matcher holds it at +4. A tracker holds it at +4 of the detect-input
+// object at tracker+0x4C19C, CONFIRMED at 0x875430. That object holds the matcher at +8.
 uint8_t* Detector(uint8_t* object, unsigned kind) {
     if (!object) {
         return nullptr;
@@ -90,9 +87,8 @@ void Relative(unsigned char* p, uintptr_t target) {
     std::memcpy(p, &r, 4);
 }
 
-// The expected pitch 0x873F80 computes, over an eight-entry tuning (ECX = the int16 tuning, EDX = instrument, ESI =
-// string, [esp+4] = fret; plain ret, the caller pops the fret): EAX = the pitch, EDX = instrument - 2 as the stock
-// cases leave it, ECX / ESI kept; a null tuning gives 0 with EDX kept. Answered for the callee (Before placement).
+// The expected pitch 0x873F80 computes, over an eight-entry tuning. ECX is the tuning, EDX the instrument, ESI the
+// string, [esp+4] the fret. Returns EAX = pitch and EDX = instrument - 2 as stock does. A null tuning gives 0.
 void TailPitch(RsxrMid::Context& c, const int16_t* tuning8) {
     if (!tuning8) {
         RsxrMid::Return(c, 0);
@@ -105,28 +101,20 @@ void TailPitch(RsxrMid::Context& c, const int16_t* tuning8) {
     RsxrMid::Return(c, rsxrp::ExpectedPitch8(tuning8, instrument, c.esi, RsxrMid::Dword(c.esp + 4)));
 }
 
-// The PUBAN copy's call (light; prepared once, lives with the copies).
 RsxrMid::Hook g_tailPitchCall;
 }  // namespace
 
 extern "C" {
-// The PUBAN copy's call of the expected pitch (0x8754AA's call of 0x873F80 in the stock function, the copy passes the
-// detector's tuning8 tail +13B8h in ECX): every string over the tail. Light (per analysed mistake, integer only). It
-// replaced the hand-written Rsxr_Pitch_Raw8 (frozen at 72da588, tools/tests/test_midhook_asm_sites2.py).
+// The PUBAN copy's call of 0x873F80, which passes the detector's tuning8 tail +0x13B8 in ECX. Light.
 __declspec(dllexport) void __cdecl Rsxr_Mid_PubTailPitch(RsxrMid::Context& c) {
     TailPitch(c, RsxrMid::Ptr<const int16_t>(c.ecx));
 }
 
-// PUBZ0-PUBZ6: the calls (PUBZ0, PUBZ4-6: call sites, Before placement) and tail jumps (PUBZ1-3: jmp sites at
-// `jmp 873F80h`, the replay is the relocated jmp) of 0x873F80 with the standard (zero) tuning 0x1199D2C in ECX; at
-// every one [esp] is the caller's return address and [esp+4] the fret. With the publication ports, guitar strings 6/7
-// get the expected pitch over the all-zero eight-entry tuning g_rsxr_publish_zero8 (stock: base -1 past the six-entry
-// table); everything else runs the stock function (with S1). ECX keeps the caller's tuning pointer, as the stock callee
-// does (the old stub left g_rsxr_publish_zero8 in it). CONFIRMED dead at every caller (disassembly of the 7
-// continuations): PUBZ0 `add esp,4; pop esi; pop ebp; ret`; PUBZ1-3 are the three tail jumps of 0x48DC00, whose only
-// caller 0x77EA61 continues `cdq; mov [edi],eax; ...; ret` without reading ECX; PUBZ4 `mov ecx,[ebp+8]`; PUBZ5 `pop
-// ecx` before its `ret`; PUBZ6 `lea ecx,[ebp-0Ch]` before any read. Light: integer only. Converted from the naked stub
-// Rsxr_Publish_ZeroRaw (frozen at 72da588, tools/tests/test_midhook_asm_sites2.py); its flags were dead at the return.
+// PUBZ0-PUBZ6 are the calls and tail jumps of 0x873F80 with the all-zero standard tuning 0x1199D2C in ECX. At each
+// one [esp] is the return address and [esp+4] the fret. With the ports, guitar strings 6/7 get the pitch over the
+// eight-entry zero tuning g_rsxr_publish_zero8, and everything else runs the stock function. ECX keeps the caller's
+// pointer. CONFIRMED dead at all 7 continuations. PUBZ0 returns, PUBZ1-3 are tail jumps of 0x48DC00 whose caller
+// 0x77EA61 never reads ECX, PUBZ4 and PUBZ6 rewrite ECX, and PUBZ5 pops it. Light, integer only.
 __declspec(dllexport) uintptr_t g_rsxr_target_PUBZ0 = 0, g_rsxr_target_PUBZ4 = 0, g_rsxr_target_PUBZ5 = 0,
                                 g_rsxr_target_PUBZ6 = 0;
 
@@ -162,9 +150,8 @@ uintptr_t TailPitchEntry(const unsigned char* call) {
 }  // namespace
 
 bool RsxrPublishPitch_BuildCopies() {
-    // Dedicated builder: variable-length stack/branch edits and the 3KB note matcher cannot use fncopy's 800h
-    // temporary buffer. The stock bytes are checked against the hash, then the copy is assembled from them and our
-    // bytes.
+    // Dedicated builder, because the stack and branch edits vary in length and the 3 KB matcher does not fit fncopy's
+    // 0x800 buffer. The stock bytes are checked against the hash first.
     static_assert(std::size(kPitchSpecs) == std::size(pairs), "one copy pair per pitch reader");
 
     for (size_t k = 0; k < std::size(kPitchSpecs); ++k) {

@@ -3,55 +3,40 @@
 
 struct RsxrHookTable;
 struct RsxrSetTable;
-// The chord loops over eight strings (group Chords): the CL* sites (registration.cpp).
+// The CL* sites that run the chord loops over eight strings.
 extern const RsxrHookTable kRsxrChordHooks;
-// The chord frame's string-axis span (B1 and the B2 stub of hooks_stubs.cpp, group Core).
+// B1 and the B2 stub that scale a chord frame over the extra strings.
 extern const RsxrHookTable kRsxrChordFrameHooks;
 
-// Chords with the 7th string: what is left outside the native N-slot chord path (features/nslot/nslot.h).
-// Detection, the tracker, gems, open-string bars, tails, finger numbers, next-note targets and section masks all
-// run through the game's own chord code over the T8/C8 records; this module only keeps
-//  - the 7-string arrangement state (S4) and string 6's pitch for C++ users (N15),
-//  - the chord frame's string-axis span (B1/B2): the frame model has a fixed six-string height and no
-//    game data decides it (docs/ARCHITECTURE.md), so a frame of a chord that uses
-//    string 6 is scaled to enclose the 7th lane,
-//  - the CL* sites: the stock chord loops over eight strings.
-// Glue: hooks.cpp (song state, chord frame B1/B2), hooks_cl.cpp (the CL*
-// mid-hooks), hooks_loops.cpp (their string objects), hooks_frames.cpp (the B1 mid-hook), registration.cpp
-// (kRsxrChordHooks, kRsxrChordFrameHooks).
-// S4 (song setup, once per player): the matcher statistics of the last song, chord frame marks reset.
+// Chords on extended instruments. The game's own chord code handles detection, gems, tails and the rest over the
+// T8/C8 records. This module keeps the arrangement state, the CL* sites and the chord frame span.
+// The frame model has a fixed six-string height, so a frame is scaled to cover the extra lanes.
+// S4 runs once per player at song setup. It resets the matcher statistics and the chord frame marks.
 void RsxrChord_OnSong();
 
-// B1: a chord frame's geometry component was built for `chordObj` (template at +30h) on the highway `player`
-// (guitar at +37Ch): every frame of a 7/8-string guitar or 5/6-string bass is marked to cover the whole instrument. B2:
-// for a marked component, fills g_rsxr_box_scale / g_rsxr_box_trans (the stock span values plus the frame's string-axis
-// scale and translation, derived from the guitar's lane positions: features/frets/frets.h ChordFrame) and returns 1; 0
-// when the frame is exactly the stock one (stock ApplySpan). The string count and instrument are the highway's own
-// guitar build (InstrumentInfo +0 / +0Bh), so in local co-op each player's frames follow their own instrument.
+// B1 marks the frame geometry of `chordObj` (template at +0x30) on highway `player` (guitar at +0x37C) when the
+// instrument is extended. B2 fills g_rsxr_box_scale and g_rsxr_box_trans for a marked frame and returns 1, or 0 for
+// the stock span. Kind and string count come from the highway's InstrumentInfo +0 and +0xB, so co-op players differ.
 extern "C" __declspec(dllexport) void __cdecl RsxrChord_OnBoxGeom(void* geom, const void* chordObj, const void* player);
 extern "C" __declspec(dllexport) int __cdecl RsxrChord_BoxScale(const void* geom);
-// BA1 / BA2: an accent piece's entity was placed for a chord on the highway `player`: on an extended instrument it gets
-// the chord frame's string-axis span (Rnd_Gem_SetScaleTranslate).
+// BA1 and BA2 give a chord's accent piece the chord frame's string-axis span on an extended instrument.
 extern "C" __declspec(dllexport) void __cdecl RsxrChord_OnAccentPiece(void* entity, const void* player);
 extern "C" __declspec(dllexport) float g_rsxr_box_scale[3];
 extern "C" __declspec(dllexport) float g_rsxr_box_trans[3];
-// Sets g_rsxr_match_misses (nslot.h) from [chords] wide_misses (0..2, default 2) at startup.
+// Sets g_rsxr_match_misses from [chords] wide_misses at startup.
 void RsxrChord_Configure();
 
-// The [chords] settings table; its apply hook takes live changes from the overlay (settings.cpp).
+// The [chords] settings table. Its apply hook takes live changes from the overlay.
 extern const RsxrSetTable kRsxrChordSettings;
-// wide_misses in the player view's Guitar tab (platform/uilayout.h).
 struct RsxrUiTable;
 extern const RsxrUiTable kRsxrChordUi;
 
-// Startup, after the native strings' copies: the CL* sites are written with the native strings
-// (g_rsxr_native_chordloops), logged.
+// Writes the CL* sites at startup when native strings are on.
 void RsxrChord_StartLoops(bool nativeStrings);
 
-// CL* sites written (startup, and 0 when the Chords group fails).
+// Number of CL* sites written, 0 when the Chords group fails.
 extern "C" {
 __declspec(dllexport) extern uintptr_t g_rsxr_native_chordloops;
-// Added strings only. Native owner, active/loaded slot and usable model are required.
-// Uses GuitarStrings' own objects; does not mirror a stock string.
+// The native main or ghost object of added string s, or 0 without a native owner, active slot or usable model.
 __declspec(dllexport) uint8_t* __cdecl RsxrChordLoops_Target(uint8_t* owner, uint32_t s, uint32_t ghost);
 }

@@ -150,6 +150,59 @@
       "note": "CONFIRMED 0xC167C7: setup calls movie request 0xC192A0; anchored at callee entry so an existing detour rejects the whole retry group"
     },
     {
+      "id": "SongLoadStart",
+      "kind": "jmp",
+      "length": 6,
+      "pattern": "C7 46 0C 01 00 00 00 89 4D F4 89 55 F8 E8 ?? ?? ?? ??",
+      "offset": 7,
+      "expect": "89 4D F4 89 55 F8",
+      "note": "CONFIRMED 0x568D36: song load 0x568CA0, before the chart request; ESI = job, +0Ch = parts not finished, just set to 1"
+    },
+    {
+      "id": "SongBankState",
+      "kind": "jmp",
+      "length": 5,
+      "pattern": "83 F8 02 74 76 83 F8 03 74 71 56 68 ?? ?? ?? ?? 57 E8 ?? ?? ?? ??",
+      "offset": 0,
+      "expect": "83 F8 02 74 76",
+      "note": "CONFIRMED 0x568D71: EAX = state of the song's sound bank (0xC4CAE0); 2 and 3 skip the bank request; ESI = job"
+    },
+    {
+      "id": "SongBankDone",
+      "kind": "ref",
+      "pattern": "83 F8 03 74 71 56 68 ?? ?? ?? ?? 57 E8 ?? ?? ?? ??",
+      "offset": 7,
+      "expect": "00 8E 56 00",
+      "note": "CONFIRMED 0x568D7D: the bank callback 0x568E00 pushed for the bank request; cdecl(name, result, job)"
+    },
+    {
+      "id": "SongBankResult",
+      "kind": "jmp",
+      "length": 5,
+      "pattern": "83 F8 02 75 59 FF 46 0C 5F 5E 5B 8B 4D FC 33 CD",
+      "offset": 0,
+      "expect": "83 F8 02 75 59",
+      "note": "CONFIRMED 0x568D8E: EAX = result of the bank request 0xC4DA50, 2 = accepted; the stock inc of job +0Ch follows; ESI = job"
+    },
+    {
+      "id": "SongBankLast",
+      "kind": "jmp",
+      "length": 6,
+      "pattern": "FF 4E 0C 75 48 8B 46 08 51 8B CC 89 01 85 C0 74 0A 83 C0 04 50",
+      "offset": 5,
+      "expect": "8B 46 08 51 8B CC",
+      "note": "CONFIRMED 0x568E29: bank callback 0x568E00, the count reached 0; ESI = job, +8 = chart; the jne before it goes to the unlock 0x568E71"
+    },
+    {
+      "id": "SongChartFailed",
+      "kind": "jmp",
+      "length": 7,
+      "pattern": "C7 46 08 00 00 00 00 C6 86 E0 01 00 00 01 FF 4B 1C",
+      "offset": 7,
+      "expect": "C6 86 E0 01 00 00 01",
+      "note": "CONFIRMED 0x568C44: chart callback 0x568AE0 without a chart; ESI = song entry, +1E0h = failed, +24h = chart name"
+    },
+    {
       "id": "S4",
       "kind": "call",
       "pattern": "8B CF 89 54 24 18 E8 ?? ?? ?? ?? 85 C0 74 0B 8B F0 E8 ?? ?? ?? ?? 8B 54 24 18 8B CF E8 ?? ?? ?? ?? 85 C0 74 07 8B F2 E8 ?? ?? ?? ??",
@@ -240,7 +293,7 @@
       "pattern": "0F B6 40 38 51 6A 01 50 6A 04",
       "offset": "0x0",
       "expect": "0F B6 40 38 51 6A 01",
-      "note": "0x5965CA in Rnd_Guitar_LoadDependencies: type-4 string-line pool request count 6 -> 7 (one spare instance; [neck] string7_line)"
+      "note": "0x5965CA in Rnd_Guitar_LoadDependencies: type-4 string-line pool request count 6 -> 8 with the publication ports, whatever [neck] string7_line says"
     },
     {
       "id": "N5",
@@ -347,7 +400,7 @@
         "rel_size": 4,
         "insn_end": 9
       },
-      "note": "0x55CE3A in SNG PostProcessNotes, back-fill loop bound (strings 0-5, per level EDI, song ESI): then the same back-fill for bit 6 (Rsxr_String7MaskBackfill)"
+      "note": "0x55CE3A in SNG PostProcessNotes, back-fill loop bound (strings 0-5, per level EDI, song ESI): then the same back-fill for bits 6 and 7 (Rsxr_String7MaskBackfill)"
     },
     {
       "id": "N18",
@@ -398,7 +451,7 @@
       "pattern": "8B 4F 08 0F B6 49 38 50 6A 01 51 6A 02 32 D2 B9 5A 02 60 44",
       "offset": "0x3",
       "expect": "0F B6 49 38 50 6A 01",
-      "note": "0x5965E9 in Rnd_Guitar_LoadDependencies: the type-2 (ActorGuitarStringGhost 0x4460025A) request count; 6 -> 7 like N1 (one spare ghost instance for the 7th string's ghost S7G, issue #16)"
+      "note": "0x5965E9 in Rnd_Guitar_LoadDependencies: the type-2 (ActorGuitarStringGhost 0x4460025A) request count; 6 -> 8 like N1 (issue #16)"
     },
     {
       "id": "X_DETACH",
@@ -495,7 +548,7 @@
       "pattern": "8B 08 89 4D D8 8B 48 04 8B 40 08 89 4D DC 89 45 E0 D9 45 D8",
       "offset": "0x0",
       "expect": "8B 08 89 4D D8",
-      "note": "0x54438B in Rnd_StringRenderer_UpdateGlow 0x5441A0 (EAX = the string's glow RGB pointer from the colour manager ECX, EDX = string): written only with RSMods custom string colours; strings 0-5 whose Enabled hue is 0..3 read a corrected glow (RSMods' HSL(hue-4) has no sextant there and leaves a stale near-black colour). The GSGL copy does the same in its call-in Rsxr_CallIn_GlowColour"
+      "note": "0x54438B in Rnd_StringRenderer_UpdateGlow 0x5441A0 (EAX = the string's glow RGB pointer from the colour manager ECX, EDX = string): written only with RSMods custom string colours; strings 0-5 whose Enabled hue is 0..3 and whose glow equals the Disabled colour read a corrected glow (up to RSMods 2.0, HSL(hue-4) has no sextant there and returns the colour converted before). The GSGL copy does the same in its call-in Rsxr_CallIn_GlowColour"
     },
     {
       "id": "TF1",
@@ -637,15 +690,6 @@
       "note": "0x541D34 in 0x541880: peg mesh collection passes, cmp bl,6 -> cmp bl,8; the stock jb 0x541B90 after it reads the same CF"
     },
     {
-      "id": "PSQ1",
-      "kind": "bytes",
-      "pattern": "C7 46 3A 06 00 18 19 EB 71 8D 56 20 52 68 EC",
-      "offset": "0x3",
-      "expect": "06",
-      "write": "07",
-      "note": "0x593CC7 in the guitar instrument setup: peg pool request count (info +3Ah) 6 -> 7 (the guitar's 7th peg; bass 0x593D37 keeps 4)"
-    },
-    {
       "id": "PSC1",
       "kind": "jmp",
       "length": 5,
@@ -721,14 +765,6 @@
       "offset": "0x0",
       "expect": "E8 85 B6 FE FF",
       "note": "0x5B08F6 in 0x5B0880: call of the named-colour dispatch 0x59BF80 (EAX name, ECX player, slot): index >= 6 gets the 7th string's colour after the stock dispatch; a NULL slot is skipped"
-    },
-    {
-      "id": "X_PEGSELECT",
-      "kind": "callref",
-      "pattern": "E8 C1 03 00 00 83 FF 05 75 0C 8B 4E",
-      "offset": "0x0",
-      "expect": "E8 C1 03 00 00",
-      "note": "0x5B04BA in UI_PlayerTuner_SelectString: UI_PlayerTuner_SetPegColorAnim 0x5B0880 (ECX session, push index; ret 4), the B step selects peg 6"
     },
     {
       "id": "X_PEGPLACE",
@@ -956,7 +992,7 @@
       "pattern": "55 8B EC A1 FC FB 35 01 83 EC 08 85 C0 74 05 8B 48 04 EB 02 33 C9 8B 01 8B 50 3C 68 00 20 00 07 FF D2 C7 45 FC 00 00 00 00 85 C0 74 5D",
       "offset": "0x0",
       "expect": "55 8B EC A1 FC FB 35 01",
-      "note": "0x4A8560 Res_NifMemHandler entry (cdecl name, buf, size, ctx -> resource, +0Ch NiStream; loader thread): [assets] headstocks merges an edited model as a culled rsxr_alt child"
+      "note": "0x4A8560 Res_NifMemHandler entry (cdecl name, buf, size, ctx -> resource, +0Ch NiStream; loader thread): Rsxr_NifHandler merges an edited model as a culled rsxr_alt child"
     },
     {
       "id": "X_STRPARAMS",
@@ -1185,6 +1221,41 @@
       "note": "CONFIRMED 0x4ED612 in the tuning filter 0x4ED5B0 (EDI = the song Tuning JSON, [ebp+8] = filter state, selected id at +A8h, [ebp+0Ch] = song): an extended entry's id answers in BL and resumes at the JSON release 0x4ED67C (resume + 61h; the pattern runs up to it); CapoFret / CentOffset must be 0 as in the stock compare (issue #620)"
     },
     {
+      "id": "X_TNUUID",
+      "kind": "callref",
+      "pattern": "83 EC 18 8B CF 8B D4 E8 ?? ?? ?? ?? 83 EC 18 BA ?? ?? ?? ?? 8B F4 E8 ?? ?? ?? ?? 51 8B C4",
+      "offset": "0x7",
+      "expect": "E8 F3 66 EF FF",
+      "note": "0x675C08 in the Nonstop Play entry builder 0x675430: tuning name of an arrangement id 0x56C300 (ECX = id, EDX = unset output string, EAX = output)"
+    },
+    {
+      "id": "LBREC",
+      "kind": "jmp",
+      "length": 6,
+      "pattern": "88 85 33 FE FF FF 8D 85 33 FE FF FF 50 8D BD 70 FF FF FF E8 ?? ?? ?? ?? 8B BD 14 FE FF FF 83 C4 04",
+      "offset": "0x18",
+      "expect": "8B BD 14 FE FF FF",
+      "note": "CONFIRMED 0x6268AD in the arrangement record builder 0x625E70, after the label call 0x56A440 (EDI = label string, EBX = the arrangement's Attributes): string count in the label of an extended arrangement (issue #692)"
+    },
+    {
+      "id": "LBSA",
+      "kind": "jmp",
+      "length": 7,
+      "pattern": "8D 44 24 1E 50 8D BC 24 D0 00 00 00 E8 ?? ?? ?? ?? 8D 8C 24 94 00 00 00 83 C4 04 3B C1",
+      "offset": "0x11",
+      "expect": "8D 8C 24 94 00 00 00",
+      "note": "CONFIRMED 0x5DDB1C in the Score Attack item builder 0x5DD8D0, after the label call 0x56A440 (EAX = label string, [esp+28h] = the arrangement's Attributes): as LBREC (issue #692)"
+    },
+    {
+      "id": "LBNSP",
+      "kind": "jmp",
+      "length": 6,
+      "pattern": "8D 85 EF FE FF FF 83 C4 14 50 8D BD F0 FE FF FF E8 ?? ?? ?? ?? 83 C4 04 8D 75 C8",
+      "offset": "0x15",
+      "expect": "83 C4 04 8D 75 C8",
+      "note": "CONFIRMED 0x675A78 in the Nonstop Play entry builder 0x675430, after the label call 0x56A440 (EDI = label string, [ebp-130h] = the arrangement id): as LBREC (issue #692)"
+    },
+    {
       "id": "X_STRCON",
       "kind": "callref",
       "pattern": "8D 78 01 8A 08 40 84 C9 75 F9 2B C7 03 C2 50 52 8D 45 E4 E8 ?? ?? ?? ?? 8D 4D F4 8D 45 E4 39 4D F8 74 03 8B 45 E4 8B 15",
@@ -1234,20 +1305,12 @@
       "note": "0x63E9A0 in the Learn a Song alternate loop 0x63E6B0: 0x882810 sets an entry's Label from the std::string in EDI (EDI dead after the call); before it, the first / last shown entry get ' (-N)' / ' (+N)' hidden alternates"
     },
     {
-      "id": "ALTF",
-      "kind": "call",
-      "pattern": "53 56 57 8B F9 E8 ?? ?? ?? ?? 8B F0 89 74 24 0C 83 FE 02 0F 85",
-      "offset": "0x5",
-      "expect": "E8 D2 D9 F8 FF",
-      "note": "CONFIRMED 0x63DDF9 in the Learn a Song page update 0x63DDE0 (vtable 0x11B4B28 +14h): the base update 0x5CB7D0 (ECX = EDI = page); after it, PageDown / PageUp scroll the alternate-arrangement window and re-run the builder (vtable +B0h)"
-    },
-    {
       "id": "ALTR",
       "kind": "call",
       "pattern": "53 56 8B D9 57 89 5C 24 2C E8 ?? ?? ?? ?? 89 44 24 1C A1",
       "offset": "0x9",
       "expect": "E8 68 85 F8 FF",
-      "note": "CONFIRMED 0x63E6D3 at the start of the Learn a Song page builder 0x63E6B0 (EBX = page): 0x5C6C40 takes a new view definition root (page +1A0h, from the view +E0h) and page node (+1C4h); after it, a scroll rebuild merges the previous root into the new one (0x880BC0) so the members the builder does not write (song header) stay"
+      "note": "CONFIRMED 0x63E6D3 at the start of the Learn a Song page builder 0x63E6B0 (EBX = page): 0x5C6C40 takes a new view definition root (page +1A0h, from the view +E0h) and page node (+1C4h); after it, a scroll rebuild merges the previous root into the new one (0x880BC0) so the members the builder does not write (song header) stay. When the game runs the builder (page entry 0x63DBB0 -> 0x5D9580, before the first page update), the scroll window goes back to the top"
     },
     {
       "id": "COAT",
@@ -1306,7 +1369,7 @@
       "pattern": "3B 4C 24 6C 0F 85 ?? ?? ?? ?? 8B 5D 08 8D 54 24 14 8D 43 34 52 E8 ?? ?? ?? ?? 83 C4 04",
       "offset": "0xD",
       "expect": "8D 54 24 14 8D 43 34",
-      "note": "0x558DD6 in SNG_Song_Load 0x558BD0, after the inflate checks and before the first section parser (call 0x560540): `lea edx,[esp+14h]; lea eax,[ebx+34h]`. Body stream at ESP+14h (+10h buffer, +18h size). An RS7N body (docs/NATIVE-FORMAT.md, features/native) is converted in place; on an error the callback continues at the loader's own failure exit, the target of the `jne` that ends 3 bytes before the site (0x559249)"
+      "note": "0x558DD6 in SNG_Song_Load 0x558BD0, after the inflate checks and before the first section parser (call 0x560540): `lea edx,[esp+14h]; lea eax,[ebx+34h]`. Body stream at ESP+14h (+10h buffer, +18h size). An SNXR body (docs/NATIVE-FORMAT.md, features/native) is converted in place; on an error the callback continues at the loader's own failure exit, the target of the `jne` that ends 3 bytes before the site (0x559249)"
     },
     {
       "id": "JM1",
@@ -1324,7 +1387,7 @@
       "pattern": "3D 52 41 53 50 0F 85 ?? ?? ?? ?? 8B 45 94",
       "offset": 0,
       "expect": "3D 52 41 53 50",
-      "note": "0x8A34D0 in the PSARC open function 0x8A3440: cmp eax,PSAR on the byte-swapped header magic (also stored at [EBP-70h]); the only magic check in the image. A native package (magic RS7P) is accepted here; a game without the hook drops it before anything is allocated"
+      "note": "0x8A34D0 in the PSARC open function 0x8A3440: cmp eax,PSAR on the byte-swapped header magic (also stored at [EBP-70h]); the only magic check in the image. A native package (magic PSXR) is accepted here; a game without the hook drops it before anything is allocated"
     },
     {
       "id": "TP1",
@@ -1647,15 +1710,6 @@
       "note": "0x7A00C3: N-slot render: handshape 0x79FF30: template frets base -> T8 frets[8]"
     },
     {
-      "id": "NN1",
-      "kind": "bytes",
-      "pattern": "C8 88 45 FA 66 3B 8A 00 0D 00 00 0F 82 E7",
-      "offset": "0x4",
-      "expect": "66 3B 8A 00 0D 00 00",
-      "write": "6683F907909090",
-      "note": "0x7A607C: N-slot render: Rnd_NextNote_Register 0x7A5D50 chord loop end: `cmp cx,[edx+0D00h]` (the string count) -> cmp cx,7 (replaces G1)"
-    },
-    {
       "id": "NN2",
       "kind": "bytes",
       "pattern": "75 FA 8B 45 DC 8A 44 06 04 3C FF 0F 84 E2",
@@ -1666,24 +1720,6 @@
       },
       "write": "8A440648",
       "note": "0x7A5F80: N-slot render: 0x7A5D50 chord loop: frets from T8 frets[8]"
-    },
-    {
-      "id": "NN3",
-      "kind": "bytes",
-      "pattern": "FF 84 C0 74 19 80 7D FA 06 0F 83 96 00 00",
-      "offset": "0x5",
-      "expect": "80 7D FA 06",
-      "write": "807DFA07",
-      "note": "0x7A5FF2: N-slot render: 0x7A5D50 slide guard 6 -> 7"
-    },
-    {
-      "id": "NN4",
-      "kind": "bytes",
-      "pattern": "FF 84 C0 74 19 80 7D FA 06 0F 83 C1 00 00",
-      "offset": "0x5",
-      "expect": "80 7D FA 06",
-      "write": "807DFA07",
-      "note": "0x7A601E: N-slot render: 0x7A5D50 unpitched-slide guard 6 -> 7"
     },
     {
       "id": "NN5",
@@ -1944,7 +1980,7 @@
       "pattern": "00 8D 0C C9 33 D2 8D 44 CE 04 8D 4A 06 80",
       "offset": "0x1",
       "expect": "8D 0C C9 33 D2 8D 44 CE 04 8D 4A 06",
-      "note": "0x55B9ED: N-slot render: SNG_Song_PostProcessNotes 0x55B430 (loader thread): the double-stop count reads T8 frets[8] over 7 strings (one stock string + string 6 is a double stop)"
+      "note": "0x55B9ED: N-slot render: SNG_Song_PostProcessNotes 0x55B430 (loader thread): the double-stop count reads T8 frets[8] over 8 strings (one stock string + string 6 or 7 is a double stop)"
     },
     {
       "id": "LN1",
@@ -2410,7 +2446,7 @@
       "pattern": "80 FB 06 72 A8 8A 45 F0 3C FF 74 3F 8B 4D",
       "offset": "0x5",
       "expect": "8A 45 F0 3C FF",
-      "note": "0x7E2EFE: N-slot: chord pluck 0x7E2DE0 after its six-string loop: string 6 of the chord (T8 frets[6]) plucks the 7th string through N4 (the 7th string vibrates on chord hits)"
+      "note": "0x7E2EFE: N-slot: chord pluck 0x7E2DE0 after its six-string loop: strings 6 and 7 of the chord (T8 frets[6], frets[7]) pluck the 7th and 8th string through N4 (they vibrate on chord hits)"
     },
     {
       "id": "CN1",
@@ -2839,7 +2875,7 @@
         "rel_size": 4,
         "insn_end": 5
       },
-      "note": "0x592651 in Rnd_Guitar_Ctor: the call of Rnd_GuitarStrings_Ctor after `push eax` -> stock ctor + the native layout (2 more strings and ghosts, arrays at +40h/+60h; Before placement replaces the callee)",
+      "note": "0x592651 in Rnd_Guitar_Ctor: the call of Rnd_GuitarStrings_Ctor after `push eax` -> stock ctor + the native layout (2 more strings and ghosts, arrays at +40h/+60h; a Wrap site, RsxrGs_Construct runs after the ctor)",
       "strings": "native"
     },
     {
@@ -2913,6 +2949,16 @@
       "offset": "0x0",
       "expect": "8B 55 10 D9 82 9C 9D 19 01",
       "note": "0x541EE5 in 0x541880: `mov edx,[ebp+10h]; fld [edx+1199D9Ch]` guitar V row -> strings 6/7 from g_rsxr_ns_v",
+      "strings": "native"
+    },
+    {
+      "id": "GRM4",
+      "kind": "jmp",
+      "length": 9,
+      "pattern": "8B 4D 10 D9 81 8C 9D 19 01 EB",
+      "offset": "0x0",
+      "expect": "8B 4D 10 D9 81 8C 9D 19 01",
+      "note": "0x541EDA in 0x541880: `mov ecx,[ebp+10h]; fld [ecx+1199D8Ch]` bass V row -> strings 4/5 take the E's and the G's row",
       "strings": "native"
     },
     {
@@ -3736,16 +3782,6 @@
       "fretgrid": "native"
     },
     {
-      "id": "FGRB",
-      "kind": "jmp",
-      "length": 5,
-      "pattern": "AB FE FF FF B8 02 00 00 00 5F 5E 5B 8B",
-      "offset": "0x4",
-      "expect": "B8 02 00 00 00",
-      "note": "0x58FA25 in Rnd_FretGrid_Build 0x58F8A0, the complete exit `mov eax,2` (EBP frame: [ebp+8] grid, [ebp+0Ch] guitar): native FretGrid, local points of cells 6/7 from cells 0/1",
-      "fretgrid": "native"
-    },
-    {
       "id": "FGHK",
       "kind": "jmp",
       "length": 7,
@@ -3773,7 +3809,7 @@
       "offset": "0x6",
       "expect": "68 B8 13 00 00",
       "write": "68E0130000",
-      "note": "0x4EAD45 in Play_DetectInput_Init: detector allocation 13B8h -> 13E0h (tuning8 +13B8h, openMidi8 +13C8h, count +13D8h, magic +13DCh; [neck] native_pitch, issue #18 stage 5 area 3)"
+      "note": "0x4EAD45 in Play_DetectInput_Init: detector allocation 13B8h -> 13E0h (tuning8 +13B8h, openMidi8 +13C8h, count +13D8h, magic +13DCh; native pitch, issue #18 stage 5 area 3)"
     },
     {
       "id": "PA2",
@@ -3783,7 +3819,7 @@
       "offset": "0x3",
       "expect": "6A 58",
       "write": "6A6C",
-      "note": "0x4EAD88 in Play_DetectInput_Init: matcher allocation 58h -> 6Ch (tuning8 +58h, magic +68h; [neck] native_pitch)"
+      "note": "0x4EAD88 in Play_DetectInput_Init: matcher allocation 58h -> 6Ch (tuning8 +58h, magic +68h; native pitch)"
     },
     {
       "id": "PM0",
@@ -3793,7 +3829,7 @@
       "pattern": "89 48 4C C7 40 40 FF FF FF FF DD 58 38",
       "offset": "0x3",
       "expect": "C7 40 40 FF FF FF FF",
-      "note": "0x4EADDD in Play_DetectInput_Init (EAX = new matcher, x87 holds fldz): matcher tail init (tuning8 zero + magic) when the block is 6Ch ([neck] native_pitch)"
+      "note": "0x4EADDD in Play_DetectInput_Init (EAX = new matcher, x87 holds fldz): matcher tail init (tuning8 zero + magic) when the block is 6Ch (native pitch)"
     },
     {
       "id": "PR0",
@@ -3803,7 +3839,7 @@
       "pattern": "8B 83 F0 11 00 00 40 8D BB 48 05 00 00",
       "offset": "0x0",
       "expect": "8B 83 F0 11 00 00",
-      "note": "0x4DC07B in Play_Detector_Reset 0x4DBF20 (EBX = detector, join of the guitar/bass open-MIDI writers): detector tail init ([neck] native_pitch)"
+      "note": "0x4DC07B in Play_Detector_Reset 0x4DBF20 (EBX = detector, join of the guitar/bass open-MIDI writers): detector tail init (native pitch)"
     },
     {
       "id": "PT1",
@@ -3813,7 +3849,7 @@
       "pattern": "66 89 88 54 13 00 00 66 89 90 56 13 00 00 C3",
       "offset": "0x7",
       "expect": "66 89 90 56 13 00 00 C3",
-      "note": "0x4E26BA: bass exit of Play_Detector_SetTuning 0x4E2590 (EAX = detector, ESI = vector): detector tail ([neck] native_pitch; the guitar exit is S3)"
+      "note": "0x4E26BA: bass exit of Play_Detector_SetTuning 0x4E2590 (EAX = detector, ESI = vector): detector tail (native pitch; the guitar exit is S3)"
     },
     {
       "id": "PM1",
@@ -3823,7 +3859,7 @@
       "pattern": "8B 46 04 5B 85 C0 74 2A 83 B8 EC 11 00 00 02",
       "offset": "0x0",
       "expect": "8B 46 04 5B 85 C0",
-      "note": "0x4E85E5 in Play_Matcher_SetTuning 0x4E85A0 after the six-entry copy (ESI = matcher, EDX = vector): matcher tuning8 tail ([neck] native_pitch)"
+      "note": "0x4E85E5 in Play_Matcher_SetTuning 0x4E85A0 after the six-entry copy (ESI = matcher, EDX = vector): matcher tuning8 tail (native pitch)"
     },
     {
       "id": "PE0",
@@ -3833,7 +3869,7 @@
       "pattern": "55 8B EC 83 C9 FF 83 E8 02 56 8B 75 0C 74 36",
       "offset": "0x0",
       "expect": "55 8B EC 83 C9 FF",
-      "note": "0x873E90 entry: expected MIDI from a tuning vector -> native port with an 8-entry guitar base table (35, 30 for strings 6/7) ([neck] native_pitch)"
+      "note": "0x873E90 entry: expected MIDI from a tuning vector -> native port with an 8-entry guitar base table (35, 30 for strings 6/7) (native pitch)"
     },
     {
       "id": "PC1",
@@ -3842,7 +3878,7 @@
       "pattern": "8B 93 EC 11 00 00 83 C1 44 57 E8 ?? ?? ?? ?? 2B BB 58 13 00 00",
       "offset": "0xA",
       "expect": "E8 80 EA 38 00",
-      "note": "0x4E54FB: Play_Matcher_IsStringFretPlaying -> 0x873F80 with matcher+44h; strings >= 6 of a native matcher use tuning8 +58h ([neck] native_pitch)"
+      "note": "0x4E54FB: Play_Matcher_IsStringFretPlaying -> 0x873F80 with matcher+44h; strings >= 6 of a native matcher use tuning8 +58h (native pitch)"
     },
     {
       "id": "PC2",
@@ -3851,7 +3887,7 @@
       "pattern": "8D 48 44 EB 02 33 C9 0F B6 45 0B 0F B6 72 10 8B 55 10 50 E8 ?? ?? ?? ??",
       "offset": "0x13",
       "expect": "E8 AF FC FF FF",
-      "note": "0x8742CC: Play_Eval_Build -> 0x873F80 with matcher+44h (or null); strings >= 6 of a native matcher use +58h ([neck] native_pitch)"
+      "note": "0x8742CC: Play_Eval_Build -> 0x873F80 with matcher+44h (or null); strings >= 6 of a native matcher use +58h (native pitch)"
     },
     {
       "id": "PC3",
@@ -3860,7 +3896,7 @@
       "pattern": "8B 50 64 81 C1 40 13 00 00 89 75 F8 E8 ?? ?? ?? ??",
       "offset": "0xC",
       "expect": "E8 D1 EA FF FF",
-      "note": "0x8754AA: Play_AnalyzeNoteMistake -> 0x873F80 with detector+1340h; strings >= 6 of a native detector use tuning8 +13B8h ([neck] native_pitch)"
+      "note": "0x8754AA: Play_AnalyzeNoteMistake -> 0x873F80 with detector+1340h; strings >= 6 of a native detector use tuning8 +13B8h (native pitch)"
     },
     {
       "id": "PC4",
@@ -3869,7 +3905,7 @@
       "pattern": "52 8B 57 44 83 C1 44 E8 ?? ?? ?? ??",
       "offset": "0x7",
       "expect": "E8 D5 D6 FF FF",
-      "note": "0x8768A6: 0x876710 -> 0x873F80 with matcher+44h; strings >= 6 of a native matcher use +58h ([neck] native_pitch)"
+      "note": "0x8768A6: 0x876710 -> 0x873F80 with matcher+44h; strings >= 6 of a native matcher use +58h (native pitch)"
     },
     {
       "id": "PBH",
@@ -3878,7 +3914,7 @@
       "pattern": "D9 5D BC 50 51 8B 4D 84 E8 ?? ?? ?? ?? 83 C4 08 84 C0 0F 84",
       "offset": "0x8",
       "expect": "E8 0E 61 D0 FF",
-      "note": "0x7E3F7D in Rnd_Note_UpdateInProgress 0x7E3700: the single-note bend read 0x4EA090 (detected semitones); after it, the extended-bass low B holds its last good reading over pitch-tracker dropouts (bass.h BendHold; [neck] native_pitch)"
+      "note": "0x7E3F7D in Rnd_Note_UpdateInProgress 0x7E3700: the single-note bend read 0x4EA090 (detected semitones); after it, the extended-bass low B holds its last good reading over pitch-tracker dropouts (bass.h BendHold; native pitch)"
     },
     {
       "id": "NGB7AA0F5",
@@ -4205,7 +4241,7 @@
         "3": "capacity"
       },
       "write": "6683F908909090",
-      "note": "Publish preparation capacity 8 variant of NN1",
+      "note": "0x7A607C in Rnd_NextNote_Register 0x7A5D50, chord loop end: `cmp cx,[edx+0D00h]` (the string count) -> `cmp cx,8`",
       "publish": "native"
     },
     {
@@ -4218,7 +4254,7 @@
         "3": "capacity"
       },
       "write": "807DFA08",
-      "note": "Publish preparation capacity 8 variant of NN3",
+      "note": "0x7A5FF2 in 0x7A5D50, slide guard: string < 6 -> 8",
       "publish": "native"
     },
     {
@@ -4231,7 +4267,7 @@
         "3": "capacity"
       },
       "write": "807DFA08",
-      "note": "Publish preparation capacity 8 variant of NN4",
+      "note": "0x7A601E in 0x7A5D50, unpitched slide guard: string < 6 -> 8",
       "publish": "native"
     },
     {
@@ -4465,7 +4501,7 @@
       "pattern": "D2 74 42 32 DB 88 5D FF 80 FB 06 73 2E 0F B6 C3 F7 04 82",
       "offset": "0x8",
       "expect": "80 FB 06",
-      "note": "0x7A62CC: native_chordloops opt-in; see docs/ARCHITECTURE.md",
+      "note": "0x7A62CC: chord loops for eight slots",
       "layout": {
         "2": "capacity"
       },
@@ -4477,7 +4513,7 @@
       "pattern": "80 FB 06 73 2E 0F B6 C3 F7 04 82 00 10 00 00 0F 97 C1 84 C9 74 1D 8B",
       "offset": "0x8",
       "expect": "F7 04 82 00 10 00 00",
-      "note": "0x7A62D4: native_chordloops opt-in; see docs/ARCHITECTURE.md",
+      "note": "0x7A62D4: chord loops for eight slots",
       "length": 7
     },
     {
@@ -4486,7 +4522,7 @@
       "pattern": "C1 84 C9 74 1D 8B 56 30 8A 44 02 04 88 45 FE 8B 45 08 8D 7D",
       "offset": "0x8",
       "expect": "8A 44 02 04",
-      "note": "0x7A62E5: native_chordloops opt-in; see docs/ARCHITECTURE.md",
+      "note": "0x7A62E5: chord loops for eight slots",
       "write": "8A440248"
     },
     {
@@ -4495,7 +4531,7 @@
       "pattern": "F8 88 08 FE C3 88 5D FF 80 FB 06 72 C8 5F 5B 8B E5 5D C2",
       "offset": "0x8",
       "expect": "80 FB 06",
-      "note": "0x7A6304: native_chordloops opt-in; see docs/ARCHITECTURE.md",
+      "note": "0x7A6304: chord loops for eight slots",
       "layout": {
         "2": "capacity"
       },
@@ -4507,7 +4543,7 @@
       "pattern": "44 EB 1A 38 41 52 74 15 80 FA 06 73 10 8B 49 34 0F B6 C2",
       "offset": "0x8",
       "expect": "80 FA 06",
-      "note": "0x7E3C57: native_chordloops opt-in; see docs/ARCHITECTURE.md",
+      "note": "0x7E3C57: chord loops for eight slots",
       "layout": {
         "2": "capacity"
       },
@@ -4519,7 +4555,7 @@
       "pattern": "73 10 8B 49 34 0F B6 C2 69 C0 84 01 00 00 8D 44 08 18 8B 4D 88 D9 41 3C 8D 55",
       "offset": "0x8",
       "expect": "69 C0 84 01 00 00 8D 44 08 18",
-      "note": "0x7E3C62: native_chordloops opt-in; see docs/ARCHITECTURE.md",
+      "note": "0x7E3C62: chord loops for eight slots",
       "length": 10
     },
     {
@@ -4528,7 +4564,7 @@
       "pattern": "FF 74 44 8B 31 8B 76 24 3A 46 0B 73 3A 80 FA FF 74 35 0F B6 D0 8B 4C 91 1C 83 79 04 00 74 28 D9 05",
       "offset": "0x8",
       "expect": "3A 46 0B 73 3A 80 FA FF 74 35 0F B6 D0",
-      "note": "0x7E3ED5: native_chordloops opt-in; see docs/ARCHITECTURE.md",
+      "note": "0x7E3ED5: chord loops for eight slots",
       "length": 13
     },
     {
@@ -4537,7 +4573,7 @@
       "pattern": "FF 74 31 8B 32 8B 76 24 3A 4E 0B 73 27 0F B6 C9 8B 4C 8A 1C 80 B9 BD 00 00 00 FF 74",
       "offset": "0x8",
       "expect": "3A 4E 0B 73 27 0F B6 C9 8B 4C 8A 1C",
-      "note": "0x7E4347: native_chordloops opt-in; see docs/ARCHITECTURE.md",
+      "note": "0x7E4347: chord loops for eight slots",
       "length": 12
     },
     {
@@ -4546,7 +4582,7 @@
       "pattern": "FF 74 16 8B 10 8B 52 24 3A 4A 0B 73 0C 0F B6 C9 8B 74 88 04 E8 57 51 DB FF 80 BB A0 03 00 00 00 74",
       "offset": "0x8",
       "expect": "3A 4A 0B 73 0C 0F B6 C9 8B 74 88 04",
-      "note": "0x7E4178: native_chordloops opt-in; see docs/ARCHITECTURE.md",
+      "note": "0x7E4178: chord loops for eight slots",
       "length": 12
     },
     {
@@ -4555,7 +4591,7 @@
       "pattern": "3C FF 74 1A 8B 11 8B 52 24 3A 42 0B 73 10 0F B6 C0 DD D8 8B 74 81 04 E8 9F 4E DB FF D9 EE",
       "offset": "0x9",
       "expect": "3A 42 0B 73 10 0F B6 C0",
-      "note": "0x7E442E in Rnd_Note_UpdateEnd 0x7E4230, the stop-pluck call when a note ends: strings 6/7 (C-lite +0Bh) -> the native main string, not the stock slot past the six main strings (stuck vibration); native_chordloops",
+      "note": "0x7E442E in Rnd_Note_UpdateEnd 0x7E4230, the stop-pluck call when a note ends: strings 6/7 (C-lite +0Bh) -> the native main string, not the stock slot past the six main strings (stuck vibration)",
       "length": 8
     },
     {
@@ -4568,7 +4604,7 @@
         "1": "capacity"
       },
       "write": "3C08",
-      "note": "0x7E397A: N-slot: 0x7E3700 chord loop end 6 -> 7 (string 6's per-string success through AG2/AG3); native_chordloops override: eight slots"
+      "note": "0x7E397A: N-slot: 0x7E3700 chord loop end 6 -> 7 (string 6's per-string success through AG2/AG3); written as eight slots"
     },
     {
       "id": "CLNF3",
@@ -4580,7 +4616,7 @@
         "2": "capacity"
       },
       "write": "8D5108",
-      "note": "0x7E429E: N-slot: note-end update 0x7E4230, chord loop count 6 -> 7; native_chordloops override: eight slots"
+      "note": "0x7E429E: N-slot: note-end update 0x7E4230, chord loop count 6 -> 7; written as eight slots"
     },
     {
       "id": "CLCT4",
@@ -4592,7 +4628,7 @@
         "1": "capacity"
       },
       "write": "3C08",
-      "note": "0x7A791E: N-slot render: 0x7A7770 loop B string guard 6 -> 7; native_chordloops override: eight slots"
+      "note": "0x7A791E: N-slot render: 0x7A7770 loop B string guard 6 -> 7; written as eight slots"
     },
     {
       "id": "CLCT5",
@@ -4604,7 +4640,7 @@
         "1": "capacity"
       },
       "write": "3C08",
-      "note": "0x7A7936: N-slot render: 0x7A7770 loop B string guard 6 -> 7; native_chordloops override: eight slots"
+      "note": "0x7A7936: N-slot render: 0x7A7770 loop B string guard 6 -> 7; written as eight slots"
     },
     {
       "id": "CLCT6",
@@ -4616,7 +4652,7 @@
         "1": "capacity"
       },
       "write": "3C08",
-      "note": "0x7A7953: N-slot render: 0x7A7770 loop B string guard 6 -> 7; native_chordloops override: eight slots"
+      "note": "0x7A7953: N-slot render: 0x7A7770 loop B string guard 6 -> 7; written as eight slots"
     },
     {
       "id": "CLCT7",
@@ -4628,7 +4664,7 @@
         "1": "capacity"
       },
       "write": "3C08",
-      "note": "0x7A7979: N-slot render: 0x7A7770 loop B string guard 6 -> 7; native_chordloops override: eight slots"
+      "note": "0x7A7979: N-slot render: 0x7A7770 loop B string guard 6 -> 7; written as eight slots"
     },
     {
       "id": "CLCT8",
@@ -4640,7 +4676,7 @@
         "1": "capacity"
       },
       "write": "3C08",
-      "note": "0x7A798F: N-slot render: 0x7A7770 loop B string guard 6 -> 7; native_chordloops override: eight slots"
+      "note": "0x7A798F: N-slot render: 0x7A7770 loop B string guard 6 -> 7; written as eight slots"
     },
     {
       "id": "CLCT9",
@@ -4652,7 +4688,7 @@
         "1": "capacity"
       },
       "write": "3C08",
-      "note": "0x7A79B9: N-slot render: 0x7A7770 loop B string guard 6 -> 7; native_chordloops override: eight slots"
+      "note": "0x7A79B9: N-slot render: 0x7A7770 loop B string guard 6 -> 7; written as eight slots"
     },
     {
       "id": "CLCT10",
@@ -4664,7 +4700,7 @@
         "1": "capacity"
       },
       "write": "3C08",
-      "note": "0x7A79D6: N-slot render: 0x7A7770 loop B string guard 6 -> 7; native_chordloops override: eight slots"
+      "note": "0x7A79D6: N-slot render: 0x7A7770 loop B string guard 6 -> 7; written as eight slots"
     },
     {
       "id": "CLCT11",
@@ -4676,7 +4712,7 @@
         "1": "capacity"
       },
       "write": "3C08",
-      "note": "0x7A7B70: N-slot render: 0x7A7770 loop B end 6 -> 7 (sustain tails of the 7th string in chords); native_chordloops override: eight slots"
+      "note": "0x7A7B70: N-slot render: 0x7A7770 loop B end 6 -> 7 (sustain tails of the 7th string in chords); written as eight slots"
     },
     {
       "id": "TU8H",
@@ -4686,7 +4722,7 @@
       "pattern": "55 8B EC 53 56 8B F0 8B 4E 2C 8B 41 24 33 DB 33 D2 38 58 0B 76 46 57 8B",
       "offset": "0x0",
       "expect": "55 8B EC 53 56",
-      "note": "CONFIRMED 005B0770: WIP [neck] native_tuner GuitarStrings reader copy; session/sequence unchanged"
+      "note": "CONFIRMED 005B0770: native tuner GuitarStrings reader copy; session/sequence unchanged"
     },
     {
       "id": "TU8C",
@@ -4696,7 +4732,7 @@
       "pattern": "51 8B 4E 2C 8B 41 24 53 33 DB 33 D2 57 38 58 0B 76 44 8B 49 0C 0F B6 C2",
       "offset": "0x0",
       "expect": "51 8B 4E 2C 8B 41 24",
-      "note": "CONFIRMED 005B0810: WIP [neck] native_tuner GuitarStrings reader copy; session/sequence unchanged"
+      "note": "CONFIRMED 005B0810: native tuner GuitarStrings reader copy; session/sequence unchanged"
     },
     {
       "id": "TU8A",
@@ -4706,7 +4742,7 @@
       "pattern": "55 8B EC 83 E4 F8 81 EC 84 00 00 00 A1 40 B2 25 01 33 C4 89 84 24 80 00 00 00 53 56 8D 44 24 58",
       "offset": "0x0",
       "expect": "55 8B EC 83 E4 F8",
-      "note": "CONFIRMED 007E7140: WIP [neck] native_tuner GuitarStrings reader copy; session/sequence unchanged"
+      "note": "CONFIRMED 007E7140: native tuner GuitarStrings reader copy; session/sequence unchanged"
     },
     {
       "id": "TU8TD",
@@ -4726,7 +4762,7 @@
       "pattern": "68 78 02 00 00 E8 32 42 34 00 8B F0 83 C4 08 85",
       "offset": "0x0",
       "expect": "68 78 02 00 00",
-      "note": "CONFIRMED 005B5B04: WIP native tuner session storage owner (380h at capacity 8: rsxrtu kSessionSize); targets/count unpublished",
+      "note": "CONFIRMED 005B5B04: native tuner session storage owner (380h at capacity 8: rsxrtu kSessionSize); targets/count unpublished",
       "write": "68 80 03 00 00",
       "layout": {
         "1": "TU.size"
@@ -4740,7 +4776,7 @@
       "pattern": "8B C6 5B 8B E5 5D C3 33 FF E9 5F FF FF FF CC CC",
       "offset": "0x0",
       "expect": "8B C6 5B 8B E5 5D C3",
-      "note": "CONFIRMED 005AE305: WIP native tuner session storage owner (380h); targets/count unpublished"
+      "note": "CONFIRMED 005AE305: native tuner session storage owner (380h); targets/count unpublished"
     },
     {
       "id": "TU8FREE",
@@ -4750,7 +4786,7 @@
       "pattern": "68 78 02 00 00 6A 03 56 FF D2 8B C6 5E 5D C2 04",
       "offset": "0x0",
       "expect": "68 78 02 00 00",
-      "note": "CONFIRMED 005AE341: WIP native tuner session storage owner (380h); targets/count unpublished"
+      "note": "CONFIRMED 005AE341: native tuner session storage owner (380h); targets/count unpublished"
     },
     {
       "id": "TS8SEL",
@@ -4760,7 +4796,7 @@
       "offset": "0x0",
       "expect": "55 8B EC 8B 44 BE 38",
       "tuner": "native",
-      "note": "CONFIRMED 005B0490: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B0490: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8STA",
@@ -4770,7 +4806,7 @@
       "offset": "0x0",
       "expect": "51 56 8B F0 8B 46 2C",
       "tuner": "native",
-      "note": "CONFIRMED 005B03F0: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B03F0: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8STB",
@@ -4780,7 +4816,7 @@
       "offset": "0x0",
       "expect": "51 56 8B F0 8B 46 2C",
       "tuner": "native",
-      "note": "CONFIRMED 005B0440: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B0440: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8M2E",
@@ -4790,7 +4826,7 @@
       "offset": "0x0",
       "expect": "55 8B EC 83 E4 F8",
       "tuner": "native",
-      "note": "CONFIRMED 005B00C0: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B00C0: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8MD2",
@@ -4800,7 +4836,7 @@
       "offset": "0x0",
       "expect": "55 8B EC 83 E4 F8",
       "tuner": "native",
-      "note": "CONFIRMED 005B3570: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B3570: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8MD0",
@@ -4810,7 +4846,7 @@
       "offset": "0x0",
       "expect": "55 8B EC 83 E4 F8",
       "tuner": "native",
-      "note": "CONFIRMED 005B3800: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B3800: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8MD1",
@@ -4820,7 +4856,7 @@
       "offset": "0x0",
       "expect": "55 8B EC 83 E4 F8",
       "tuner": "native",
-      "note": "CONFIRMED 005B3950: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B3950: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8MD3",
@@ -4830,7 +4866,7 @@
       "offset": "0x0",
       "expect": "55 8B EC 83 E4 F8",
       "tuner": "native",
-      "note": "CONFIRMED 005B3AB0: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B3AB0: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8FIN",
@@ -4840,7 +4876,7 @@
       "offset": "0x0",
       "expect": "55 8B EC 83 E4 F8",
       "tuner": "native",
-      "note": "CONFIRMED 005AEB50: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005AEB50: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8FOU",
@@ -4850,7 +4886,7 @@
       "offset": "0x0",
       "expect": "55 8B EC 83 E4 F8",
       "tuner": "native",
-      "note": "CONFIRMED 005AECA0: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005AECA0: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8PLS",
@@ -4860,7 +4896,7 @@
       "offset": "0x0",
       "expect": "51 8B 47 2C 8B 48 24",
       "tuner": "native",
-      "note": "CONFIRMED 005B0A50: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B0A50: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8PEK",
@@ -4870,7 +4906,7 @@
       "offset": "0x0",
       "expect": "55 8B EC 8B 57 0C",
       "tuner": "native",
-      "note": "CONFIRMED 005B0AA0: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B0AA0: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8LET",
@@ -4880,7 +4916,7 @@
       "offset": "0x0",
       "expect": "55 8B EC 83 EC 28",
       "tuner": "native",
-      "note": "CONFIRMED 005B1820: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B1820: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8LPL",
@@ -4890,7 +4926,7 @@
       "offset": "0x0",
       "expect": "55 8B EC 83 E4 F8",
       "tuner": "native",
-      "note": "CONFIRMED 005B1A10: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B1A10: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8LRL",
@@ -4900,7 +4936,7 @@
       "offset": "0x0",
       "expect": "55 8B EC 83 EC 08",
       "tuner": "native",
-      "note": "CONFIRMED 005B1DA0: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B1DA0: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8PKS",
@@ -4910,7 +4946,7 @@
       "offset": "0x0",
       "expect": "55 8B EC 83 EC 18",
       "tuner": "native",
-      "note": "CONFIRMED 005B1E50: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B1E50: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8PKR",
@@ -4920,7 +4956,7 @@
       "offset": "0x0",
       "expect": "51 8B 47 2C 8B 48 24",
       "tuner": "native",
-      "note": "CONFIRMED 005B1F80: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B1F80: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8PKP",
@@ -4930,7 +4966,7 @@
       "offset": "0x0",
       "expect": "55 8B EC 83 EC 0C",
       "tuner": "native",
-      "note": "CONFIRMED 005B1FE0: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B1FE0: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8PKL",
@@ -4940,7 +4976,7 @@
       "offset": "0x0",
       "expect": "55 8B EC 51 56",
       "tuner": "native",
-      "note": "CONFIRMED 005B2560: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B2560: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8LOF",
@@ -4950,7 +4986,7 @@
       "offset": "0x0",
       "expect": "8B 46 2C 8B 48 24",
       "tuner": "native",
-      "note": "CONFIRMED 005B2630: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B2630: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8HNT",
@@ -4960,7 +4996,7 @@
       "offset": "0x0",
       "expect": "55 8B EC 83 E4 F8",
       "tuner": "native",
-      "note": "CONFIRMED 005B3130: [neck] native_tuner session copy entry (tools/gen_tuner8s.py, docs/ARCHITECTURE.md)"
+      "note": "CONFIRMED 005B3130: native tuner session copy entry (tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)"
     },
     {
       "id": "TS8F1",
@@ -5069,7 +5105,7 @@
       "pattern": "50 FF D7 C6 46 38 06 C7 46 3A 06 00 18 19 EB",
       "offset": "0x3",
       "expect": "C6 46 38 06 C7 46 3A 06 00 18 19",
-      "note": "CONFIRMED 0x593CC0 in Rnd_GuitarProfile_Load 0x593B00, guitar branch (ESI profile): `mov byte [esi+38h],6; mov dword [esi+3Ah],19180006h` -> [neck] clite writes the desired count / peg word (Rsxr_Mid_GKC, core/clite.h), resumes at the jmp 0x593CCB"
+      "note": "CONFIRMED 0x593CC0 in Rnd_GuitarProfile_Load 0x593B00, guitar branch (ESI profile): `mov byte [esi+38h],6; mov dword [esi+3Ah],19180006h` -> C-lite writes the desired count / peg word (Rsxr_Mid_GKC, features/clite/clite.h), resumes at the jmp 0x593CCB"
     },
     {
       "id": "GKB",
@@ -5095,7 +5131,7 @@
       "pattern": "8A 4E 13 3A 4F 13 0F 85 ?? ?? ?? ?? 8A 56 11 3A 57 11",
       "offset": "0x0",
       "expect": "8A 4E 13 3A 4F 13",
-      "note": "CONFIRMED 0x596341 in Rnd_GuitarProfile_Equals 0x596290 (ESI / EDI the two profiles, EBX pushed): [neck] clite makes profiles with different +38h counts unequal (jump to the not-equal exit 0x596558)"
+      "note": "CONFIRMED 0x596341 in Rnd_GuitarProfile_Equals 0x596290 (ESI / EDI the two profiles, EBX pushed): C-lite makes profiles with different +38h counts unequal (jump to the not-equal exit 0x596558)"
     },
     {
       "id": "GKM",
@@ -5104,7 +5140,7 @@
       "pattern": "8B 4B 0C 8B 01 8B 40 04 8D 55 08 52 FF D0 8B 4D 08",
       "offset": "0x0",
       "expect": "8B 4B 0C 8B 01",
-      "note": "CONFIRMED 0x595ECB in Rnd_Guitar_RebuildIfProfileChanged 0x595EA0 (EBX = guitar manager, +0Ch profile loader): [neck] clite remembers the manager"
+      "note": "CONFIRMED 0x595ECB in Rnd_Guitar_RebuildIfProfileChanged 0x595EA0 (EBX = guitar manager, +0Ch profile loader): C-lite remembers the manager"
     },
     {
       "id": "GKL",
@@ -5113,7 +5149,7 @@
       "pattern": "83 E8 02 8D 4F 05 75 05 B9 04 00 00 00 8B 46 08 89 08 C7 40 04 00 00 00 00",
       "offset": "0xD",
       "expect": "8B 46 08 89 08",
-      "note": "CONFIRMED 0x77CE9F in GuitarBindings::GetGuitarStringCount 0x77CE50 (Lua, no native caller): ECX = 6 guitar / 4 bass is stored as the result; [esp+0Ch] = the player index. [neck] clite: a guitar built with 7/8 strings answers that count (core/clite.h, HYPOTHESIS: Lua loops over it)"
+      "note": "CONFIRMED 0x77CE9F in GuitarBindings::GetGuitarStringCount 0x77CE50 (Lua, no native caller): ECX = 6 guitar / 4 bass is stored as the result; [esp+0Ch] = the player index. C-lite: a guitar built with 7/8 strings answers that count (features/clite/clite.h, HYPOTHESIS: Lua loops over it)"
     },
     {
       "id": "GKT",
@@ -5122,7 +5158,7 @@
       "pattern": "E8 ?? ?? ?? ?? 8B 4D 08 85 C9 74 07 8B 11 8B 42 04 FF D0 8B E5 5D C3",
       "offset": "0x5",
       "expect": "8B 4D 08 85 C9",
-      "note": "CONFIRMED 0x5B6098 in Play_Tuning_SetPlayerTargetTuning 0x5B6030 after the call of Play_TargetTuningStore_Set 0x429C30 (ESI player, [EBP+8] Tuning JSON, [EBP+4] caller): [neck] clite picks the count from RsxrString6/7 and, on the song-select path 0x697A24, calls Rnd_Guitar_EnsureForPlayer 0x596030"
+      "note": "CONFIRMED 0x5B6098 in Play_Tuning_SetPlayerTargetTuning 0x5B6030 after the call of Play_TargetTuningStore_Set 0x429C30 (ESI player, [EBP+8] Tuning JSON, [EBP+4] caller): C-lite picks the count from RsxrString6/7 and, on the song-select path 0x697A24, calls Rnd_Guitar_EnsureForPlayer 0x596030"
     },
     {
       "id": "GKH1",
@@ -5131,7 +5167,7 @@
       "pattern": "89 4D BC 8A 43 0B 32 C9 88 4D D8 84 C0 0F 84",
       "offset": "0x3",
       "expect": "8A 43 0B 32 C9",
-      "note": "CONFIRMED 0x58E1BA in Rnd_Headstock_LoadStringMeshes 0x58E090, loop entry (EBX = InstrumentInfo, [EBP-24h] = Headstock 0x38 bytes, six slots): `mov al,[ebx+0Bh]; xor cl,cl` -> [neck] clite: the loop count is min(build count, 6) (crash2.mdmp: slot 6 read params past the object; core/clite.h)"
+      "note": "CONFIRMED 0x58E1BA in Rnd_Headstock_LoadStringMeshes 0x58E090, loop entry (EBX = InstrumentInfo, [EBP-24h] = Headstock 0x38 bytes, six slots): `mov al,[ebx+0Bh]; xor cl,cl` -> C-lite: the loop count is min(build count, 6) (crash2.mdmp: slot 6 read params past the object; features/clite/clite.h)"
     },
     {
       "id": "GKH2",
@@ -5140,7 +5176,7 @@
       "pattern": "8A 4D D8 8B 55 C0 8A 42 0B FE C1 88 4D D8 3A C8 0F 82",
       "offset": "0x3",
       "expect": "8B 55 C0 8A 42 0B",
-      "note": "CONFIRMED 0x58E36D in Rnd_Headstock_LoadStringMeshes 0x58E090, loop end ([EBP-40h] = InstrumentInfo): `mov edx,[ebp-40h]; mov al,[edx+0Bh]` -> [neck] clite: loop count min(build count, 6) (core/clite.h)"
+      "note": "CONFIRMED 0x58E36D in Rnd_Headstock_LoadStringMeshes 0x58E090, loop end ([EBP-40h] = InstrumentInfo): `mov edx,[ebp-40h]; mov al,[edx+0Bh]` -> C-lite: loop count min(build count, 6) (features/clite/clite.h)"
     },
     {
       "id": "PP_SNGD",

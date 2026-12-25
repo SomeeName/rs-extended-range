@@ -21,7 +21,7 @@ void OnPresent(IDirect3DDevice9* dev) {
     ++g_presents;
     g_seen = dev;
     if (g_crash) {
-        *static_cast<volatile int*>(nullptr) = 1;  // an access violation inside the callback
+        *static_cast<volatile int*>(nullptr) = 1;
     }
 }
 
@@ -58,7 +58,7 @@ void Begin() {
     g_seen = nullptr;
 }
 
-D3DPRESENT_PARAMETERS Params() {  // as the fixture creates the device
+D3DPRESENT_PARAMETERS Params() {
     D3DPRESENT_PARAMETERS pp{};
 
     pp.Windowed = TRUE;
@@ -93,7 +93,7 @@ TEST(present_install_patches_slots_16_and_17_and_calls_back_once_per_frame) {
     CHECK(RsxrPresent_InstallOn(d.dev, Cb()));
     CHECK(vt[16] == reinterpret_cast<void*>(&Rsxr_Thunk_Reset));
     CHECK(vt[17] == reinterpret_cast<void*>(&Rsxr_Thunk_Present));
-    CHECK(RsxrPresent_InstallOn(d.dev, Cb()));  // idempotent
+    CHECK(RsxrPresent_InstallOn(d.dev, Cb()));
 
     for (int i = 0; i < 3; ++i) {
         d.dev->BeginScene();
@@ -129,7 +129,7 @@ TEST(present_reset_runs_before_and_after_callbacks) {
     RsxrPresent_UninstallForTests();
 }
 
-// The Present hook that startup installs for force_colourblind when the overlay is off has no Reset callbacks.
+// The Present hook that startup installs for force_colourblind with the overlay off has no Reset callbacks.
 TEST(present_hook_with_only_a_present_callback_passes_reset_through) {
     Device d;
     if (!rsxrd3d::Have(d)) {
@@ -169,12 +169,12 @@ TEST(present_fault_in_the_callback_is_contained_and_sticky) {
     CHECK(!RsxrOverlay_WantsMouse() && !RsxrOverlay_WantsKeys());
     g_crash = false;
     CHECK(SUCCEEDED(d.dev->Present(nullptr, nullptr, nullptr, nullptr)));
-    CHECK_EQ(g_presents, 1);  // never called again
+    CHECK_EQ(g_presents, 1);
     CHECK_EQ(g_disabled, 1);
     D3DPRESENT_PARAMETERS pp = Params();
 
     CHECK(SUCCEEDED(d.dev->Reset(&pp)));
-    CHECK_EQ(g_before, 1);  // still releases (DEFAULT-pool objects would fail the game's Reset)
+    CHECK_EQ(g_before, 1);  // still releases, else DEFAULT-pool objects would fail the game's Reset
     CHECK_EQ(g_after, 0);
     RsxrPresent_UninstallForTests();
 }
@@ -199,7 +199,7 @@ TEST(present_recheck_rehooks_only_when_d3d9_restored_the_slots) {
     RsxrPresent_Recheck();
     CHECK(vt[16] == reinterpret_cast<void*>(&Rsxr_Thunk_Reset));
     CHECK(vt[17] == reinterpret_cast<void*>(&Rsxr_Thunk_Present));
-    vt[17] = o17;  // only Present reset: recover the mixed original/thunk pair
+    vt[17] = o17;  // only Present reset, recover the mixed original/thunk pair
     RsxrPresent_Recheck();
     CHECK(vt[16] == reinterpret_cast<void*>(&Rsxr_Thunk_Reset));
     CHECK(vt[17] == reinterpret_cast<void*>(&Rsxr_Thunk_Present));
@@ -211,7 +211,7 @@ TEST(present_recheck_rehooks_only_when_d3d9_restored_the_slots) {
 
     vt[17] = foreign;
     RsxrPresent_Recheck();
-    CHECK(vt[17] == foreign);  // someone else's hook: left alone
+    CHECK(vt[17] == foreign);
     vt[17] = reinterpret_cast<void*>(&Rsxr_Thunk_Present);
     RsxrPresent_UninstallForTests();
     CHECK(vt[16] == o16 && vt[17] == o17);

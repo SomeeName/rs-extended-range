@@ -88,26 +88,44 @@ def test_ag_child_queries_equal_stock_for_strings_0_to_5(emus, sid, seed):
         assert got == want, (sid, seed, case)
 
 
-def test_ag_children_of_strings_6_and_7_take_part(emus):
+@pytest.mark.parametrize(
+    "sid,string_query", [("AG1", False), ("AG2", False), ("AG2", True), ("AG3", False), ("AG3", True)]
+)
+@pytest.mark.parametrize("string", (6, 7))
+def test_ag_children_of_strings_6_and_7_count_like_string_0(emus, sid, string, string_query):
+    """The patched answer for a child of string 6 or 7 is the stock answer for the same child on string 0. AG1 has no
+    query for one string."""
     import random
 
-    rng = random.Random(5)
-    _, patched = emus
-    ev = agg_setup(patched, rng, 0, s67=(2, 0xFF))
-    for s in range(6):
-        patched.uc.mem_write(ev + 0xC04 + 4 * s, struct.pack("<i", -1))
-    child = TRK + 8 + 2 * 0xC28
-    patched.uc.mem_write(child + 0x64, b"\x01")
-    patched.uc.mem_write(child + 0x84, b"\x00")
-    patched.uc.mem_write(child + 0x56, b"\x00")
-    assert run_agg(patched, AGG["AG1"], ev, False) & 0xFF == 0  # string 6's child failed
-    patched.uc.mem_write(child + 0x56, b"\x01")
-    assert run_agg(patched, AGG["AG1"], ev, False) & 0xFF == 1
+    stock, patched = emus
+    rng = random.Random(string)
+    answers = set()
+    for _ in range(40):
+        child, state = rng.randrange(10), rng.getstate()
+        for emu, slot in ((stock, 0), (patched, string)):
+            rng.setstate(state)
+            tail = [0xFF, 0xFF]
+            if slot >= 6:
+                tail[slot - 6] = child
+            ev = agg_setup(emu, rng, 0, tail)
+            emu.uc.mem_write(ev + 0xC04, struct.pack("<i", child if slot == 0 else -1))
+            emu.uc.mem_write(TRK + 0x10000, bytes([slot]))
+        want = run_agg(stock, AGG[sid], ev, string_query) & 0xFF
+        assert run_agg(patched, AGG[sid], ev, string_query) & 0xFF == want
+        answers.add(want)
+    assert answers == {0, 1}
 
 
 # ---- loop-latch predicates PD2-PD5: stock for strings 0-5, strings 6/7 from the eval tails ------
 
-PRED = {0x877D20: (UC_X86_REG_EDX, 0x800), 0x877D60: (UC_X86_REG_ECX, 0x401810), 0x877DD0: (UC_X86_REG_EDX, 0x10)}
+# the register that holds the eval
+PRED = {
+    0x877CF0: UC_X86_REG_ECX,
+    0x877D20: UC_X86_REG_EDX,
+    0x877D60: UC_X86_REG_ECX,
+    0x877DD0: UC_X86_REG_EDX,
+    0x877E10: UC_X86_REG_ECX,
+}
 EVP = DATA + 0x70000
 
 
@@ -141,13 +159,13 @@ def run_pred(emu: Emu, fn: int, reg: int) -> int:
     return emu.uc.reg_read(UC_X86_REG_EAX)
 
 
-@pytest.mark.parametrize("fn", sorted(PRED) + [0x877E10, 0x877CF0])
+@pytest.mark.parametrize("fn", sorted(PRED))
 @pytest.mark.parametrize("seed", range(20))
 def test_pd_predicates_without_string_6_are_stock(emus, fn, seed):
     import random
 
     stock, patched = emus
-    reg = PRED.get(fn, (UC_X86_REG_ECX, 0))[0]
+    reg = PRED[fn]
     rng = random.Random(seed)
     st = rng.getstate()
     pred_eval(stock, rng, False)

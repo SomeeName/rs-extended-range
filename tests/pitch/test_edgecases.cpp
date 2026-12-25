@@ -26,8 +26,8 @@ TEST(pitch_empty_and_partial_tuning_clear_previous_extended_offsets) {
 TEST(pitch_lowest_limits_extra_strings_to_the_active_width_and_instrument) {
     const int16_t tuning[8] = {0, 0, 0, 0, 0, 0, -7, -12};
 
-    // hooks.cpp: g_rsxr_pitch_gbase[6/7] = 35/30, so lowered extras are 35-7=28 and 30-12=18.
-    // g_rsxr_pitch_bbase[0] = 28; bass keeps its stock lowest value and ignores guitar extras.
+    // The guitar bases for strings 6 and 7 are 35 and 30, so the lowered extras are 28 and 18.
+    // The bass base for string 0 is 28, and bass ignores guitar extras.
     CHECK_EQ(rsxrp::Lowest(40, tuning, 0, false), 40);
     CHECK_EQ(rsxrp::Lowest(40, tuning, 6, false), 40);
     CHECK_EQ(rsxrp::Lowest(40, tuning, 7, false), 28);
@@ -40,8 +40,7 @@ TEST(pitch_lowest_limits_extra_strings_to_the_active_width_and_instrument) {
 TEST(pitch_expected_pitch_respects_bass_bounds_and_unsigned_fallback) {
     const int16_t tuning[8] = {-12, 0, 0, 0, 0, 0, -2, -5};
 
-    // hooks.cpp base tables: guitar[6/7] = 35/30, bass[0/3] = 28/43.
-    // Expected pitches: 35-2+0=33, 30-5+24=49, 28-12+0=16, 43+0+24=67.
+    // The bases are 35 and 30 for guitar strings 6 and 7, and 28 and 43 for bass strings 0 and 3.
     CHECK_EQ(rsxrp::ExpectedPitch8(tuning, 0, 6, 0), 33u);
     CHECK_EQ(rsxrp::ExpectedPitch8(tuning, 0, 7, 24), 49u);
     CHECK_EQ(rsxrp::ExpectedPitch8(tuning, 2, 0, 0), 16u);

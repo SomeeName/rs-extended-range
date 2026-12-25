@@ -4,8 +4,8 @@
 #include <cstring>
 
 namespace {
-// The game's chain in local memory: a global that points to the UI manager, the manager's current state at +28h and
-// the state's name at +8Ch, an inline game string (16-byte buffer, end pointer at +10h, +14h pointing at +10h).
+// The game's chain in local memory. A global points to the UI manager, its current state is at +0x28 and the
+// state name at +0x8C. That is an inline game string with a 16-byte buffer and the end pointer at +0x10.
 struct UiChain {
     uint32_t global = 0;
     uint8_t manager[0x30] = {};

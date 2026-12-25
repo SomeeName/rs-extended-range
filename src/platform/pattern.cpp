@@ -48,10 +48,8 @@ void Rsxr_ByteHistogram(const uint8_t* data, size_t size, size_t hist[256]) {
     }
 }
 
-// The naive scan compared every pattern at every .text offset: ~720 sites x 13 MB took ~19 s at
-// startup, so the sites were written ~22 s after launch - after the game had already built objects
-// whose layout the sites change (the ColourManager at ~12 s, fix/colours2). memchr on the pattern's
-// rarest fixed byte visits only the anchor's occurrences.
+// A naive scan of ~720 sites over 13 MB took ~19 s at startup, so the sites were written after the game had built
+// objects whose layout they change. memchr on the pattern's rarest fixed byte visits only that byte's occurrences.
 std::vector<size_t> Rsxr_FindAll(const uint8_t* data, size_t size, const RsxrPattern& p, size_t maxHits,
                                  const size_t* hist) {
     std::vector<size_t> hits;
@@ -75,7 +73,7 @@ std::vector<size_t> Rsxr_FindAll(const uint8_t* data, size_t size, const RsxrPat
         }
     }
 
-    if (j == n) {  // all wildcards: every offset matches
+    if (j == n) {  // all wildcards, every offset matches
         for (size_t i = 0; i + n <= size && hits.size() < maxHits; ++i) {
             hits.push_back(i);
         }
@@ -84,7 +82,7 @@ std::vector<size_t> Rsxr_FindAll(const uint8_t* data, size_t size, const RsxrPat
     }
 
     const uint8_t anchor = p.bytes[j];
-    const uint8_t* const last = data + (size - n) + j;  // last valid anchor position
+    const uint8_t* const last = data + (size - n) + j;
     const uint8_t* q = data + j;
 
     while (q <= last) {
@@ -111,4 +109,43 @@ std::vector<size_t> Rsxr_FindAll(const uint8_t* data, size_t size, const RsxrPat
     }
 
     return hits;
+}
+
+bool Rsxr_FindClosest(const uint8_t* data, size_t size, const RsxrPattern& p, size_t maxMismatches,
+                      RsxrClosestMatch& out) {
+    const size_t n = p.bytes.size();
+    size_t fixed = 0;
+
+    for (size_t k = 0; k < n; ++k) {
+        fixed += p.wild[k] ? 0 : 1;
+    }
+
+    if (n == 0 || fixed == 0 || size < n) {
+        return false;
+    }
+
+    bool found = false;
+    size_t best = maxMismatches;
+
+    for (size_t i = 0; i + n <= size; ++i) {
+        size_t miss = 0;
+
+        for (size_t k = 0; k < n && miss <= best; ++k) {
+            miss += !p.wild[k] && data[i + k] != p.bytes[k] ? 1 : 0;
+        }
+
+        if (miss > best || (found && miss == best)) {
+            continue;
+        }
+
+        found = true;
+        best = miss;
+        out = {i, miss, fixed};
+
+        if (miss == 0) {
+            break;
+        }
+    }
+
+    return found;
 }

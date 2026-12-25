@@ -4,29 +4,28 @@
 #include <windows.h>
 #include <d3d9.h>
 
-// The stock colour ramps (swap_ramp.cpp): candidates found by the worker are painted in place on the render thread,
-// and painted again when the colour changes.
+// The stock color ramps, painted in place on the render thread and again when the color changes.
 namespace rsxrswap {
 struct RampState {
     RsxrSwapCfg cfg = {{kRsxrDefaultColour, kRsxrDefaultColour}};
-    CRITICAL_SECTION* listLock;   // the game's NiTexture list lock
-    uintptr_t d3d9Lo, d3d9Hi;     // d3d9.dll's image
-    RsxrSwapValidator validator;  // tests: replaces the engine revalidation
+    CRITICAL_SECTION* listLock;  // the game's NiTexture list lock
+    uintptr_t d3d9Lo, d3d9Hi;
+    RsxrSwapValidator validator;  // tests replace the engine revalidation
     volatile bool injectFault;
-    volatile LONG recolourReq;  // RsxrSwap_RequestRecolour -> the render thread (OnSet)
+    volatile LONG recolourReq;  // set by RsxrSwap_RequestRecolour for the render thread
     volatile LONG recolourRgb[2] = {LONG(kRsxrDefaultColour), LONG(kRsxrDefaultColour)};
     // Render thread only.
-    uint32_t rgb8[2] = {0xFFFFFFFF, 0xFFFFFFFF};  // the eighth string's colours of the last Recolour (none yet)
-    uint32_t colourGeneration;  // counts colour changes; a ramp painted with older colours is painted again
-    RsxrCand* processing;       // the candidate Process works on (fault handler)
+    uint32_t rgb8[2] = {0xFFFFFFFF, 0xFFFFFFFF};  // the eighth string's colors of the last Recolour
+    uint32_t colourGeneration;                    // a ramp painted with older colors is painted again
+    RsxrCand* processing;                         // for the fault handler
 };
 
 extern RampState g_ramp;
 
-// Render thread, every SetTexture on the hooked device: paints what is due. Never changes the bind.
+// Render thread, every SetTexture. Paints what is due, never changes the bind.
 void OnSet(IDirect3DDevice9* dev, DWORD stage, IDirect3DBaseTexture9* tex);
-// After a fault inside OnSet: unlock what a paint left locked, refuse the candidate it worked on.
+// After a fault in OnSet, unlocks what a paint left locked and refuses its candidate.
 void AfterFault();
-// Tests: clears the request flags and the colour generation.
+// Tests. Clears the request flags and the color generation.
 void ResetRamp();
 }  // namespace rsxrswap

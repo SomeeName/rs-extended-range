@@ -1,16 +1,17 @@
-// The native manifest rewriter (model/nativemanifest.h): native Tuning objects become the current form.
+// The native manifest rewriter turns native Tuning objects into the current form.
 #include "../tones/manifest_fixture.h"
 #include "model/nativemanifest.h"
 #include "test.h"
+#include <cstdio>
 #include <string>
+#include <vector>
 
 namespace {
 using rsxrnative::JsonExtent;
 using rsxrnative::ManifestStats;
 using rsxrnative::RewriteManifest;
 
-// An arrangement's attributes named `name` ("Bass" is a bass, any other name a guitar) with the marker and a
-// native Tuning of the given values.
+// Attributes of an arrangement named `name` with the marker and a native Tuning. "Bass" is a bass, others a guitar.
 std::string Attributes(const char* name, std::initializer_list<int> tuning) {
     std::string s = "{\"ArrangementName\": \"";
 
@@ -41,6 +42,18 @@ std::string Run(const std::string& in, ManifestStats* stats = nullptr) {
     }
 
     return out;
+}
+
+const std::string kIdA(32, 'A'), kIdB(32, 'B'), kIdC(32, 'C');
+
+std::string Entry(const std::string& id, const std::string& attributes) {
+    return "\"" + id + "\": {\"Attributes\": " + attributes + "}";
+}
+
+// A header file with one stock arrangement and `section` as the value of the shared section.
+std::string Shared(const std::string& section) {
+    return "{\"Entries\": {" + Entry(kIdA, "{\"SongKey\": \"S\"}") + "}, \"RsxrEntries\": " + section +
+           ", \"InsertRoot\": \"Static.Songs.Headers\"}";
 }
 
 const char kSix[] = "\"string0\": 0, \"string1\": 0, \"string2\": 0, \"string3\": 0, \"string4\": 0, \"string5\": 0";
@@ -170,15 +183,37 @@ TEST(nativemanifest_text_without_a_native_arrangement_is_left_alone) {
     CHECK(Run("{\"Tuning\": {\"string0\": 0, \"string6\": 1}}") == "<unchanged>");
     CHECK(Run("{\"Note\": \"\\\"ExtendedRange\\\"\", \"Tuning\": {\"string0\": 0}}") == "<unchanged>");
     CHECK(Run("") == "<unchanged>");
-    CHECK(Run("{\"ExtendedRange\": {\"Version\": 1}, \"Tuning\": {\"string0\": 0}") == "<unchanged>");  // not closed
+    CHECK(Run("{\"ExtendedRange\": {\"Version\": 1}, \"Tuning\": {\"string0\": 0}") == "<unchanged>");
     CHECK(Run("{\"ExtendedRange\": 1, \"Tuning\": {\"string0\": 0}} trailing") == "<unchanged>");
-    CHECK(Run("{\"ExtendedRange\": 1x\", \"Tuning\": {\"string0\": 0}, \"a\": \"}\"}") ==
-          "<unchanged>");  // no quote in a literal
+    CHECK(Run("{\"ExtendedRange\": 1x\", \"Tuning\": {\"string0\": 0}, \"a\": \"}\"}") == "<unchanged>");
 
     std::string out;
 
     CHECK(!RewriteManifest(nullptr, 0, &out));
     CHECK(!RewriteManifest("{}", 2, nullptr));
+}
+
+TEST(nativemanifest_lists_the_songs_with_an_extended_arrangement) {
+    ManifestStats stats;
+    const std::string six = std::string("\"Tuning\": {") + kSix + "}";
+    const std::string bad = "\"ExtendedRange\": {\"Version\": 2}, " + six;
+
+    CHECK(Run("[{\"SongKey\": \"Stock\", " + six + "}]", &stats) == "<unchanged>");
+    CHECK(stats.extendedSongs.empty());
+
+    std::string native = Attributes("Lead", {-7, 1, 2, 3, 4, 5, 6});
+
+    native.insert(1, "\"SongKey\": \"Native\", ");
+    CHECK(Run("[" + native + ", {\"SongKey\": \"Stock\", " + six + "}]", &stats) != "<unchanged>");
+    CHECK(stats.extendedSongs == std::vector<std::string>{"Native"});
+
+    // An invalid native arrangement plays as a six-string one, and a SongKey has to be a text.
+    const std::string noKey = Attributes("Lead", {-7, 1, 2, 3, 4, 5, 6});
+    std::string numberKey = noKey;
+
+    numberKey.insert(1, "\"SongKey\": 1, ");
+    CHECK(Run("[{\"SongKey\": \"Bad\", " + bad + "}, " + numberKey + ", " + noKey + "]", &stats) != "<unchanged>");
+    CHECK(stats.bad == 1 && stats.extendedSongs.empty());
 }
 
 TEST(nativemanifest_an_invalid_native_arrangement_gets_six_harmless_entries) {
@@ -224,11 +259,11 @@ TEST(nativemanifest_extent_ends_at_the_closing_bracket) {
 
     CHECK(JsonExtent(text, sizeof text) == end);
     CHECK(JsonExtent(text, end) == end);
-    CHECK(JsonExtent(text, end - 1) == 0);  // not closed within the limit
+    CHECK(JsonExtent(text, end - 1) == 0);
     CHECK(JsonExtent("[1, 2] x", 16) == 6);
     CHECK(JsonExtent(" \xEF\xBB\xBF{}", 16) == 0);  // a mark is only skipped at the very start
     CHECK(JsonExtent("\xEF\xBB\xBF\r\n{}", 16) == 7);
-    CHECK(JsonExtent("{\"a\": 1", 16) == 0);  // ends at the terminator, never closed
+    CHECK(JsonExtent("{\"a\": 1", 16) == 0);
     CHECK(JsonExtent("{\"a\\", 16) == 0);
     CHECK(JsonExtent("12", 16) == 0 && JsonExtent("", 16) == 0 && JsonExtent(nullptr, 16) == 0);
 }
@@ -244,7 +279,7 @@ TEST(nativemanifest_text_with_a_mark_or_bytes_behind_it) {
     CHECK(Run(behind) == "<unchanged>");  // the caller passes the value's own extent
     CHECK(JsonExtent(behind.c_str(), behind.size()) == native.size());
 
-    const char two[2] = {'{', '}'};  // nothing behind it: the mark test must not read a third byte
+    const char two[2] = {'{', '}'};  // the BOM check must not read a third byte
 
     CHECK(JsonExtent(two, 1u << 20) == 2);
 }
@@ -273,18 +308,123 @@ TEST(nativemanifest_repeated_and_nested_members_never_leave_a_seventh_key) {
     const std::string tuned = "\"Tuning\": {\"string0\": 1, \"string1\": 2, \"string2\": 3, \"string3\": 4, "
                               "\"string4\": 5, \"string5\": 6}";
 
-    // A repeated Tuning: the game's parser may keep either, so both become six entries.
+    // A repeated Tuning. The game's parser may keep either, so both become six entries.
     CHECK(Run("{" + marker + ", \"Tuning\": {}, " + native + "}", &stats) ==
           std::string("{\"Tuning\": {") + kSix + "}, " + tuned + "}");
     CHECK(stats.rewritten == 0 && stats.bad == 1);
     CHECK(Run("{" + marker + ", " + native + ", \"Tuning\": 5}") == "{" + tuned + ", \"Tuning\": 5}");
 
-    // A marker inside a marker: the outer arrangement is still rewritten.
+    // A marker inside a marker still rewrites the outer arrangement.
     CHECK(Run("{\"ExtendedRange\": {\"Version\": 1, \"ExtendedRange\": 1}, " + native + "}") ==
           "{\"Tuning\": {\"string0\": 2, \"string1\": 3, \"string2\": 4, \"string3\": 5, \"string4\": 6, "
           "\"string5\": 7, \"RsxrString6\": 1}}");
 
-    // A marked arrangement inside another one's Tuning: the outer Tuning replaces it.
+    // A marked arrangement inside another one's Tuning is replaced by the outer Tuning.
     CHECK(Run("{" + marker + ", \"Tuning\": {\"string0\": {" + marker + ", " + native + "}, \"string6\": 1}}") ==
           std::string("{\"Tuning\": {") + kSix + "}}");
+}
+
+TEST(nativemanifest_shared_entries_join_the_entry_list) {
+    const std::string seven = Attributes("Lead", {-1, 1, 2, 3, 4, 5, 6}), five = Attributes("Bass", {1, 2, 3, 4, 5});
+    const std::string section = "{" + Entry(kIdB, seven) + ", " + Entry(kIdC, five) + "}";
+    const std::string stock = Entry(kIdA, "{\"SongKey\": \"S\"}");
+    const std::string moved = Entry(kIdB, Run(seven)) + ", " + Entry(kIdC, Run(five));
+    const std::string root = "\"InsertRoot\": \"Static.Songs.Headers\"";
+    ManifestStats stats;
+
+    CHECK(Run(Shared(section), &stats) == "{\"Entries\": {" + stock + ", " + moved + "}, " + root + "}");
+    CHECK(stats.shared == 2 && stats.rewritten == 2 && stats.bad == 0 && !stats.sectionProblem);
+
+    // The section can stand before or after the list, and the list can be empty.
+    CHECK(Run("{\"RsxrEntries\": " + section + ", \"Entries\": {" + stock + "}}") ==
+          "{\"Entries\": {" + stock + ", " + moved + "}}");
+    CHECK(Run("{\"Entries\": {" + stock + "}, \"RsxrEntries\": " + section + "}") ==
+          "{\"Entries\": {" + stock + ", " + moved + "}}");
+    CHECK(Run("\xEF\xBB\xBF{\"Entries\": {}, \"RsxrEntries\": " + section + "}") ==
+          "\xEF\xBB\xBF{\"Entries\": {" + moved + "}}");
+}
+
+TEST(nativemanifest_a_shared_song_counts_as_extended) {
+    std::string seven = Attributes("Lead", {-1, 1, 2, 3, 4, 5, 6});
+    ManifestStats stats;
+
+    seven.insert(1, "\"SongKey\": \"S\", ");
+    CHECK(Run(Shared("{" + Entry(kIdB, seven) + "}"), &stats) != "<unchanged>");
+    CHECK(stats.extendedSongs == std::vector<std::string>{"S"});
+}
+
+TEST(nativemanifest_an_invalid_shared_section_is_left_alone) {
+    const std::string seven = Attributes("Lead", {-1, 1, 2, 3, 4, 5, 6});
+    const std::string good = Entry(kIdB, seven);
+    std::string newer = seven;  // a format version this mod does not know
+    const std::string version = "\"Version\": ";
+
+    newer.replace(newer.find(version) + version.size(), 1, "2");
+
+    const std::string sections[] = {
+        "5",
+        "[" + seven + "]",
+        "{}",
+        "{" + good + ", " + good + "}",
+        "{" + Entry(std::string(32, 'a'), seven) + "}",  // the stock entry's id in lower case
+        "{" + Entry("short", seven) + "}",
+        "{" + Entry(std::string(32, 'G'), seven) + "}",
+        "{" + good + ", " + Entry(kIdC, "{\"ArrangementName\": \"Lead\"}") + "}",
+        "{" + good + ", \"" + kIdC + "\": " + seven + "}",
+        "{" + good + "}, \"RsxrEntries\": {" + Entry(kIdC, seven) + "}",
+        "{" + good + ", " + Entry(kIdC, Attributes("Lead", {0, 0, 0, 0, 0})) + "}",         // no five-string guitar
+        "{" + good + ", " + Entry(kIdC, Attributes("Lead", {99, 0, 0, 0, 0, 0, 0})) + "}",  // no valid offset
+        "{" + good + ", " + Entry(kIdC, newer) + "}",
+    };
+
+    for (const std::string& section : sections) {
+        ManifestStats stats;
+
+        CHECK(Run(Shared(section), &stats) == "<unchanged>");
+        CHECK(stats.sectionProblem && !stats.shared && !stats.rewritten && stats.extendedSongs.empty());
+    }
+
+    // No entry list, two of them, or a text that is not valid JSON.
+    for (const std::string& text :
+         {"{\"RsxrEntries\": {" + good + "}}", "{\"Entries\": {}, \"Entries\": {}, \"RsxrEntries\": {" + good + "}}",
+          Shared("{" + good + ",}")}) {
+        ManifestStats stats;
+
+        CHECK(Run(text, &stats) == "<unchanged>");
+        CHECK(stats.sectionProblem != nullptr);
+    }
+
+    // Extended arrangements in the entry list itself are still converted.
+    const std::string start = "{\"Entries\": {", end = "}, \"RsxrEntries\": {" + Entry("short", seven) + "}}";
+
+    CHECK(Run(start + good + end) == start + Entry(kIdB, Run(seven)) + "}, \"RsxrEntries\": null}");
+}
+
+TEST(nativemanifest_shared_entries_of_several_songs) {
+    std::string first = Attributes("Lead", {-1, 1, 2, 3, 4, 5, 6}), second = Attributes("Bass", {1, 2, 3, 4, 5});
+    ManifestStats stats;
+
+    first.insert(1, "\"SongKey\": \"S\", ");
+    second.insert(1, "\"SongKey\": \"T\", ");
+    CHECK(Run(Shared("{" + Entry(kIdB, first) + ", " + Entry(kIdC, second) + "}"), &stats) != "<unchanged>");
+    CHECK_EQ(stats.shared, 2);
+    CHECK(stats.extendedSongs == std::vector<std::string>({"S", "T"}));
+}
+
+TEST(nativemanifest_a_huge_shared_section_takes_linear_time) {
+    constexpr int kCount = 20000;
+    const std::string seven = Attributes("Lead", {-1, 1, 2, 3, 4, 5, 6});
+    std::string section = "{";
+    ManifestStats stats;
+
+    for (int i = 0; i < kCount; ++i) {
+        char id[33];
+
+        std::snprintf(id, sizeof id, "%032X", i);
+        section += (i ? ", " : "") + Entry(id, seven);
+    }
+
+    CHECK(Run(Shared(section + "}"), &stats) != "<unchanged>");
+    CHECK_EQ(stats.shared, kCount);
+    CHECK_EQ(stats.rewritten, kCount);
 }

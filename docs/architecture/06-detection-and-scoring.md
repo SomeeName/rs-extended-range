@@ -58,6 +58,16 @@ low range. After each of them:
 PR0 records, per detector, the floor that the reset wrote. So another mod's patched floor (RSMods' low tuning fix
 writes 18 at `0x4DBF79`) is never raised.
 
+### How long the extra strings last
+
+Song setup (S4) records which song a detector was set up for. The extra strings of that song last until the song is
+freed (SF1).
+
+- The game resets the detector when the player opens or closes the tuner during a song (CONFIRMED: `0x4E8EB0`, called by
+  the tuner's modes and `UI_PlayerTuner_Teardown`), and then applies the profile's six strings. PR0 and S3 keep the extra
+  strings in both steps.
+- Guitarcade uses the same detector without song setup, after the song was freed. It gets the stock range.
+
 ### Lower limit
 
 The lower limit is 18. In game (log), the rate is 48000 and the buffer 2048. The clamp is therefore at
@@ -170,8 +180,8 @@ The hold has no time cap. A real bass's decaying low B loses the pitch for longe
 let the bend snap back after about a second (owner report). PBH logs one line per bent low B note (reads without a
 pitch, longest gap, low reads held; first 40).
 
-**Not covered yet:** inverse pitch (I1 / `0x8750C0`), bass peg colors, and a tuner wrong-instrument threshold for
-B0.
+**Not covered yet:** the played-note classification `0x8750C0` (I1 covers the inverse pitch of strings 4 and 5),
+bass peg colors, and a tuner wrong-instrument threshold for B0.
 
 </details>
 
@@ -194,9 +204,12 @@ k = setting / |row 0 - row 1| about the center of the stock rows (z 0 for guitar
 
 What follows the new spacing:
 
-- **Lanes, gems, strings and the floor** follow it directly.
+- **Lanes, gems and strings** follow it directly.
+- **Floor, song camera, chord frames and fret glow** are stock geometry at the stock width. `ScaleWithStrings` moves the
+  stock floor end the same way as the strings before the extra lanes are added, so the gap below the lowest string is
+  k times the stock one. `tests/frets/test_neck_spacing.cpp` checks this for all instruments.
 - **Fret bars.** F1 measures d from the string objects, but the stock bar mesh keeps its width. So the bar's
-  midpoint and half length are scaled by k first (`ScaleBarMid`), and k is folded into the bar scale. The wires
+  midpoint and half length are scaled by k first (`ScaleWithStrings`), and k is folded into the bar scale. The wires
   keep the stock margin (times k) beyond the outer strings (checked in game 2026-10-29: bass 6 at 1.608, bass 5 at
   2.01, guitar 7 at 1.34; inlays stay inside the narrowed neck).
 - **Headstock.** The headstock's string segments are static model geometry at the stock pitch. So

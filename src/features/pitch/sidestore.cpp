@@ -31,15 +31,14 @@ struct SharedGuard {
 };
 }  // namespace
 
-// No exception may leave these: they are called from naked asm stubs inside game frames.
+// Called from naked stubs inside game frames, so no exception may leave these.
 void RsxrStore_Set(const void* key, RsxrEntry e) {
     ExclusiveGuard guard;
 
     try {
-        // An inactive entry reads exactly like a missing one (Get callers test .active), so it is not
-        // kept: one entry per song and object would otherwise stay for the life of the game (leak
-        // audit). Active entries are capped: a new song's objects are new addresses, the older ones
-        // are dead sessions (a live session registers just before it plays).
+        // Inactive entries read like missing ones, so we don't keep them. Otherwise one entry per song and object
+        // would stay for the life of the game. Active entries are capped, because a new song's objects get new
+        // addresses and the old ones are dead.
         if (!e.active) {
             Map().erase(reinterpret_cast<uintptr_t>(key));
             return;
@@ -50,7 +49,7 @@ void RsxrStore_Set(const void* key, RsxrEntry e) {
         }
         Map()[reinterpret_cast<uintptr_t>(key)] = e;
     } catch (...) {
-        // Out of memory: drop the entry; callers then see "not active" (stock behaviour).
+        // Out of memory. Drop the entry, so callers see "not active" and get the stock behavior.
     }
 }
 

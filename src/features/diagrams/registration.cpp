@@ -1,14 +1,12 @@
-// The chord-diagram hooks ([chords] diagrams7): looked up by src/registry.cpp (Rsxr_FindHook) and written by the
-// main batch, DGB DGM DGS TP13 (full-mode mid-hooks, hooks_mid.cpp) only with g_rsxr_diagrams (Rsxr_ShouldPatch). Group
-// Diagrams; the X_D* refs (the game's dictionary functions GamePut calls) are data references and stay in the Core
-// group (Rsxr_FeatureOf).
+// The chord-diagram hooks DGB, DGM, DGS and TP13, written only with g_rsxr_diagrams. The X_D* refs to the game's
+// dictionary functions are data references and stay in the Core group.
 #include "features/diagrams/diagrams.h"
 #include "model/gates.h"
 #include "model/groups.h"
 #include <iterator>
 
 extern "C" {
-void Rsxr_Mid_DGM(RsxrMid::Context&);  // hooks_mid.cpp
+void Rsxr_Mid_DGM(RsxrMid::Context&);
 void Rsxr_Mid_DGS(RsxrMid::Context&);
 void Rsxr_Mid_TP13(RsxrMid::Context&);
 void Rsxr_Mid_DGB(RsxrMid::Context&);

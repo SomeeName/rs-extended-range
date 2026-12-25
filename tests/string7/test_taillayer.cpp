@@ -1,6 +1,5 @@
-// TL1 (features/string7/hooks_taillayer.cpp): the note tails of strings 6/7 get the draw layers below the low E's, so
-// they draw in front of it (the game draws the highest layer first). With the extended bass slot layout the bass low B
-// (slot 4) does the same. The callback runs on a fake note info.
+// TL1 gives the note tails of strings 6 and 7 draw layers below the low E's, so they draw in front of it. The game
+// draws the highest layer first. With the extended bass slot layout the bass low B (slot 4) does the same.
 #include "features/nslot/nslot.h"
 #include "features/string7/string7.h"
 #include "features/string7/taillayer.h"
@@ -12,7 +11,7 @@
 extern "C" void __cdecl Rsxr_Mid_TL1(RsxrMid::Context& c);
 
 namespace {
-constexpr uint32_t kTailString = 0x29;  // note info +29h: u8 string
+constexpr uint32_t kTailString = 0x29;  // note info +0x29, u8 string
 constexpr uint32_t kHighWord = 0x12340000u;
 constexpr uint32_t kLowE = 0, kHighE = 5;
 constexpr uint32_t kString7 = rsxrns::kExtraSlot, kString8 = rsxrns::kExtraSlot + 1;
@@ -49,7 +48,7 @@ TEST(tl1_stock_strings_keep_the_stock_layer) {
 }
 
 TEST(tl1_extra_strings_draw_in_front_of_the_low_e) {
-    // Lower layer = drawn later = in front. Each string further outside is one step lower.
+    // A lower layer draws later, in front. Each string further outside is one step lower.
     CHECK_EQ(Run(kString7) + rsxrtl::kTailStep, Run(kLowE));
     CHECK_EQ(Run(kString8) + rsxrtl::kTailStep, Run(kString7));
 }
@@ -75,7 +74,7 @@ TEST(tl1_slots_past_capacity_keep_the_stock_layer) {
 }
 
 TEST(tl1_stock_bass_keeps_the_stock_layer) {
-    // A 4-string bass leaves the bass slot layout off; with it on, the stock bass strings still keep their layers.
+    // A 4-string bass leaves the bass slot layout off. With it on, the stock bass strings keep their layers.
     for (const bool on : {false, true}) {
         BassSlots bass(on);
 

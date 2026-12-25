@@ -13,8 +13,8 @@
 #include <cstring>
 #include <iterator>
 
-// The edited headstock per guitar (game thread, N5): which frame instance, which stock parts are culled, and the
-// hand-over to the segment and peg steps.
+// The edited headstock per guitar, game thread. Picks the frame instance, culls stock parts and runs the segment and
+// peg steps.
 
 using namespace rsxrasset;
 using rsxrhead::g_head;
@@ -39,7 +39,6 @@ Head* Slot(uint8_t* guitar) {
     return nullptr;
 }
 
-// RSMods' Remove Headstock: the model and its peg entities culled (hide) or back (defined below).
 void HideForRsmods(Head& h, bool hide);
 
 void FreeSlot(Head& h) {
@@ -74,8 +73,8 @@ void Restore(Head& h) {
     h.applied = false;
 }
 
-// RSMods' Remove Headstock only knows the stock models: while it would hide the headstock (RsxrAsset_RsmodsHides),
-// ours goes too, the model and every peg entity, as RSMods removes the stock pegs with it.
+// RSMods' Remove Headstock only knows the stock models. While it would hide the headstock, ours goes too, model and
+// pegs.
 void HideForRsmods(Head& h, bool hide) {
     if (!hide && !h.rsmodsHidden) {
         return;
@@ -99,13 +98,13 @@ void HideForRsmods(Head& h, bool hide) {
     h.rsmodsHidden = hide;
 }
 
-void Show(Head& h) {  // every frame while wanted: alt shown, its stock siblings culled
+void Show(Head& h) {  // every frame while wanted, alt shown and its stock siblings culled
     EachChild(Rsxr_SafeRead<uint8_t*>(h.alt, kParent), [&](uint8_t* c) {
         if (c == h.alt || !IsNodeOrMesh(c)) {
             return true;  // effects stay
         }
         if (Rsxr_SafeRead<uint16_t>(c, kFlags) & 1) {
-            return true;  // already culled (by the game or by us)
+            return true;  // already culled
         }
 
         bool known = false;
@@ -116,7 +115,7 @@ void Show(Head& h) {  // every frame while wanted: alt shown, its stock siblings
 
         if (!known) {
             if (h.nsibs >= static_cast<int>(std::size(h.sibs))) {
-                return true;  // list full: a part culled here could never be restored, so it stays shown
+                return true;  // list full, a part culled here could never be restored
             }
 
             h.sibs[h.nsibs++] = c;
@@ -151,15 +150,14 @@ void Show(Head& h) {  // every frame while wanted: alt shown, its stock siblings
     uint8_t* info = Rsxr_SafeRead<uint8_t*>(h.guitar, kGuitarInfo);
 
     h.onNonInline =
-        info && Rsxr_SafeRead<uint8_t>(info, kInfoInline) == 0;  // InstrumentInfo +0Ah in-line (CONFIRMED 0x58ABEC)
-    // The in-line peg swap is the 3+3 guitar's (peg_bakelite); a 2+2 bass (+0 = 2) keeps its own pegs on our model,
-    // drawn smaller.
+        info && Rsxr_SafeRead<uint8_t>(info, kInfoInline) == 0;  // InstrumentInfo +0x0A in-line (CONFIRMED 0x58ABEC)
+    // The in-line peg swap is for the 3+3 guitar. A 2+2 bass keeps its own pegs on our model, drawn smaller.
     if (h.onNonInline && !rsxr::IsBassKind(Rsxr_SafeRead<uint8_t>(info, rsxr::kInfoKind))) {
         InlinePegs(h);
     } else if (h.onNonInline) {
         BassPairPegs(h);
     }
-    // Native strings: the stock segment colour loop does it for strings 6/7 (GSHC, features/strings/strings.h).
+    // With native strings the stock segment color loop handles strings 6/7 (GSHC).
     const bool nativeColour =
         g_rsxr_native_strings && rsxrgs::IsNative(Rsxr_SafeRead<uint8_t*>(h.guitar, kGuitarStrings));
     const unsigned strings = info ? Rsxr_SafeRead<uint8_t>(info, kInfoStrings) : 0;
@@ -171,7 +169,7 @@ void Show(Head& h) {  // every frame while wanted: alt shown, its stock siblings
             continue;
         }
 
-        // The 8-string model on a 7-string guitar: string_size_8 has no string to follow.
+        // The 8-string model on a 7-string guitar. string_size_8 has no string to follow.
         SetCulled(h.segX[e], !ExtraShown(e, strings));
         if (!nativeColour) {
             ColourExtra(h, e);
@@ -181,8 +179,7 @@ void Show(Head& h) {  // every frame while wanted: alt shown, its stock siblings
     HideForRsmods(h, RsxrAsset_RsmodsHides(RsxrAsset_RsmodsNow(), rsxrclite::TunerHolds(uintptr_t(h.guitar))));
 }
 
-// The per-frame state that a new frame instance starts without. The peg fields (pegDone, pegCheckedSet) are kept as
-// they always were.
+// The per-frame state a new frame instance starts without. The peg fields are kept.
 void ForgetFrameState(Head& h) {
     h.nsibs = 0;
     h.applied = false;
@@ -204,10 +201,9 @@ int RsxrAsset_LiveHeads() {
     return n;
 }
 
-// The guitar is being released (Rsxr_GuitarStringsFreed from the native Rnd_GuitarStrings_Free copy, called from the
-// guitar's release 0x592770 with guitar+0Ch still its strings): its state slot goes back to the table. Without this
-// every guitar object the game ever builds keeps a slot (also the stock-headstock ones: Slot() runs before the `!want`
-// early-out), and the 9th distinct address silently ends the edited headstock.
+// The guitar is being released (0x592770 through the native Rnd_GuitarStrings_Free copy), so its state slot goes back
+// to the table. Without this every guitar object would keep a slot, and the 9th address would silently end the edited
+// headstock.
 void RsxrAsset_ForgetStrings(const uint8_t* gs) {
     if (!gs) {
         return;
@@ -255,25 +251,22 @@ void RsxrAsset_HeadFrame(uint8_t* guitar, bool want) {
         return;
     }
 
-    if (!want && !h->applied) {  // every stock frame: two compares (three after a 3+3 peg swap)
-        if (g_head.pegSwapEver) {
-            StockPegs(*h);
-        }
+    if (!want && !h->applied) {  // every stock frame
         return;
     }
 
     uint8_t* root = frame ? rsxrscene::EntityRoot(frame) : nullptr;
     const uint8_t* info = Rsxr_SafeRead<uint8_t*>(guitar, kGuitarInfo);
-    // One string fewer than the frame's first model: a 5-string bass, or a 7-string guitar (its frame may carry the
-    // 8-peg model first); without a rsxr_alt5 in the frame the first model stays.
+    // One string fewer than the frame's first model, a 5-string bass or a 7-string guitar. Without rsxr_alt5 the first
+    // model stays.
     const uint8_t count = info ? Rsxr_SafeRead<uint8_t>(info, kInfoStrings) : 0;
     const bool fewer =
         info && (rsxr::IsBassKind(Rsxr_SafeRead<uint8_t>(info, rsxr::kInfoKind)) ? count == 5 : count == 7);
 
-    // A new frame instance (or none) or another string count: forget the old pointers.
+    // A new frame instance or another string count. Forget the old pointers.
     if (root != h->root || fewer != h->altFewer) {
         if (root == h->root && h->applied) {
-            Restore(*h);  // the same frame switches models: the old one culled, its stock parts back
+            Restore(*h);  // the same frame switches models
         }
         ReleaseParams(*h);
         h->root = root;

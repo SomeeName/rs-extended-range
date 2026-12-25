@@ -151,7 +151,7 @@ TEST(diagram_eight_string_producer_preserves_both_extblock_columns_when_enabled)
     CHECK_EQ(p["LowFs_Finger"], 2);
 }
 
-// Common Chords (issue #622): the database's six-string shapes get muted extra rows on a seven/eight-string guitar.
+// Common Chords. The database's six-string shapes get muted extra rows on a seven or eight-string guitar.
 TEST(diagram_common_chord_pads_the_built_guitar_with_muted_rows) {
     const int frets[6] = {-1, 3, 2, 0, 1, 0}, fingers[6] = {-1, 3, 2, -1, 1, -1};
 
@@ -189,7 +189,7 @@ TEST(diagram_common_chord_pads_the_built_guitar_with_muted_rows) {
         }
     }
 
-    // A high shape keeps its window: the muted rows do not count as fretted.
+    // A high shape keeps its window, because the muted rows do not count as fretted.
     rsxrdiagram::Shape high;
     const int barre[6] = {7, 9, 9, 8, 7, 7};
 

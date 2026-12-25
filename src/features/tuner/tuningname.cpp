@@ -6,19 +6,17 @@
 #include <iterator>
 #include <string>
 
-// Seven- and eight-string tuning names (tuningname.h): the name tables and the display forms. Values in and out
-// (tests/tuner); the game side is hooks_names.cpp.
+// Seven- and eight-string tuning names and their display forms. The game side is hooks_names.cpp.
 
 // ---- the name table (pure) ----
 namespace {
 struct Family {
-    int k;             // offset of strings 0..5 (and of the 7th string for Standard)
+    int k;             // offset of strings 0..5, and of the 7th string for Standard
     const char* std;   // "<B+k> Standard"
-    const char* drop;  // the 7th string two semitones lower
+    const char* drop;  // 7th string two semitones lower
 };
 
-// k = +1 (C) .. -9 (D) (issue #15); flats as the game's "Eb Standard" /
-// "Eb Drop Db" (no C#/Db in this range except the Db of Eb Drop Db).
+// k runs from +1 (C) to -9 (D), issue #15. Flats as in the game's "Eb Standard" and "Eb Drop Db".
 constexpr Family kFamilies[] = {
     {+1, "C Standard", "C Drop Bb"},   {0, "B Standard", "Drop A"},       {-1, "Bb Standard", "Bb Drop Ab"},
     {-2, "A Standard", "A Drop G"},    {-3, "Ab Standard", "Ab Drop Gb"}, {-4, "G Standard", "G Drop F"},
@@ -31,18 +29,16 @@ struct Alternate {
     const char* name;
 };
 
-// Low-to-high notes of the issue -> offsets from B1 E2 A2 D3 G3 B3 E4 (the 7th string first in
-// the issue's lists, last here). Extended Drop D/C/B: a six-string Drop D / D Drop C / C# Drop B
-// with the 7th string a fourth below string 0. Double Drop D and Open G7: the issue gives pitch
-// classes only; these registers (D2 A2 D3 G3 B3 D4 D4, G1 D2 G2 B2 D3 F3 G3) are a HYPOTHESIS
-// (docs/ARCHITECTURE.md) until a chart or the owner confirms them.
+// Offsets from B1 E2 A2 D3 G3 B3 E4 for the tunings listed in the issue. Extended Drop D, C and B are a six-string
+// Drop D, D Drop C and C# Drop B with the 7th string a fourth below string 0. The issue gives only pitch classes for
+// Double Drop D and Open G7, so their registers are a HYPOTHESIS until a chart or the owner confirms them.
 constexpr Alternate kAlternates[] = {
     {{-2, 0, 0, 0, 0, 0, -2}, "Extended Drop D"},      {{-4, -2, -2, -2, -2, -2, -4}, "Extended Drop C"},
     {{-5, -3, -3, -3, -3, -3, -5}, "Extended Drop B"}, {{5, 5, 5, 4, 3, -2, 3}, "Double Drop D"},
     {{-2, -2, -3, -5, -6, -9, -4}, "Open G7"},
 };
 
-// The 8-string families (string 7 = F#1). Rocksmith spelling: F# for the canonical instrument, flats otherwise.
+// The 8-string families, string 7 = F#1. F# for the standard instrument and flats otherwise, as Rocksmith spells it.
 constexpr Family kFamilies8[] = {
     {1, "G Standard", "G Drop F"},     {0, "F# Standard", "Drop E"},      {-1, "F Standard", "F Drop Eb"},
     {-2, "E Standard", "E Drop D"},    {-3, "Eb Standard", "Eb Drop Db"}, {-4, "D Standard", "D Drop C"},
@@ -51,17 +47,16 @@ constexpr Family kFamilies8[] = {
 constexpr size_t kFamilyCount = std::size(kFamilies);
 static_assert(kFamilyCount == std::size(kFamilies8), "one deep-drop table row per family");
 
-// Deeper drops: the lowest string 3..5 semitones below its family. "Drop <note>" in the family the instrument is
-// named after (k = 0: 7-string "Drop G", 8-string "Drop D"), "<family note> Drop <note>" otherwise ("A Drop F"). Low
-// notes in the families' spelling: flats, F# kept.
+// Deeper drops put the lowest string 3 to 5 semitones below its family. In the instrument's own family the name is
+// "Drop <note>", such as "Drop G" on 7 strings, and "<family note> Drop <note>" otherwise, such as "A Drop F".
 constexpr int kDeepMin = 3, kDeepMax = 5;
 constexpr const char* kNotes[12] = {"C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
 
 struct DeepNames {
-    std::string name[2][kFamilyCount][kDeepMax - kDeepMin + 1];  // [0] 7-string / bass (low B), [1] 8-string (low F#)
+    std::string name[2][kFamilyCount][kDeepMax - kDeepMin + 1];  // [0] 7-string and bass, [1] 8-string
 };
 
-// Built once (thread-safe static init): the hooks ask from the game's threads.
+// Built once with a thread-safe static, because the hooks ask from the game's threads.
 const DeepNames& Deep() {
     static const DeepNames names = [] {
         DeepNames n;
@@ -87,8 +82,8 @@ const DeepNames& Deep() {
     return names;
 }
 
-// Strings 0.. at offset k and the lowest string at k - d: Standard (d = 0), the table's drop (d = 2), a deep drop
-// (3..5); anything else nullptr. `table` 0 = 7-string families, 1 = 8-string families.
+// Strings at offset k and the lowest string at k - d. d = 0 is Standard, 2 the table's drop, 3..5 a deep drop.
+// Anything else gives nullptr. table 0 holds the 7-string families, 1 the 8-string ones.
 const char* FamilyName(int table, int k, int d) {
     const Family* families = table ? kFamilies8 : kFamilies;
 
@@ -118,7 +113,7 @@ bool IsNoteWithAccidental(const std::string& w) {
     return w.size() == 2 && w[0] >= 'A' && w[0] <= 'G' && (w[1] == 'b' || w[1] == '#');
 }
 
-// A known name's display text (+ the decoration, if `decorate`); no name: empty.
+// Display text of a known name, with the decoration if decorate is set. Empty if there's no name.
 std::string Known(const char* name, const rsxrtn::Config& c, const char* suffix, int cents, bool decorate) {
     if (!name) {
         return {};
@@ -177,8 +172,8 @@ const char* rsxrtn::NameBass(const int t[6], int strings) {
         return nullptr;
     }
 
-    // Every played string but the low B (string 4) at the same offset k; the low B names the family like the 7-string
-    // guitar's 7th string: at k "B Standard", at k - 2 "Drop A", 3..5 lower "Drop G".
+    // All strings but the low B share offset k. The low B names the family like the 7th string on guitar, so k gives
+    // "B Standard", k - 2 "Drop A" and 3..5 lower "Drop G".
     const int k = t[0];
 
     for (int s = 1; s < strings; ++s) {
@@ -310,6 +305,14 @@ std::string rsxrtn::MarkStock(const std::string& stock, const char* prefix, cons
 
 std::string rsxrtn::KnownDisplay(const int t[7], const Config& c, int cents, bool decorate) {
     return Known(c.on ? Name7(t) : nullptr, c, c.suffix, cents, decorate);
+}
+
+std::string rsxrtn::LabelWithCount(const std::string& label, int strings, CountStyle style) {
+    if (label.empty() || strings <= 0) {
+        return label;
+    }
+
+    return label + " (" + std::to_string(strings) + (style == CountStyle::Full ? " str)" : ")");
 }
 
 bool Rsxr_ValidNameAffix(const std::wstring& text) {

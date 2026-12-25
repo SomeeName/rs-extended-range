@@ -3,31 +3,27 @@
 #include <cstddef>
 #include <cstdint>
 
-// A patch site's hook record and the hook tables. The startup code looks a resolved site up by id
-// (Rsxr_FindHookIn) and writes it if the app layer's write conditions allow it (Rsxr_ShouldPatch, src/hook_rules.h).
-// The condition fields below are plain data: only those write conditions read them.
+// A patch site's hook record and the hook tables. Startup looks a site up by id and writes it if the app's write
+// conditions allow it (src/hook_rules.h).
 
-// The failure group a table's hooks belong to. Its values are the app's (model/groups.h converts); the platform
-// only stores and compares them.
+// A table's failure group. The values are the app's, the platform only stores them.
 using RsxrGroup = int;
 
 struct RsxrHook {
     const char* id = nullptr;
-    void* stub = nullptr;                  // nullptr for ref sites and mid-hooks
-    uintptr_t* resume = nullptr;           // site + length, for stubs that jump back (nullptr if unused)
-    uintptr_t* target = nullptr;           // original branch/call target, or a ref site's dword (nullptr if unused)
-    RsxrMid::Callback callback = nullptr;  // generic mid-hook (Jmp or Call sites); stub unused. resume / target are
-                                           // still bound (site + length / the branch or call target) for callbacks that
-                                           // assign ctx.jump
-    bool diagOnly = false;     // diagnostics only (D2/D3/D5): resolved always, written only with diagnostics=1
-    bool ref = false;          // data reference (RsxrKind::Ref): resolved always, never written
-    bool privateOnly = false;  // the private extras' sites (src/features/extras/extras.h): resolved always, written
-                               // only when on
-    uint32_t gates = 0;        // the app's write switches (model/gates.h); the platform only stores them
+    void* stub = nullptr;         // nullptr for ref sites and mid-hooks
+    uintptr_t* resume = nullptr;  // site + length, for stubs that jump back (nullptr if unused)
+    uintptr_t* target = nullptr;  // original branch or call target, or a ref site's dword
+    RsxrMid::Callback callback =
+        nullptr;               // generic mid-hook. resume and target stay bound for callbacks that set ctx.jump
+    bool diagOnly = false;     // written only with diagnostics=1
+    bool ref = false;          // data reference, never written
+    bool privateOnly = false;  // private extras, written only when on
+    uint32_t gates = 0;        // the app's write switches (model/gates.h)
     RsxrMid::Mode midMode = RsxrMid::Mode::Full;    // Light: no x87/SSE; Sse: SSE, no x87 (midhook.h, *_CALLBACKS)
     RsxrMid::Call midCall = RsxrMid::Call::Before;  // Call sites: callback before or after the callee (midhook.h)
     RsxrMid::Wrap midWrap{};                        // Call::Wrap: argument dwords, cleanup and scratch of the frame
-    RsxrMid::Callback midBefore = nullptr;          // Call::Wrap: the optional before callback (callback = after)
+    RsxrMid::Callback midBefore = nullptr;          // Call::Wrap before callback, callback runs after
 
     bool IsMid() const { return callback || midBefore; }
 
@@ -88,7 +84,6 @@ constexpr RsxrHook Rsxr_Site(const char* id, uintptr_t* resume = nullptr, uintpt
     return h;
 }
 
-// A generic mid-hook (midhook.h) at site `id`.
 constexpr RsxrHook Rsxr_Mid(const char* id, RsxrMid::Callback cb, uintptr_t* resume = nullptr,
                             uintptr_t* target = nullptr) {
     RsxrHook h = Rsxr_Site(id, resume, target);
@@ -116,8 +111,7 @@ constexpr RsxrHook Rsxr_Ref(const char* id, uintptr_t* target) {
     return h;
 }
 
-// A Wrap row (ARCHITECTURE.md section 14 "Wrap placement"): `row` with the placement, its frame and callbacks (either
-// may be nullptr, not both) in the given mode.
+// A Wrap row (ARCHITECTURE.md section 14). Either callback may be nullptr, not both.
 constexpr RsxrHook Rsxr_WrapRow(RsxrHook row, RsxrMid::Wrap wrap, RsxrMid::Callback before, RsxrMid::Callback after,
                                 RsxrMid::Mode mode = RsxrMid::Mode::Full) {
     row.midCall = RsxrMid::Call::Wrap;
@@ -130,12 +124,10 @@ constexpr RsxrHook Rsxr_WrapRow(RsxrHook row, RsxrMid::Wrap wrap, RsxrMid::Callb
 }
 
 struct RsxrResolved;
-// Outside the freeze: the mid-hook entry of row `h` (IsMid) at its resolved Jmp, JmpAtomic8 (replays all of
-// `expect`) or Call site, by its placement.
+// Outside the freeze. Builds the mid-hook entry of row `h` at its resolved site.
 bool Rsxr_PrepareMid(RsxrMid::Hook& mid, const RsxrResolved& r, const RsxrHook& h);
 
-// A feature's hook table (src/features/<name>/registration.cpp): all its hooks belong to `group`. The app
-// layer lists every table once (kTables, src/registry.cpp).
+// A feature's hook table. All its hooks belong to `group`. src/registry.cpp lists every table once.
 struct RsxrHookTable {
     RsxrGroup group;
     const RsxrHook* hooks;

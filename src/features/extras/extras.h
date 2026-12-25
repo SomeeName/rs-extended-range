@@ -2,10 +2,8 @@
 #include <cstddef>
 #include <cstdint>
 
-// Optional private-only extras of the checkout: maintainer test tools kept out of the public tree (.publicignore) and
-// out of a public build (private.props, build.ps1 -Public). With them, private.props sets RSXR_PRIVATE=1 and
-// src/features/private/private.h supplies the hooks below; without them every hook is a no-op (a switch reads as off,
-// so its callers compile to the stock behaviour) and they add no sites or tables.
+// Optional private-only extras: maintainer test tools kept out of the public tree and build. With them, private.props
+// sets RSXR_PRIVATE=1 and private.h supplies the hooks below. Without them every hook is a no-op and adds no sites.
 #ifndef RSXR_PRIVATE
 #define RSXR_PRIVATE 0
 #endif
@@ -15,7 +13,7 @@ struct RsxrSite;
 // The allocation types the leak audit counts (RsxrAlloc_Inc / _Dec).
 enum RsxrAllocKind : int {
     kAkGuitarStrings,  // native GuitarStrings (kGsSize) - GSC1 .. GSFR / GSZ1
-    kAkStringObjs,     // the 4 extra 0x110 string objects per native GuitarStrings (strings 6/7, main + ghost)
+    kAkStringObjs,     // the 4 extra 0x110 string objects per native GuitarStrings
     kAkInfos,          // native InstrumentInfos (registry) - GIA1 .. GIZ1
     kAkNsT8,           // T8 chord template arrays (process heap)
     kAkNsC8,           // C8 ChordNotes arrays (process heap)
@@ -23,14 +21,14 @@ enum RsxrAllocKind : int {
     kAkHeadSlots,      // per-guitar headstock-model state slots (assetload g_heads)
     kAkAssetMerges,    // edited headstock models merged (resource kept for the life of the game)
     kAkAssetTextures,  // 7-string headstock textures registered (kept)
-    kAkAssetBinds,     // bound edited headstocks: BindAlt's param holders + stock holder refs, until ReleaseParams
+    kAkAssetBinds,     // BindAlt's param holders and stock holder refs
     kAkCount
 };
 
 #if RSXR_PRIVATE
 #include "features/private/private.h"
 #else
-inline void RsxrPrivate_Start(const wchar_t*) {}  // startup, before patching: read their settings
+inline void RsxrPrivate_Start(const wchar_t*) {}  // startup, before patching
 
 inline bool RsxrPrivate_SitesOn() {
     return false;  // whether their privateOnly sites are written
@@ -42,7 +40,7 @@ inline void RsxrPrivate_FuzzText(int, const wchar_t*) {}  // their text parsers 
 
 constexpr int kRsxrPrivateRefSites = 0;  // their ref sites (tests)
 
-// Their tables in the shared lists, each at its place (src/registry.cpp, src/settings_tables.cpp): none.
+// Their tables in the shared lists: none.
 #define RSXR_PRIVATE_HOOKS
 #define RSXR_PRIVATE_DIAG_HOOKS
 #define RSXR_PRIVATE_TEST_HOOKS
@@ -51,7 +49,6 @@ constexpr int kRsxrPrivateRefSites = 0;  // their ref sites (tests)
 #define RSXR_PRIVATE_DIAG_UI
 #define RSXR_PRIVATE_WINDOW_UI
 
-// The diagnostic log points: off.
 inline uintptr_t RsxrDiag_On() {
     return 0;
 }
@@ -80,7 +77,6 @@ inline void RsxrAlloc_Configure(const wchar_t*) {}
 
 inline void RsxrAlloc_Snapshot(const char*) {}
 
-// The test-driving aids: off.
 inline void RsxrFast_Start(const wchar_t*, const RsxrSite*, int, uintptr_t, size_t) {}
 
 inline void RsxrUi_Start() {}
@@ -97,7 +93,7 @@ inline bool RsxrVariant_NeedsFrame() {
     return false;  // whether RsxrVariant_OnFrame has work to do
 }
 
-// The game window's background mode: off (stock window activation and keyboard cooperative level).
+// Background mode off: stock window activation and keyboard cooperative level.
 inline void RsxrWindow_Install(const wchar_t*) {}
 
 inline bool RsxrWindow_Background() {

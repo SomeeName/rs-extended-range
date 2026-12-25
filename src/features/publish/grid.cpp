@@ -15,8 +15,7 @@ unsigned PhysicalRank(unsigned s, unsigned n) {
     return unsigned(rsxr::NativeIndex(false, int(n), int(s)));
 }
 
-// The slot of the thickest (`first`) or thinnest string of an `n`-string instrument; a count the slot order does not
-// describe keeps slot order (0 / n - 1).
+// The slot of the thickest or thinnest string of an `n`-string instrument. Unknown counts keep slot order.
 unsigned PhysicalEdge(unsigned n, bool first, bool bass) {
     const int slot = rsxr::SlotOrder(bass, int(n), first ? 0 : int(n) - 1);
 
@@ -24,8 +23,7 @@ unsigned PhysicalEdge(unsigned n, bool first, bool bass) {
 }
 
 unsigned FingerRank(unsigned s, unsigned n, bool bass) {
-    // Bass keeps six template slots: E A D G in 0-3, the low B in 4 (lowest), the high C in 5 (highest).
-    // This is the six-string bass order for every count, so a four-string chart also ranks E as 1.
+    // Bass keeps six template slots, E A D G in 0-3, low B in 4 and high C in 5. Every bass count uses this order.
     if (bass) {
         return s < 6 ? unsigned(rsxr::NativeIndex(true, 6, int(s))) : s;
     }
@@ -52,9 +50,7 @@ int FingerSpan(const uint8_t* fingers, unsigned n, unsigned finger, int* span, b
 }
 
 unsigned FingerAnchor(const uint8_t* fingers, unsigned n, unsigned s, bool bass) {
-    // The marker loop anchors a finger on the first string in slot order, and the barre runs up from there. The low
-    // strings (guitar 6/7, bass 4) are not first in slot order, so a barre that includes them must start at its
-    // lowest physical string.
+    // The loop anchors on the first string in slot order, so a barre over low strings must start at the lowest one.
     if (s >= n || fingers[s] == 0xFF) {
         return s;
     }
@@ -70,9 +66,8 @@ unsigned FingerAnchor(const uint8_t* fingers, unsigned n, unsigned s, bool bass)
     return anchor;
 }
 
-// The marker update 0x58C690 seeks the barre clip to clamp((span - 1) / 5, 0, 1) of its length, and the clip ends at
-// five gaps of clipGap. The barre needs span - 1 gaps of gap: up to the clip's end that is a seek (scale the duration
-// the seek multiplies), beyond it the clip stays at its end and the capsule is scaled up.
+// The marker update 0x58C690 seeks the barre clip to clamp((span - 1) / 5, 0, 1), and the clip ends at five gaps.
+// Up to the clip's end the seek is scaled, beyond it the capsule is scaled up.
 namespace {
 float BarreReach(int span, float gap, float clipGap) {
     return span <= 1 || !(gap > 0.0f) || !(clipGap > 0.0f) ? 0.0f : float(span - 1) * gap / (5.0f * clipGap);
@@ -119,7 +114,7 @@ bool WaitStep(WaitEntry* table, size_t n, const void* grid, unsigned reason, uin
     }
 
     if (e && ((owner && e->owner && e->owner != owner) || (now > e->last && now - e->last > staleMs))) {
-        *e = WaitEntry{};  // another build's leftovers: the deadline, the call count and a failure do not carry over
+        *e = WaitEntry{};  // another build's leftovers do not carry over
         e = nullptr;
     }
 

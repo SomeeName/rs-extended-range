@@ -3,30 +3,22 @@
 #include <cstdint>
 #include <string>
 
-// Every rsxr.ini key, as the in-game overlay (overlay/overlay.h) and the pipe commands
-// ("o set <key> <value>", overlay/overlaycmd.h) see it: its value, the value the game runs with now,
-// the value in the ini, and when a change takes effect.
+// Every rsxr.ini key as the overlay and the pipe commands see it. Each key has its value, the value the game runs
+// with now, the value in the ini, and a rule for when a change takes effect.
 //
-// The keys are not listed here: each feature owns a settings table (RsxrSetTable, features/<name>/settings.cpp) with
-// its keys, defaults, overlay labels and help, and its typed startup read. kRsxrSettingTables (src/settings_tables.cpp)
-// lists every table once and hands the list over with RsxrSet_Register; its order is the order of the keys
-// (RsxrSet_Def, Save) and, per ini section, of the release template (scripts/package.ps1 -TemplateOnly,
-// docs/release/SETTINGS.md).
+// Each feature owns a settings table in features/<name>/settings.cpp. src/settings_tables.cpp lists every table once.
+// That order is the order of the keys and of the release ini template.
 //
-//  Live         the change reaches the game at once (a global the hooks read every call/frame, or a
-//               setter that hands it to the render/game thread safely).
-//  NextSession  read at the start of a session (no key uses it at the moment).
-//  Restart      read once at startup (sites written or not, hooks installed or not, pools sized):
-//               the new value is only saved, the running one stays until the game is restarted.
+// Live means the change reaches the game at once. NextSession keys are read when a session starts, and no key uses
+// it now. Restart keys are read once at startup, so a new value is only saved until the game restarts.
 //
-// Threads: RsxrSet_InitFromIni runs once on the startup worker before the overlay exists; everything
-// else (Commit, SetText, Save, the getters) on the render thread (the overlay's Present hook drains
-// the pipe commands there). Unit tests call them directly.
+// RsxrSet_InitFromIni runs once on the startup worker before the overlay exists. The worker also uses the getters
+// afterwards. Changes and saves run on the render thread, where the overlay's Present hook handles pipe commands.
 
 enum class RsxrSetType : uint8_t { Bool, Int, Float, Rgb, Text };
 enum class RsxrSetWhen : uint8_t { Live, NextSession, Restart };
 
-constexpr int kRsxrSetTextMax = kRsxrIniValueMax + 1;  // the longest ini value and its terminator (platform/config.h)
+constexpr int kRsxrSetTextMax = kRsxrIniValueMax + 1;  // the longest ini value and its terminator
 
 struct RsxrSetValue {
     int i = 0;                        // Bool (0/1), Int
@@ -48,43 +40,38 @@ struct RsxrSetDef {
     const char* label;
     const char* help;
     void (*apply)(const RsxrSetValue&);  // Live / NextSession: hands the value to the game
-    // Optional: the value the feature's own startup read produced (RsxrSetTable::read). RsxrSet_InitFromIni uses it
-    // instead of the generic parse for keys the feature validates itself (e.g. string6_color_cb follows string6_color).
+    // Optional. The value from the feature's own startup read, for keys the feature validates itself.
     void (*startup)(RsxrSetValue&) = nullptr;
 };
 
 // One feature's keys, in their order, and its typed startup read.
 struct RsxrSetTable {
-    const RsxrSetDef* defs;  // may be nullptr (count 0): a table with only a read
+    const RsxrSetDef* defs;  // nullptr for a table with only a read
     int count;
-    // Optional: reads the feature's startup values (its own validation and log lines) from a resolved ini path;
-    // nullptr = the file is missing: the defaults, nothing read.
+    // Optional. Reads the feature's startup values. iniPath is nullptr when the file is missing.
     void (*read)(const wchar_t* iniPath);
 };
 
-// Hands the platform the list of every table, in order. The app's list (kRsxrSettingTables, src/settings_tables.cpp)
-// registers itself during static initialization, before any other RsxrSet_ function runs. The rows are collected at
-// the first use, so a later call does not change the keys.
+// The app's table list registers itself during static initialization. The rows are collected at the first use, so a
+// later call does not change the keys.
 void RsxrSet_Register(const RsxrSetTable* const* tables, int count);
 
-// Runs every table's read in table order (RsxrSet_InitFromIni, once at startup). Returns whether the file
-// exists. An invalid path is logged and every table gets its defaults.
+// Runs every table's read. Returns whether the file exists. With an invalid path every table gets its defaults.
 bool RsxrSet_ReadIni(const wchar_t* iniPath);
 
-// Reads the Bool / Int key of row `id` of `t` with that row's default and range, using the same parser as the settings
-// model, so a feature's startup read does not repeat the table's default. A missing key gives the default. A value that
-// is not a whole number or is out of range is logged and gives 0, or the default when 0 is out of the row's range. A
-// missing row logs and returns 0.
+// Reads a Bool or Int key with the row's default and range, so a feature's startup read does not repeat them.
+// A missing key gives the default. A bad value is logged and gives 0, or the default when 0 is out of range.
+// RsxrSet_InitFromIni then does not log it a second time.
 int RsxrSet_ReadTableInt(const RsxrSetTable& t, const char* id, const wchar_t* iniPath);
-// Parses the ini text of the Float row `id` of `t` with the overlay's rules (the whole text a number, within the row's
-// range). True: *out = the number. False (empty, invalid, out of range or no such row): *out = the row's default.
+// Parses a Float row's text with the overlay's rules. On failure it returns false and *out gets the
+// default, or 0 when the id is no Float row.
 bool RsxrSet_ParseTableFloat(const RsxrSetTable& t, const char* id, const wchar_t* text, float* out);
 
 struct RsxrSetState {
-    RsxrSetValue value;    // the overlay's value (what Save writes)
-    RsxrSetValue running;  // what the game uses now (== value for Live keys)
-    RsxrSetValue saved;    // what the ini holds (as loaded, or as last saved)
-    bool fromIni = false;  // the key was present in the ini at load
+    RsxrSetValue value;    // the overlay's value, which Save writes
+    RsxrSetValue running;  // what the game uses now
+    RsxrSetValue saved;    // what the ini holds
+    bool fromIni = false;  // the key was in the ini at load
 };
 
 int RsxrSet_Count();
@@ -93,38 +80,34 @@ RsxrSetState& RsxrSet_State(int i);
 // "section.key" or a bare key that is unique across sections; -1 if unknown.
 int RsxrSet_Find(const char* id);
 
-// Loads every key once at startup (missing file or key: the default; invalid text: the default, as the feature's
-// startup read): runs every table's read (RsxrSet_ReadIni), then running = value = saved. Applies nothing: Rsxr_Startup
-// sets the globals from the store and the features' reads afterwards. Returns whether the file exists.
+// Loads every key once at startup. A missing key gets the default. A bad on/off or whole-number value
+// becomes 0, or the default when 0 is out of range. Applies nothing, because Rsxr_Startup sets the globals afterwards.
+// Returns whether the file exists.
 bool RsxrSet_InitFromIni(const wchar_t* iniPath);
-// Back to the built-in defaults, nothing applied (RsxrSet_InitFromIni starts with it).
+// Back to the built-in defaults, with nothing applied.
 void RsxrSet_ResetToDefaults();
 
-// The same reset under the name the fuzz targets use.
 inline void RsxrSet_ResetForTests() {
     RsxrSet_ResetToDefaults();
 }
 
 enum class RsxrSetResult : uint8_t { Live, NextSession, Restart, Unchanged, Invalid, Unknown };
 const char* RsxrSet_ResultName(RsxrSetResult r);
-// Validates (range, type) and sets the value; Live / NextSession keys are applied (running = value).
+// Validates and sets the value. Live and NextSession keys are applied at once.
 RsxrSetResult RsxrSet_Commit(int i, const RsxrSetValue& v);
-// Parses `text` for key `id` (same rules as the ini: bool 0/1, rgb "RRGGBB" with optional '#', vec3
-// "x,y,z", floats in range) and commits it.
+// Parses text with the ini rules and commits it.
 RsxrSetResult RsxrSet_SetText(const char* id, const char* text);
-// Text of a value as the ini stores it ("1", "0.400", "C8C8C8", "0,0,0", ...).
+// A value as the ini stores it, like "1", "0.4" or "C8C8C8".
 std::string RsxrSet_Format(int i, const RsxrSetValue& v);
 
-// value != saved.
 bool RsxrSet_Dirty(int i);
 int RsxrSet_DirtyCount();
 // A Restart key whose value differs from the running one.
 bool RsxrSet_NeedsRestart(int i);
-// Writes every dirty key into the ini (WritePrivateProfileString keeps the other keys and comments);
-// saved = value. Returns the number of keys written, -1 on a write error (the keys before it stay saved).
+// Writes every dirty key and keeps the other keys and comments. Returns the number written, or -1 on a write error.
 int RsxrSet_Save(const wchar_t* iniPath);
 
-// Typed getters by id (the overlay's own keys); the default when the id is unknown.
+// Typed getters by id. An unknown id gives the default.
 bool RsxrSet_Bool(const char* id);
 int RsxrSet_Int(const char* id);
 float RsxrSet_Float(const char* id);

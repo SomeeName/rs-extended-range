@@ -16,6 +16,7 @@ the stock string indices and uses an order table that starts with the lowest str
 | 7-string guitar | `6, 0..5` |
 | 8-string guitar | `7, 6, 0..5` |
 | 5/6-string bass | low B (4), then E A D G (0..3), then high C (5) |
+| 5/6-string bass chart in Emulated Bass | `0..3` |
 
 ### Storage
 
@@ -43,9 +44,24 @@ The target comes from the manifest keys (`RsxrString4`..`RsxrString7`) or from t
 
 ### Code and labels
 
-- 25 tuner functions (the TS8* entries in `tuner8s.generated.h`) run as relocated copies. They were checked
-  against the stock functions in the emulator. Mid-hooks cover single reads.
+- 25 tuner functions (`tuner8s.generated.h`) run as relocated copies. 21 of them have an entry site (TS8*), the other
+  four are only called by copies. They were checked against the stock functions in the emulator. Mid-hooks cover single
+  reads.
 - The label text for the extra strings is kept per registered session, so two players can see different labels.
+
+### Emulated Bass
+
+In Emulated Bass a guitar plays the bass chart. Its strings 0..3 sound an octave above the bass. The low B and high C of
+an extended bass have no guitar string there.
+
+- CONFIRMED: the switch is the profile property `GuitarSimulated`, read per player with `0x861F50`. It stays set on
+  guitar charts. The stock `UI_PlayerTuner_ApplyTuning` `0x5AF200` uses the guitar's base notes (`0x1199C8C`) when it is
+  set on a bass, and the instrument stays a four-string bass, so the stock tuner asks for E2 A2 D3 G3.
+- A native session does the same: it asks for strings 0..3 with guitar notes (`rsxrtu::kTuned`). The headstock keeps all
+  strings with their letters.
+- The tuner menu can change the switch while the tuner is open and then applies the tuning again, so TS reads the switch
+  every time.
+- The "tuner needed" checks (TE1, TE2) don't count the low B and high C then.
 
 HYPOTHESIS: the Wwise tuned-sound events `Guit_Pur_<note>_Tuned` for strings 6 and 7 and the arrow-key
 direction for left-handed profiles still need checking.
@@ -76,8 +92,8 @@ The converted manifest must not keep `string6`, because it can crash the stock s
 
 ## Low-range guitar tuning
 
-With `[tuner] lowrange=1` (the default), a native guitar session lowers the lowest-open filter of its
-detector (`+11F8h`) each time a string is selected. The stock wrong-instrument check
+With `[tuner] lowrange=1` (the default), a native guitar or extended bass session lowers the
+lowest-open filter of its detector (`+11F8h`) each time a string is selected. The stock wrong-instrument check
 (`UI_PlayerTuner_CheckWrongInstrument`, site W `0x5B2DDE`, `fcomp float [34.0]`) uses the session
 threshold `min(34, lowest open MIDI - 1)`.
 
@@ -98,7 +114,8 @@ last of those six compares (issue #510; CONFIRMED static, `0x5B6EBF` / `0x5B6A01
 | TE2 `0x5B69F6` | `0x5B68F0` (`0x5B7350`, retune needed) | The same for the song's tuning |
 
 A key only the profile has does not count. So a six-string song after a seven-string one does not bring up the
-tuner. Bass charts carry their extra strings in `string4` / `string5`, which the stock compare already reads.
+tuner. A bass's low B and high C are in `string4` / `string5`, which the stock compare reads, and in `RsxrString4` /
+`RsxrString5`, which TE1 and TE2 compare like the guitar keys.
 
 ### The "tuned" window
 
@@ -156,6 +173,47 @@ output (row `+138h`) and the raw token (row `+150h`).
 The names are English only, because they are plain text without `$[id]` tokens. The game localizes its own tokens
 through `0x7BF420` from `maingame.csv`.
 
+### String count in arrangement labels
+
+With `[tuner] names=1` an extended arrangement shows its string count after its label, such as "Bass (5 str)" or
+"Alternate Lead (7 str)" (issue #692). The six-string guitar and four-string bass arrangements of the same song then
+show "(6 str)" and "(4 str)" too. Songs without an extended arrangement keep the stock labels. The game makes the
+label with `0x56A440`, which returns translated text and has three callers. We hook the instruction after each call.
+
+| Site | Where the label is shown | Label | Arrangement | Learn & Play |
+|---|---|---|---|---|
+| LBREC `0x6268AD` | Song page, song options and Score Attack options | EDI | EBX = Attributes | `0x62757D` |
+| LBSA `0x5DDB1C` | Score Attack items | EAX | `[esp+28h]` = Attributes | `0x5DEB0C` |
+| LBNSP `0x675A78` | Nonstop Play hub | EDI | `[ebp-130h]` = arrangement id | `0x6767A8` |
+
+CONFIRMED: from the start of each of the three functions to past the hook, the Learn & Play code has the same
+instructions and the same registers and stack offsets as the September 2022 code.
+
+LBREC and LBSA read the Tuning from the Attributes. LBNSP only has the id, so it calls the game's tuning name lookup
+`0x56C300` with a scratch string, and TU and TUT tell it the string count. The hub's text field is narrow and cuts
+"Rhythmusgitarre (7 str)" after the 7, so LBNSP adds the short form "(7)".
+
+Each site only sees one arrangement. To know about the others, JM1 collects the `SongKey` of every extended arrangement
+it finds in a manifest text (`model/extendedsongs.h`). Charts in the old format don't count, because the mod no longer
+reads them. An arrangement that is not extended gets a count when all of these are true:
+
+- Its `SongKey` is in that list.
+- Its `ArrangementName` is `Lead`, `Rhythm`, `Combo` or `Bass`. Vocals and show lights have other names.
+- Its Tuning has `string0` to `string5`.
+
+`Bass` gives 4 and the other names give 6.
+
+We don't mark the other arrangements in the header file (HSAN), because LBREC would not see the mark. CONFIRMED:
+`0x625E70` reads `PhraseIterations` and `ChordTemplates` from the same Attributes, and only the arrangement's own
+manifest has these. It reads `SongKey` there as well (`0x626473`) and skips every arrangement name except the four above
+(`0x626454`). CONFIRMED from the log: JM1 gets header files whole, with up to ten extended arrangements in one text.
+HYPOTHESIS: the game has parsed the header file before it shows the first label of a song, because the song list needs
+it.
+
+The game numbers equal labels in `0x6292B0`, which runs after LBREC, so two five-string alternate basses still get
+their numbers. The hooks don't touch record `+B4h` or `+CCh`, because the game uses these as keys. The three sites and
+X_TNUUID are their own group. If one is missing, only the labels are off.
+
 ### Sorting and filtering by tuning
 
 The song list sorts and groups by values that `0x56D0B0` writes into each song row:
@@ -175,8 +233,8 @@ CONFIRMED stock behavior:
 |---|---|---|
 | TSUM `0x56D0B0` | Wrap at the entry | Before: classify the Tuning (7-string, 8-string, 5- or 6-string bass). After: move the row's sum and key |
 | TFLT `0x4ED667` | After the call | AL = 1 (no match) for an extended chart |
-| TFLL `0x67B36D` | Jump site (replayed) | Appends the extended entries to the filter list (Learn & Play `0x5AC0AD`) |
-| TFLM `0x4ED612` | Jump site | For an extended entry: BL = the match, continue at the JSON release `0x4ED67C` (Learn & Play `0x41E212`) |
+| TFLL `0x67B36D` | Jump site (replayed) | Appends the extended entries to the filter list (Learn & Play `0x67C0AD`) |
+| TFLM `0x4ED612` | Jump site | For an extended entry: BL = the match, continue at the JSON release `0x4ED67C` (Learn & Play `0x4EE212`) |
 
 An extended chart's sum gets a fixed base per kind:
 

@@ -54,8 +54,8 @@ bool LooksLikeReturn(uint32_t v) {
     }
 }
 
-// One sample: EIP + up to 6 return addresses from the first 2 KB above ESP. The thread is suspended only while
-// its context is read; the stack is read after it resumes (a moving stack only blurs the sample).
+// One sample of EIP and up to 6 return addresses from the first 2 KB above ESP. The stack is read after the thread
+// resumes, so a moving stack only blurs the sample.
 void Sample(HANDLE h, DWORD tid, int i) {
     CONTEXT c = {};
 
@@ -138,8 +138,8 @@ DWORD WINAPI Probe(void*) {
             now[te.th32ThreadID] = cpu;
             auto it = last.find(te.th32ThreadID);
 
-            // >= 8 s of CPU (100 ns units) in the 10 s window: a busy loop. cpu can be below the last sample
-            // (thread id reused, or GetThreadTimes failed), where the unsigned difference would wrap
+            // >= 8 s of CPU in the 10 s window is a busy loop. cpu can be below the last sample when the thread id
+            // was reused or GetThreadTimes failed, and the unsigned difference would wrap.
             if (it != last.end() && cpu > it->second && cpu - it->second >= 80000000ull &&
                 reports[te.th32ThreadID] < 2 && total < 8) {
                 ++reports[te.th32ThreadID];

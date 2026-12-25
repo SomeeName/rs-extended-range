@@ -10,10 +10,11 @@ from __future__ import annotations
 import struct
 
 import pytest
+from unicorn.x86_const import UC_X86_REG_ECX
 
 from emu_harness import DATA, DLL, SNAPSHOT, game_text, site_va, TEXT_VA
 from game_requirements import require, requires_emu
-from midhook_oracle import Case, Spec, oracle_tests
+from midhook_oracle import DEFAULT_REGS, Case, Spec, oracle_tests
 from midhook_stock import Ref, W, ruled, stock_tests
 
 pytestmark = requires_emu
@@ -64,10 +65,11 @@ ALWAYS_CALLS: set[str] = set()
 
 
 def toc_native(case: Case):
-    """A plain TOC (bit 2 clear) skips the decrypt block with what its tail sets (EDX = the slot, EDI = the TOC)."""
+    """A plain TOC (bit 2 clear) skips the decrypt block with what its tail sets (EDX = the slot, EDI = the TOC). ECX
+    keeps its value: the displaced `mov ecx,10h` belongs to the block."""
     if case.ebp[-0x54] & 4:
         return None
-    return W("eip", "regs", eip=TOC_SKIP, regs={"edx": TOC_PTR, "edi": TOC})
+    return W("eip", "regs", eip=TOC_SKIP, regs={"ecx": DEFAULT_REGS[UC_X86_REG_ECX], "edx": TOC_PTR, "edi": TOC})
 
 
 def sngf_native(case: Case):

@@ -1,6 +1,4 @@
-// Calls into the game for the native GuitarStrings (hooks.h), and the two answers the copies' calls need from it:
-// the attach point and the atlas row of an added string (the call-ins Rsxr_CallIn_Attach / Rsxr_CallIn_Shape,
-// hooks_callin.cpp).
+// Calls into the game for the native GuitarStrings, and the attach point and atlas row of an added string.
 #include "features/scene/scene.h"
 #include "features/spacing/spacing.h"
 #include "features/strings/hooks.h"
@@ -50,7 +48,7 @@ void rsxrgs::GameFade(uint8_t* entity, bool in, float seconds) {
 }
 
 namespace {
-// Rnd_GetStringAttachPoint 0x594530: ECX = info, cdecl(s, &vec3) -> AL.
+// Rnd_GetStringAttachPoint 0x594530, ECX = info, cdecl(s, &vec3), returns AL.
 bool GameAttach(uint8_t* info, uint32_t s, float* outVec) {
     uint32_t ok = 0;
 
@@ -100,16 +98,16 @@ extern "C" int __cdecl RsxrGs_AttachExt(uint8_t* info, uint32_t s, float* out) {
 
     ExtrapolateAttach(a0, a1, bass ? 6u : s, out);  // s 6: 2*a0 - a1, s 7: 3*a0 - 2*a1; bass: one spacing
     if (RsxrLog_Upto(&g_strings.logAttach, 2)) {
-        RsxrLog("gsnative: string %u attach (%.3f, %.3f, %.3f) from strings 0/1", s, double(out[0]), double(out[1]),
-                double(out[2]));
+        RsxrLog("gsnative: string %u attach (%.3f, %.3f, %.3f) from strings %u/%u", s, double(out[0]), double(out[1]),
+                double(out[2]), nearRow, farRow);
     }
 
     return 1;
 }
 
 namespace {
-// Set while this thread is inside RsxrGs_AttachSpaced: its own attach queries re-enter PUBGA and must get the stock
-// answer. Per thread, so two guitars built on parallel loader jobs (co-op) both get the spacing.
+// Set while this thread is in RsxrGs_AttachSpaced, whose own attach queries re-enter and must get the stock answer.
+// Per thread, so two guitars built on parallel loader jobs both get the spacing.
 thread_local bool t_inSpaced = false;
 volatile long g_logSpaced = 0;
 }  // namespace
@@ -120,13 +118,13 @@ extern "C" int __cdecl RsxrGs_AttachSpaced(uint8_t* info, uint32_t s, float* out
         return -1;
     }
 
-    // The setting first: the stock path (no setting) makes no import call (the emulator tests run it).
+    // The setting first. Without it the stock path makes no import call, which the emulator tests rely on.
     const uint32_t stock = StockAttachCount(info);
     const float want =
         rsxrspacing::Target(g_rsxr_spacing, stock == 4, UncheckedRead<uint8_t>(info, rsxr::kInfoStrings));
 
     if (want <= 0.0f) {
-        RsxrSpacing_Forget(info);  // a reused InstrumentInfo address never keeps an older build's factor
+        RsxrSpacing_Forget(info);  // a reused InstrumentInfo address never keeps an old factor
         return -1;
     }
 
@@ -188,9 +186,8 @@ extern "C" void __cdecl RsxrGs_ShapeDone(uint8_t* obj, uint32_t s) {
         return;
     }
 
-    // Strings 4 / 5 only get here on a bass (a guitar's are below its stock attach count, the stock lookup alone):
-    // the stock lookup indexed the four-entry bass row table past its end into the guitar rows (0.4 / 0.5), so the
-    // low B and the high C drew a guitar row of the bass texture. They take the E's and the G's rows instead.
+    // Bass strings 4 and 5 get here. The stock lookup read past the four-entry bass table into the guitar rows, so
+    // the low B and high C drew a guitar row. They take the E's and G's rows instead.
     const float v = s >= 6 ? g_rsxr_ns_v[s - 6] : rsxrgs::BassStringRow(s);
 
     if (uint8_t* h = UncheckedRead<uint8_t*>(obj, 0x3C)) {

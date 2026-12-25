@@ -38,9 +38,9 @@ int SortSum(uint32_t packed, int stockSum);
 // The row's key for a chart whose six offsets printed back to back are stockKey. A stock chart keeps stockKey.
 std::string SortKey(uint32_t packed, const std::string& stockKey);
 
-// The Learn a Song tuning filter (issue #620): extra entries for extended tunings after the stock nine (ANY TUNING and
-// eight six-string tunings, filter ids 0..8). Each entry has a stable filter id, kFilterBase + its row in the table,
-// which the game saves with the profile, so rows are only ever appended. A saved id the game does not list (mod
+// The tuning filter of Nonstop Play (issue #620): extra entries for extended tunings after the stock nine (ANY TUNING
+// and eight six-string tunings, filter ids 0..8). Each entry has a stable filter id, kFilterBase + its row in the
+// table, which the game saves with the profile, so rows are only ever appended. A saved id the game does not list (mod
 // removed, names off) makes the game reset the filter to ANY TUNING (0x67C010).
 constexpr uint32_t kFilterBase = 100;
 // The game side (CONFIRMED, September 2022 exe): the song list menu built by 0x67A630 keeps the filter ids in a

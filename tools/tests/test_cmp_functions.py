@@ -124,9 +124,12 @@ def test_a_changed_callee_game_address_or_instruction_is_detected():
     )
     assert c.decode(b, BASE + 0x1000, BASE + 0x1000 + 24) != ia
     changed = bytearray(func(BASE + 0x1000, BASE + 0x22000, BASE + 0x9000))
-    changed[-8] = 0x75  # jz -> jnz
+    jump = changed.index(b"\x74\x01")
+    changed[jump] = 0x75  # jz -> jnz
     d = FakeImage({BASE + 0x1000: bytes(changed)}, a.at)
-    assert c.decode(d, sa, ea) != ia
+    jnz = c.decode(d, sa, ea)
+    assert jnz[3].startswith("jne L")
+    assert jnz[:3] + jnz[4:] == ia[:3] + ia[4:]
 
 
 def test_a_jump_table_is_followed_and_compared_as_names_inside_the_function():

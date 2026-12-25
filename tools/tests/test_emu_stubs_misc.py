@@ -1,16 +1,18 @@
-"""Small stubs: nif handler AL1, tuning names (TJ/TU/TUT/TN), XB1."""
+"""Small stubs: nif handler AL1, tuning names (TJ/TU/TUT/TN), XB1, the open pitch of string 6 (S1)."""
 
 from __future__ import annotations
 
 import struct
 
 import pytest
+from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import (
     UC_X86_REG_EAX,
     UC_X86_REG_EBX,
     UC_X86_REG_ECX,
     UC_X86_REG_EDI,
     UC_X86_REG_EDX,
+    UC_X86_REG_EFLAGS,
     UC_X86_REG_ESI,
     UC_X86_REG_ESP,
 )
@@ -27,6 +29,7 @@ from emu_harness import (
     entry_calls,
     run_ext_site,
     set_u32,
+    site_target,
     site_va,
     stack,
 )
@@ -71,6 +74,43 @@ def test_al1_on_tail_jumps_into_the_c_wrapper(emus):
         emu.uc.mem_write(EXT_ESP, stack(RET_MAGIC, EXT_MEM, EXT_MEM + 0x100, 0x200, 0))
         emu.run(start, site_va("AL1") + 8, {**EXT_REGS})
     assert patched.regs(*ALL_REGS) == stock.regs(*ALL_REGS)
+
+
+# ---- S1: the "string > 5" branch of the open-pitch function 0x873F80 (features/pitch/hooks_stubs_mode.cpp) ----------
+
+
+@pytest.mark.parametrize(
+    "string,base,want",
+    [(6, 35, 35), (6, 0, 0), (6, 0x80000000, 0xFFFFFFFF), (7, 35, 0xFFFFFFFF), (0xFF, 35, 0xFFFFFFFF)],
+)
+def test_s1_answers_string_6_only(emus, string, base, want):
+    """The helper Rsxr_Base6 is replaced: it returns `base` (80000000h: no added string) and dirties ECX / EDX. Only
+    string 6 asks it, with the tuning in ECX. Every other register and the stack are as after the stock branch."""
+    regs = {**EXT_REGS, UC_X86_REG_EAX: 0xFFFFFFFF, UC_X86_REG_ESI: string, UC_X86_REG_EFLAGS: 0x202}
+    branch, target = site_va("S1") - 2, site_target("S1")  # the site is the operand of `0F 87 rel32`
+    stock, patched = emus
+    helper = patched.exports["Rsxr_Base6"]
+    saved, seen = patched.read(helper, 16), []
+
+    def record(uc, address, size, user):
+        seen.append(struct.unpack("<I", uc.mem_read(uc.reg_read(UC_X86_REG_ESP) + 4, 4))[0])
+
+    # mov eax, base; mov ecx, 0BAD1h; mov edx, 0BAD2h; ret
+    code = b"\xb8" + struct.pack("<I", base) + bytes.fromhex("B9 D1 BA 00 00 BA D2 BA 00 00 C3")
+    patched.uc.mem_write(helper, code)
+    hook = patched.uc.hook_add(UC_HOOK_CODE, record, begin=helper, end=helper)
+    states = []
+    try:
+        for emu in emus:
+            emu.uc.mem_write(EXT_ESP, stack(RET_MAGIC, 3))
+            emu.run(branch, target, regs)
+            states.append((emu.regs(*ALL_REGS), emu.read(EXT_ESP, 8)))
+    finally:
+        patched.uc.hook_del(hook)
+        patched.uc.mem_write(helper, saved)
+    assert seen == ([regs[UC_X86_REG_ECX]] if string == 6 else [])
+    (stock_regs, stock_stack), (hook_regs, hook_stack) = states
+    assert hook_regs == (want, *stock_regs[1:]) and hook_stack == stock_stack
 
 
 private_features.extend(__name__, globals())

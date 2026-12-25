@@ -1,7 +1,7 @@
 {
   "asm": {
     "src/d3d/present.cpp": 2,
-    "src/d3d/swap_hook.cpp": 2,
+    "src/d3d/swap_hook.cpp": 1,
     "src/features/arrangements/hooks.cpp": 1,
     "src/features/chords/hooks_stubs.cpp": 1,
     "src/features/clite/hooks.cpp": 1,

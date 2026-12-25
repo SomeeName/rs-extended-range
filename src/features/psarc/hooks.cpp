@@ -200,6 +200,7 @@ bool ResolveWithRetry(const RsxrPlainHost& host, bool enabled, const RsxrSite* s
         RsxrLog("plain psarc: site %s - plain PSARC support off (feature %s DISABLED)", err.c_str(),
                 Rsxr_FeatureName(RsxrFeature::Psarc));
         host.groups->disable(kPsarc);
+        g_unit.clear();  // a part of the unit says nothing about who provides plain PSARC
         SetProvider(enabled ? RsxrPlainProvider::Failed : RsxrPlainProvider::Off);
         return false;
     }
@@ -395,21 +396,24 @@ uintptr_t RsxrPlain_MidEntry(const char* id) {
     return 0;
 }
 
-void RsxrPlain_LogState(const char* when) {
+void RsxrPlain_LogState(const RsxrPlainHost& host, const char* when) {
     if (g_unit.empty()) {
         return;
     }
 
     const std::vector<RsxrSiteState> st = States();
-    const RsxrPlainDecision d = RsxrPlain_Decide(st.data(), st.size());
+    const bool groupOff = host.groups->disabled(kPsarc);
     const RsxrPlainProvider was = RsxrPlainProvider(g_rsxr_plain_psarc);
+    const RsxrPlainProvider now = RsxrPlain_Settle(was, groupOff, st.data(), st.size());
 
-    if (was == RsxrPlainProvider::Ours && d == RsxrPlainDecision::Enabler) {
-        SetProvider(RsxrPlainProvider::Enabler);
+    SetProvider(now);
+
+    if (groupOff && now == RsxrPlainProvider::Enabler) {
+        host.handledBy("the CDLC enabler");
     }
-    RsxrLog("plain psarc: %s: %s [%s]%s", when, RsxrPlain_ProviderName(RsxrPlainProvider(g_rsxr_plain_psarc)),
-            Describe(st).c_str(),
-            was == RsxrPlainProvider::Ours && d == RsxrPlainDecision::Enabler
+
+    RsxrLog("plain psarc: %s: %s [%s]%s", when, RsxrPlain_ProviderName(now), Describe(st).c_str(),
+            was == RsxrPlainProvider::Ours && now == RsxrPlainProvider::Enabler
                 ? " - the CDLC enabler overwrote ours (same behaviour)"
                 : "");
 }

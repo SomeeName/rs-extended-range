@@ -6,6 +6,7 @@
 #include "features/psarc/psarc.h"
 #include "fuzz.h"
 #include "model/extblock.h"
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <vector>
@@ -38,6 +39,41 @@ std::vector<uint8_t> Template() {
     return t;
 }
 
+// Row t of the chord table, the fuzzed template with other frets in every row.
+std::vector<uint8_t> Row(const uint8_t* tpl, uint32_t t) {
+    std::vector<uint8_t> row(tpl, tpl + rsxrns::kTplSize);
+
+    for (uint32_t s = 0; s < 6; ++s) {
+        row[rsxrns::kTplFrets + s] ^= uint8_t(t);
+    }
+
+    return row;
+}
+
+// Every fret of a T8 must come from its own row, the stock strings from the template and strings 7 and 8 from the
+// extension block. The game stores a fret that equals the capo as 0.
+void CheckT8(const uint8_t* t8, const uint8_t* tpl, const rsxrext::Block* block, uint32_t t, int strings,
+             uint8_t capo) {
+    if (std::memcmp(t8 + rsxrns::kT8Frets, tpl + rsxrns::kTplFrets, 6) != 0) {
+        std::abort();
+    }
+
+    for (int s = 6; s < rsxrns::kSlots; ++s) {
+        int fret = -1, finger = -1;
+
+        if (!block || strings > rsxrns::kSlots || s >= strings || !block->TemplateColumn(t, s, &fret, &finger) ||
+            fret < 0 || fret > 30) {
+            fret = -1;
+        } else if (fret == capo) {
+            fret = 0;
+        }
+
+        if (int8_t(t8[rsxrns::kT8Frets + s]) != fret) {
+            std::abort();
+        }
+    }
+}
+
 // The chord diagram of one T8 record, built from it and merged with the template's manifest shape.
 void Diagrams(const uint8_t* tpl, const uint8_t* t8, uint8_t capo, size_t* sink) {
     rsxrdiagram::Shape shape, manifest;
@@ -59,8 +95,8 @@ void Diagrams(const uint8_t* tpl, const uint8_t* t8, uint8_t capo, size_t* sink)
 }  // namespace
 
 // [tuning count % 10][capo][templates % 5][chordNotes % 5][probe][strings % 17][template, 0x48 bytes][extension
-// block...] Every template id gets the same stock template; the ChordNotes records are zero. Without a valid block,
-// extra chord columns are empty, as at song load.
+// block...] Every template id gets its own frets; the ChordNotes records are zero. Without a valid block, extra
+// chord columns are empty, as at song load.
 int Nslot(const uint8_t* d, size_t n) {
     if (n < 6) {
         return 0;
@@ -88,10 +124,13 @@ int Nslot(const uint8_t* d, size_t n) {
     char why[160];
     const bool hasBlock =
         n && rsxrext::Parse(d, n, templates, chordNotes, tuning, &block, why, sizeof why) == rsxrext::Status::Ok;
-    std::vector<uint8_t> t8(rsxrns::kT8Size), c8(rsxrns::kC8Size), cn(rsxrns::kCnSize, 0), eval(kEvalSize, 0);
+    const uint32_t rows = templates ? templates : 1;
+    std::vector<uint8_t> t8s(rows * rsxrns::kT8Size), c8(rsxrns::kC8Size), cn(rsxrns::kCnSize, 0), eval(kEvalSize, 0);
     size_t sink = 0;
 
-    for (uint32_t t = 0; t < (templates ? templates : 1); ++t) {
+    for (uint32_t t = 0; t < rows; ++t) {
+        uint8_t* const t8 = &t8s[t * rsxrns::kT8Size];
+        const std::vector<uint8_t> row = Row(tpl, t);
         rsxrns::Col c[2];
 
         if (hasBlock) {
@@ -104,9 +143,15 @@ int Nslot(const uint8_t* d, size_t n) {
             }
         }
 
-        rsxrns::BuildT8(tpl, c, tun, strings, capo, t8.data());
-        Diagrams(tpl, t8.data(), capo, &sink);
+        rsxrns::BuildT8(row.data(), c, tun, strings, capo, t8);
+        Diagrams(row.data(), t8, capo, &sink);
     }
+
+    for (uint32_t t = 0; t < rows; ++t) {  // after all of them, so a row written over another shows
+        CheckT8(&t8s[t * rsxrns::kT8Size], Row(tpl, t).data(), hasBlock ? &block : nullptr, t, strings, capo);
+    }
+
+    const uint8_t* const t8 = &t8s[(rows - 1) * rsxrns::kT8Size];
 
     for (uint32_t r = 0; r < (chordNotes ? chordNotes : 1); ++r) {
         rsxrns::Tech tech[2];
@@ -136,7 +181,7 @@ int Nslot(const uint8_t* d, size_t n) {
 
         rsxrns::StringMask8(c8.data(), probe % 10, 0xFFFFFFFFu, &bits);
         sink += bits;
-        rsxrns::WriteEvalTails(eval.data(), t8.data(), c8.data());
+        rsxrns::WriteEvalTails(eval.data(), t8, c8.data());
     }
 
     volatile size_t keep = sink;

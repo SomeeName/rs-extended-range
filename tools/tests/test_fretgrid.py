@@ -15,9 +15,10 @@ import pytest
 from unicorn import UC_ARCH_X86, UC_HOOK_CODE, UC_MODE_32, UC_PROT_ALL, Uc
 from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_EAX, UC_X86_REG_EIP, UC_X86_REG_ESP
 
-from rsxrlib import game_files
+from rsxrlib import game_files, sitetable
 from rsxrlib.pe import load_text
 import gen_fretgrid as fg
+import sitecheck
 from emu_common import CRT_MEMSET, crt_memset, exe_sections, run_checked
 from emu_harness import install_teb
 from game_requirements import requires_exe
@@ -78,38 +79,48 @@ def test_generated_sites_are_current():
     assert fg.INC.read_bytes().decode("utf-8") == fg.render_inc(fg.build_sites())
 
 
-def test_no_stock_layout_constant_is_left_in_the_fretgrid_code():
-    """Every 1CC / 1C0 / 2EC0 / 72A0 operand of the listed functions is edited."""
-    ledger = game_files.RESEARCH / "7-string/nslot/evidence/fretgrid-tables/functions.tsv"
-    if not ledger.exists():
-        pytest.skip("needs the maintainer's local function ledger (not in this repository)")
-    text, base = load_text()
+def layout_constants_left(text: bytes, base: int, spans) -> list[int]:
+    """The instructions of `spans` (start, end) with a 1CC / 1C0 / 2EC0 / 72A0 operand that no edit changes."""
     edited = {va for va, *_ in fg.all_edits(text, base)}
     md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
     md.detail = True
     vals = {fg.CELL, fg.WIRE, fg.BASE, fg.SIZE}
     left = []
-    for line in ledger.read_text().split("\n"):
-        if not line:
-            continue
-        a, b, name = line.split("\t")
-        a, b = int(a, 16), int(b, 16)
-        if name in ("Rnd_ColorMgr_Ctor", "FUN_00518590"):  # ColourManager: unrelated 1C0 / 1CC fields
-            continue
-        for i in md.disasm(text[a - base : b - base], a):
+    for start, end in spans:
+        for i in md.disasm(text[start - base : end - base], start):
             for op in i.operands:
-                v = (
-                    op.imm
-                    if op.type == capstone.x86.X86_OP_IMM
-                    else op.mem.disp
-                    if op.type == capstone.x86.X86_OP_MEM
-                    else None
-                )
-                if v in vals:
-                    off = i.imm_offset if op.type == capstone.x86.X86_OP_IMM else i.disp_offset
-                    if i.address + off not in edited:
-                        left.append(i.address)
-    assert left == []
+                if op.type == capstone.x86.X86_OP_IMM and op.imm in vals:
+                    field = i.address + i.imm_offset
+                elif op.type == capstone.x86.X86_OP_MEM and op.mem.disp in vals:
+                    field = i.address + i.disp_offset
+                else:
+                    continue
+                if field not in edited:
+                    left.append(i.address)
+    return left
+
+
+def test_every_layout_constant_of_an_edited_function_is_edited():
+    """A function runs from the padding (int3) before an edit to the padding after it."""
+    text, base = load_text()
+    padding = b"\xcc\xcc"
+    spans = {
+        (base + text.rindex(padding, 0, va - base) + len(padding), base + text.index(padding, va - base))
+        for va, *_ in fg.all_edits(text, base)
+    }
+    assert len(spans) > 5
+    assert layout_constants_left(text, base, sorted(spans)) == []
+
+
+def test_no_stock_layout_constant_is_left_in_the_fretgrid_code():
+    """The same for every function that the research found to touch the grid, also those without an edit."""
+    ledger = game_files.RESEARCH / "7-string/nslot/evidence/fretgrid-tables/functions.tsv"
+    if not ledger.exists():
+        pytest.skip("needs the maintainer's local function ledger (not in this repository)")
+    colour_manager = ("Rnd_ColorMgr_Ctor", "FUN_00518590")  # unrelated 1C0 / 1CC fields
+    rows = [line.split("\t") for line in ledger.read_text().splitlines() if line]
+    spans = [(int(start, 16), int(end, 16)) for start, end, name in rows if name not in colour_manager]
+    assert layout_constants_left(*load_text(), spans) == []
 
 
 def make_guitar(uc, strings, frets):
@@ -266,21 +277,14 @@ def test_fgr_sites_are_independent_of_the_other_sites():
     """The early pass (startup.cpp EarlyFretgrid) writes the FGR sites before the rest and keeps the resolve
     result of the unpatched code, so no FGR write may touch bytes another site writes."""
     text, base = load_text()
-    sites = json.loads((fg.REPO / "sites.json").read_text(encoding="utf-8"))["sites"]
     spans = {"fgr": [], "other": []}
-    for s in sites:
-        pat = s["pattern"].split()
-        if "??" in pat:
-            continue
-        i = text.find(bytes.fromhex("".join(pat)))
-        if i < 0:
-            continue
-        a = base + i + (s["offset"] if isinstance(s["offset"], int) else int(s["offset"], 16))
-        n = len(s["write"]) // 2 if s.get("kind") == "bytes" else int(s.get("length", 5))
-        spans["fgr" if s["id"].startswith("FGR") else "other"].append((s["id"], a, a + n))
+    for site in sitetable.load(fg.REPO / "sites.json")[1]:
+        if site.kind == "ref":
+            continue  # never written
+        ok, message, start, _ = sitecheck.check_site(text, base, site)
+        assert ok, f"{site.id}: {message}"
+        spans["fgr" if site.id.startswith("FGR") else "other"].append((site.id, start, start + site.length))
     assert len(spans["fgr"]) > 50
     for fid, fa, fb in spans["fgr"]:
         for oid, oa, ob in spans["other"]:
-            if fid == "FGRB" and oid.startswith("PUB"):
-                continue  # mutually exclusive: with native_publish the PUB* ports replace FGRB (Rsxr_ShouldPatch)
             assert not (fa < ob and oa < fb), f"{fid} overlaps {oid}"

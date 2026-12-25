@@ -5,8 +5,8 @@
 #include <intrin.h>
 
 namespace rsxr {
-// The twelve-slot resource IFile ABI. Storage and destruction belong to the caller: a borrowed
-// stack stream must never be freed by the game; an owned stream may outlive its loading call.
+// The twelve-slot resource IFile ABI. The caller owns storage. A borrowed stack stream must never be freed by the
+// game, an owned one may outlive its loading call.
 struct MemoryFile {
     const void* const* vt = nullptr;
     volatile long refs = 1;

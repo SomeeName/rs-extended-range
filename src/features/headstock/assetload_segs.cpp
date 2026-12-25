@@ -13,8 +13,7 @@
 #include <cstdio>
 #include <cstring>
 
-// The six headstock string segments of the edited model and the extra ones (string_size_7 and _8): shader params,
-// colour, draw layer.
+// The headstock string segments of the edited model, string_size_7 and _8 included. Shader params, color, draw layer.
 
 extern "C" {
 __declspec(dllexport) uintptr_t g_rsxr_fn_strparams = 0;
@@ -24,14 +23,14 @@ using namespace rsxrasset;
 using rsxrhead::g_head;
 
 namespace {
-const int kInfoGuitar[4] = {1, 0, 0, 0};  // Rnd_SetStringShaderParams only reads info+0 (2 = bass)
+const int kInfoGuitar[4] = {1, 0, 0, 0};  // Rnd_SetStringShaderParams reads only info+0, 2 = bass
 const int kInfoBass[4] = {rsxr::kKindBass, 0, 0, 0};
 constexpr uint32_t kStrShapeFound = 0x50;
 constexpr uint32_t kStrColour = 0x38;
 
-// Rnd_SetStringShaderParams 0x5998F0 (EAX = param object, cdecl (info, slot, mesh); it releases the
-// mesh once, so it is AddRef'd first, as 0x58E2BB..0x58E2C1 does): sets the segment's shader extra
-// data and points the param object at it, so the game's per-frame segment colour reaches it.
+// Rnd_SetStringShaderParams 0x5998F0, EAX = param object, cdecl(info, slot, mesh). It releases the mesh once, so we
+// AddRef it first like 0x58E2BB does. Points the param object at the segment's extra data so the game's color reaches
+// it.
 bool BindSegment(void* params, uint8_t* mesh, uint32_t slot, bool bass = false) {
     if (!g_rsxr_fn_strparams || !mesh || !rsxrscene::IsKindOf(mesh, "NiMesh")) {
         return false;
@@ -56,9 +55,8 @@ bool BindSegment(void* params, uint8_t* mesh, uint32_t slot, bool bass = false) 
     }
 }
 
-// Param object fields (Rnd_SetStringShaderParams): 0 g_flickerPhase, 1 g_flickerFade,
-// 2 g_sharpToBlurLerpVal, 3 g_diffuseColor (RGBA +14h..+23h), 4 v_positionString,
-// 5 g_vertexWidthScale, 6 g_glowScale, 7 g_glowPow, 8 g_glowBrightness (floats at +14h).
+// Param object fields. 0 g_flickerPhase, 1 g_flickerFade, 2 g_sharpToBlurLerpVal, 3 g_diffuseColor (RGBA
+// +0x14..+0x23), 4 v_positionString, 5 g_vertexWidthScale, 6 g_glowScale, 7 g_glowPow, 8 g_glowBrightness.
 uint32_t ValueSize(int field) {
     return field == 3 ? 16u : 4u;
 }
@@ -76,18 +74,17 @@ void SwapRef(uintptr_t* slot, uintptr_t now) {  // NiPointer-style assignment, t
     }
 }
 
-// The stock param object of segment s of the guitar's headstock (Rnd_Headstock +20h + s*4), nullptr without one.
+// The stock param object of segment s (Rnd_Headstock +0x20 + s*4), or nullptr.
 uintptr_t* StockParams(uint8_t* head, int s) {
     return Rsxr_SafeRead<uintptr_t*>(head, kHeadParams + 4u * uint32_t(s));
 }
 
-// The bass string shader has the four stock rows (V of 0x5998F0's slot); the low B takes the E row, the high C the G
-// row, like the guitar's added strings take string 0's.
+// The bass shader has the four stock rows. The low B takes the E row, the high C the G row.
 uint32_t ShaderRow(const Head& h, int s) {
-    return uint32_t(!h.bass ? s : rsxr::kBassNeighbour[s]);  // s < kSegs (6)
+    return uint32_t(!h.bass ? s : rsxr::kBassNeighbour[s]);
 }
 
-// Holder destructor 0x58DAB0: last slot first, decrement +4, vtable +4 when the last reference goes away.
+// Holder destructor 0x58DAB0. Last slot first, decrement +4, vtable +4 when the last reference goes.
 void ReleaseHolder(uintptr_t* holder) {
     for (int i = 8; i >= 0; --i) {
         void* obj = reinterpret_cast<void*>(holder[i]);
@@ -126,13 +123,12 @@ void ReleaseParams(Head& h) {
 
     std::memset(h.segOk, 0, sizeof h.segOk);
     if (h.bound) {
-        RsxrAlloc_Dec(kAkAssetBinds);  // the holders of this bind are released: the live count follows them
+        RsxrAlloc_Dec(kAkAssetBinds);  // the live count follows the released holders
     }
     h.bound = false;
 }
 
-// Once per frame instance: our own param holders for the alt's segments (the stock holders are not
-// touched yet) and a referenced copy of the stock holders' pointers.
+// Once per frame instance. Our own param holders for the alt's segments and a referenced copy of the stock pointers.
 void BindAlt(Head& h) {
     ReleaseParams(h);
     uint8_t* head = Rsxr_SafeRead<uint8_t*>(h.guitar, kGuitarHead);
@@ -185,8 +181,8 @@ void BindAlt(Head& h) {
     }
 }
 
-// The game's per-frame segment state goes through the six stock param objects: point them at the
-// alt's extra data (toAlt) or back, carrying the current values over, so nothing is reset.
+// The game's segment state goes through the six stock param objects. Point them at the alt's extra data or back, and
+// carry the values over so nothing resets.
 void PointParams(Head& h, bool toAlt) {
     uint8_t* head = Rsxr_SafeRead<uint8_t*>(h.guitar, kGuitarHead);
 
@@ -200,7 +196,7 @@ void PointParams(Head& h, bool toAlt) {
             const uintptr_t from = toAlt ? h.stockHold[s][i] : h.altHold[s][i];
             const uintptr_t to = toAlt ? h.altHold[s][i] : h.stockHold[s][i];
 
-            if (!to) {  // back to a slot the game never bound (a bass's added string): empty again
+            if (!to) {  // a slot the game never bound, like a bass's added string
                 if (!toAlt && params[i] == from && from) {
                     params[i] = 0;
                     DropRef(reinterpret_cast<void*>(from));
@@ -217,8 +213,8 @@ void PointParams(Head& h, bool toAlt) {
             SwapRef(params + i, to);
         }
 
-        // Rnd_Headstock_UpdateSegmentColours 0x58E4F0 colours slot s only when loaded (+18h + s). The frame's
-        // loader ran once, at the stock string count, so a 5/6-string bass's added slots stay unloaded there.
+        // 0x58E4F0 colors slot s only when loaded (+0x18 + s). The loader ran at the stock string count, so a
+        // 5/6-string bass's added slots stay unloaded there.
         uint8_t* loaded = head + kHeadLoaded + uint32_t(s);
 
         if (toAlt) {
@@ -235,7 +231,7 @@ void PointParams(Head& h, bool toAlt) {
 }
 
 void FindSegments(Head& h) {
-    // The stock model: the first NiNode sibling of rsxr_alt (culled or not, so the restore always finds it).
+    // The stock model is the first NiNode sibling of rsxr_alt, culled or not.
     uint8_t* stock = nullptr;
 
     EachChild(Rsxr_SafeRead<uint8_t*>(h.alt, kParent), [&](uint8_t* c) {
@@ -246,9 +242,8 @@ void FindSegments(Head& h) {
         return !stock;
     });
 
-    // A bass binds slots 0..count-1 (Rnd_Headstock_LoadStringMeshes 0x58E090, CONFIRMED), so a 5/6-string bass fits
-    // the six stock slots and has no extra segment; its names follow the string order (BassSegName). A guitar keeps
-    // string_size_<6 - s>.
+    // A bass binds slots 0..count-1 (0x58E090, CONFIRMED), so a 5/6-string bass fits the six stock slots and its names
+    // follow the string order. A guitar keeps string_size_<6 - s>.
     const uint8_t* info = Rsxr_SafeRead<const uint8_t*>(h.guitar, kGuitarInfo);
     const int count = info ? Rsxr_SafeRead<uint8_t>(info, kInfoStrings) : 0;
 
@@ -277,12 +272,9 @@ void FindSegments(Head& h) {
     }
 }
 
-// An extra segment's colour, every shown frame, without native strings (with them the stock segment colour loop
-// does it through RsxrAsset_SegColour): what Rnd_Headstock_UpdateSegmentColours 0x58E4F0 does for segment s <
-// stringCount (string object +50h base shape found: copy the colour handle +38h's RGBA (+14h..+23h) onto the
-// segment's g_diffuseColor), for the 7th string's object S7. So it is lit / dimmed exactly like the 7th string
-// line (N11). Without S7 ([neck] string7_line=0) the static [color] string6 colour; the 8th segment (no
-// non-native string object) the static 8th string colour.
+// An extra segment's color every shown frame without native strings. Copies the 7th string object's color handle
+// (+0x38) RGBA onto the segment's g_diffuseColor, like 0x58E4F0 does, so it is lit and dimmed like the 7th string
+// line. Without that object it uses the static [color] string6 color, and the 8th segment the 8th string color.
 void ColourExtra(Head& h, int e) {
     uint8_t* cd = reinterpret_cast<uint8_t*>(h.paramsX[e][3]);
     if (!cd) {
@@ -310,21 +302,14 @@ void ColourExtra(Head& h, int e) {
     }
 }
 
-// The 7th segment at the nut (issue #17 / #23 / nut gap, 2026-10-15). string_size_7 is left exactly as
-// the model has it: its nut end equals string_size_1..6's (model y 15.21, same height and radius,
-// pitch 1.608 in z) and lands on the 7th neck string's start (RsxrGs_AttachExt, features/strings/strings.h
-// ExtrapolateAttach: z to 0.001, y to 0.011), like strings 0-5 meet theirs. An older workaround
-// sheared the segment's nut end 0.30 deeper (x) on the idea that the 7th nut slot is lower; the real
-// cause of "the segment draws in front of the nut" was the draw layer (LayerSegments below, CONFIRMED in game
-// by issue #23), so the shear only left the thick segment end 0.30 off the neck string's axis, more
-// than the end radius (0.20): the visible gap at the nut. It is gone.
+// The 7th segment at the nut (issues #17 and #23). string_size_7 stays as the model has it. Its nut end matches
+// string_size_1..6 and lands on the 7th neck string's start, like strings 0-5. An older shear of 0.30 was meant to
+// keep the segment behind the nut, but the real cause was the draw layer (CONFIRMED in game by issue #23). The shear
+// only left a visible gap at the nut, so it is gone.
 
-// Issues #23 / #623: every segment of the edited model (string_size_1..6 or a bass's, string_size_7/8) gets the
-// noteway draw layer the stock loader 0x58E090 gave the culled stock slot-0 segment (h.stockSeg[0]: string_size_6
-// on a guitar, string_size_10 on a bass) for this frame's string order
-// (assetload.h: 11 normal, 0 reversed), every frame while shown (a cheap walk of the property lists; only a
-// difference is written). The loader never reaches the edited model's nodes: string_size_7 kept the nif's 1 and
-// drew over the nut (#23), and in reversed order all of them kept 11 and the turned wood drew over them (#623).
+// Issues #23 and #623. Every segment of the edited model gets the draw layer the stock loader gave the culled stock
+// slot-0 segment, every frame while shown. Only a difference is written. Without it string_size_7 kept the nif's 1
+// and drew over the nut, and in reversed order the turned wood drew over all of them.
 void LayerSegments(Head& h, const uint8_t* info) {
     uint16_t stock = 0;
     const bool stockHas = rsxrasset::ReadLayer(h.stockSeg[0], rsxrasset::GamePropType, &stock);
@@ -344,7 +329,7 @@ void LayerSegments(Head& h, const uint8_t* info) {
         if (rc == 1 && RsxrLog_Upto(&g_head.logLayer, 8)) {
             char from[48] = "no stock layer, the loader's rule";
 
-            if (stockHas) {  // h.stockSeg[0]'s name, as FindSegments builds it
+            if (stockHas) {  // h.stockSeg[0]'s name
                 std::snprintf(from, sizeof from, "stock string_size_%d's", h.bass ? BassSegName(0) : kSegs);
             }
 

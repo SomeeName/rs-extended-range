@@ -9,8 +9,9 @@ A package conversion covers the charts (SNG), the Tuning of every manifest and
 header file (manifests/*.json, *.hsan) and the package magic (PSXR for native).
 
 Instrument 0 is guitar, 1 is bass. Package instruments come from arrangement
-manifests (SongAsset links, with manifest basename as fallback). Vocals,
-showlights, manifests and all other entries retain their exact payload bytes.
+manifests (SongAsset links, with manifest basename as fallback). Manifests and
+header files without an arrangement to convert, vocals, showlights and all other
+entries keep their exact payload bytes.
 Only unencrypted PSARC tables and SNG wrapper flags 1 are supported. Output
 packages are repacked, so compressed archive bytes/offsets can change.
 
@@ -18,7 +19,7 @@ Without STRS, to_native defaults to six guitar/four bass strings; an explicit
 strings argument must agree. With STRS, both arguments are superseded by STRS.
 SNXR cannot carry unknown RS7X sections or legacy name-byte chord extensions.
 Unused bass columns are reconstructed with fret/finger/note -1 and empty
-techniques. Padding follows NATIVE-FORMAT.md, increased if real sizes require it.
+techniques. Padding follows the formula in NATIVE-FORMAT.md.
 """
 
 import argparse
@@ -35,6 +36,7 @@ import psarc_plain
 OPEN_MIDI = ((40, 45, 50, 55, 59, 64, 35, 30), (28, 33, 38, 43, 23, 48))
 SUPPORTED = ((6, 7, 8), (4, 5, 6))
 EMPTY_TECH = b"\0" * 4 + b"\xff\xff" + b"\0" * 3
+MAX_FRET, MAX_FINGER, MAX_BENDS = 24, 4, 32  # kMaxFret, kMaxFinger and kMaxBends in src/model/extblock.h
 
 
 def _pack(fmt, *values):
@@ -156,8 +158,8 @@ def _tech_columns(raw, width):
     for i in range(width):
         bend = raw[4 * width + 388 * i : 4 * width + 388 * (i + 1)]
         (count,) = struct.unpack_from("<I", bend, 384)
-        if count > 32:
-            raise ValueError("ChordNotes bend count exceeds 32")
+        if count > MAX_BENDS:
+            raise ValueError(f"ChordNotes bend count exceeds {MAX_BENDS}")
         result.append(
             (
                 raw[4 * i : 4 * i + 4],
@@ -176,7 +178,7 @@ def _join_tech(columns):
 
 def _expand_tech(tech):
     count = tech[8]
-    return (tech[:4], tech[9:] + bytes(12 * (32 - count)) + _pack("I", count), tech[4:5], tech[5:6], tech[6:8])
+    return (tech[:4], tech[9:] + bytes(12 * (MAX_BENDS - count)) + _pack("I", count), tech[4:5], tech[5:6], tech[6:8])
 
 
 def _compact_tech(column):
@@ -253,6 +255,17 @@ def _read_extension(data, layout):
     return instrument, strings, templates, techniques
 
 
+def _check_extra_fret(fret, finger):
+    """The mod refuses a chart with other values on the strings the stock format has no column for."""
+    if not -1 <= fret <= MAX_FRET or not -1 <= finger <= MAX_FINGER or (fret == -1 and finger != -1):
+        raise ValueError(f"invalid chord template: fret {fret}, finger {finger} on an extra string")
+
+
+def _check_extra_slides(slide, unpitched):
+    if not -1 <= slide <= MAX_FRET or not -1 <= unpitched <= MAX_FRET:
+        raise ValueError(f"invalid ChordNotes: slide {slide}, unpitched slide {unpitched} on an extra string")
+
+
 def _read_frets(payload, count, columns):
     if payload is None:
         return [[(-1, -1)] * columns for _ in range(count)]
@@ -264,8 +277,7 @@ def _read_frets(payload, count, columns):
         row = []
         for _ in range(columns):
             fret, finger = reader.unpack("bb")
-            if not -1 <= fret <= 24 or not -1 <= finger <= 4 or (fret == -1 and finger != -1):
-                raise ValueError("invalid RS7X CHDT fret/finger")
+            _check_extra_fret(fret, finger)
             row.append((fret, finger))
         result.append(row)
     return result
@@ -284,8 +296,9 @@ def _read_techniques(payload, count, columns):
             prefix = reader.take(9)
             slide, unpitched = struct.unpack_from("bb", prefix, 4)
             bends = prefix[8]
-            if bends > 32 or not -1 <= slide <= 24 or not -1 <= unpitched <= 24:
-                raise ValueError("invalid RS7X CHNT slide/bend count")
+            if bends > MAX_BENDS:
+                raise ValueError(f"RS7X CHNT bend count exceeds {MAX_BENDS}")
+            _check_extra_slides(slide, unpitched)
             row.append(prefix + reader.take(bends * 12))
         result.append(row)
     if reader.pos != len(payload):
@@ -365,7 +378,6 @@ def to_native(stock_body: bytes, instrument: int, strings: int | None = None) ->
     header = _pack("4sBBBB", b"SNXR", 1, instrument, strings, 0)
     native = header + _replace(stock_body, layout.end, edits)
     padding = 256 + max(0, 6 - strings) * (6 * len(layout.chords) + 396 * len(layout.techniques) + 2)
-    # An input block can carry large technique payloads; keep the actual fit check authoritative.
     return native + bytes(padding)
 
 
@@ -391,12 +403,15 @@ def _stock_chords(data, layout, slots, width):
             if slot < 6:
                 for dest, source in zip(arrays, (frets, fingers, notes)):
                     dest[slot] = source[i]
-        extras.append(b"".join(_pack("bb", frets[slots.index(s)], fingers[slots.index(s)]) for s in range(6, width)))
+        extra = [(frets[slots.index(s)], fingers[slots.index(s)]) for s in range(6, width)]
+        for fret, finger in extra:
+            _check_extra_fret(fret, finger)
+        extras.append(b"".join(_pack("bb", *cell) for cell in extra))
         edits.append((start, end, _template(raw, width, *arrays)))
     return edits, extras
 
 
-def _stock_techniques(data, layout, slots, instrument, width):
+def _stock_techniques(data, layout, slots, width):
     edits, extras = [], []
     for start, end in layout.techniques:
         columns = _tech_columns(data[start:end], width)
@@ -404,7 +419,10 @@ def _stock_techniques(data, layout, slots, instrument, width):
         for i, slot in enumerate(slots):
             if slot < 6:
                 stock[slot] = columns[i]
-        extras.append(b"".join(_compact_tech(columns[slots.index(s)]) for s in range(6, width) if instrument == 0))
+        extra = [columns[slots.index(s)] for s in range(6, width)]
+        for _, _, slide, unpitched, _ in extra:
+            _check_extra_slides(*struct.unpack("bb", slide + unpitched))
+        extras.append(b"".join(_compact_tech(column) for column in extra))
         edits.append((start, end, _join_tech(stock)))
     return edits, extras
 
@@ -420,7 +438,7 @@ def to_stock(native_body: bytes) -> bytes:
         raise ValueError("SNXR MetaData tuning count must equal header string count")
     edits = _common_edits(native_body, layout, dict(enumerate(slots)))
     chord_edits, templates = _stock_chords(native_body, layout, slots, strings)
-    tech_edits, techniques = _stock_techniques(native_body, layout, slots, instrument, strings)
+    tech_edits, techniques = _stock_techniques(native_body, layout, slots, strings)
     edits.extend(chord_edits + tech_edits)
     stock_tuning = [0] * (strings if instrument == 0 else 6)
     for i, slot in enumerate(slots):
@@ -545,14 +563,6 @@ NATIVE_KEY = "ExtendedRange"
 EXTRA_KEYS = (("Rs7String6", "Rs7String7"), ("Rs7String4", "Rs7String5"))  # guitar, bass
 
 
-def _attribute_sets(manifest):
-    """Every arrangement attribute object of a manifest .json or .hsan that has a Tuning object."""
-    for entry in manifest.get("Entries", {}).values():
-        attributes = entry.get("Attributes") if isinstance(entry, dict) else None
-        if isinstance(attributes, dict) and isinstance(attributes.get("Tuning"), dict):
-            yield attributes
-
-
 def _named_bass(attributes):
     """A native arrangement is a bass when its ArrangementName is "Bass": the only instrument field every manifest
     and header-file entry has, and what the mod reads."""
@@ -586,12 +596,20 @@ def _offset(value):
     return value
 
 
+def _entries(manifest):
+    """The Entries object of a manifest .json or .hsan."""
+    entries = manifest.get("Entries", {}) if isinstance(manifest, dict) else None
+    if not isinstance(entries, dict):
+        raise ValueError("invalid manifest: Entries is not an object")
+    return entries
+
+
 def _edit_manifest(data, change):
     bom = b"\xef\xbb\xbf" if data.startswith(b"\xef\xbb\xbf") else b""
     text = data.decode("utf-8-sig")
     manifest = json.loads(text)
     changed = False
-    for entry in manifest.get("Entries", {}).values():
+    for entry in _entries(manifest).values():
         if isinstance(entry, dict) and isinstance(entry.get("Attributes"), dict):
             attributes = entry["Attributes"]
             if isinstance(attributes.get("Tuning"), dict):
@@ -633,7 +651,7 @@ def _stock_attributes(attributes):
     marker = attributes.get(NATIVE_KEY)
     if marker is None:
         return attributes
-    if not isinstance(marker, dict) or marker.get("Version") != 1:
+    if not isinstance(marker, dict) or type(marker.get("Version")) is not int or marker["Version"] != 1:
         raise ValueError("unsupported ExtendedRange marker in a manifest")
     bass = _named_bass(attributes)
     native = attributes["Tuning"]
@@ -672,7 +690,7 @@ def _check_native_package(files):
         lower = name.lower()
         if not lower.startswith("manifests/") or not lower.endswith((".json", ".hsan")):
             continue
-        for key, entry in json.loads(data.decode("utf-8-sig")).get("Entries", {}).items():
+        for key, entry in _entries(json.loads(data.decode("utf-8-sig"))).items():
             attributes = entry.get("Attributes") if isinstance(entry, dict) else None
             if not isinstance(attributes, dict):
                 continue
@@ -689,6 +707,14 @@ def _check_native_package(files):
     return any(bodies.values())
 
 
+def read_package(source):
+    """psarc_plain.read() with a ValueError for every malformed file."""
+    try:
+        return psarc_plain.read(source)
+    except (AssertionError, struct.error, IndexError) as error:
+        raise ValueError(f"malformed plain PSARC: {error}") from None
+
+
 def convert_package(source, destination, native):
     with Path(source).open("rb") as stream:
         header = stream.read(32)
@@ -696,10 +722,7 @@ def convert_package(source, destination, native):
         raise ValueError("invalid or truncated PSARC header")
     if int.from_bytes(header[28:32], "big") & 4:
         raise ValueError("encrypted PSARC table; only plain packages accepted")
-    try:
-        files, meta = psarc_plain.read(source)
-    except (AssertionError, struct.error, IndexError) as error:
-        raise ValueError(f"malformed plain PSARC: {error}") from None
+    files, meta = read_package(source)
     for name, instrument in instrument_arrangements(files).items():
         body = unpack_sng(files[name])
         if body.startswith(b"SNXR"):

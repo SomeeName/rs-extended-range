@@ -1,8 +1,7 @@
-// The Wrap placement (RsxrMid_BuildWrap, Hook::PrepareWrap; ARCHITECTURE.md section 14 "Wrap placement"): a caller
-// `push A1; push A0; call callee; [add esp,8]; ret` runs stock and hooked on identical registers and flags. The callee
-// counts its runs, returns A0 + A1 + ECX (flags from the ADD) in EAX and 5150h in EDX, scribbles over its first
-// argument slot and cleans up with `ret 8` (stdcall) or `ret` (cdecl). A function-entry wrap runs a copy of a small
-// framed function whose prologue is replayed.
+// The Wrap placement. A caller `push A1; push A0; call callee; [add esp,8]; ret` must give the same registers and
+// flags stock and hooked. The callee counts its runs, returns A0 + A1 + ECX in EAX and 0x5150 in EDX, overwrites its
+// first argument slot and returns with `ret 8` or `ret`. A function-entry wrap runs a copy of a small framed function
+// whose prologue is replayed.
 #include "executable.h"
 #include "midhook_run.h"
 #include "platform/midhook.h"
@@ -15,10 +14,10 @@ using namespace RsxrMidRun;
 
 uint32_t g_calleeRuns, g_callbacks, g_befores;
 constexpr uint32_t kA0 = 0x11223344, kA1 = 0x01020304, kEdx = 0x5150;
-RsxrMid::Wrap g_wrap;  // the frame the callbacks read (set with the entry)
+RsxrMid::Wrap g_wrap;
 
-// page + 0: stock caller, + 32: hooked caller (its call at + 42), + 64: callee, + 128: the entry, + 448 / + 480: a
-// framed function (stock / hooked copy whose first five bytes jump to the entry).
+// Page layout: +0 stock caller, +32 hooked caller with its call at +42, +64 callee, +128 the entry, +448 and +480 a
+// framed function, stock and as a hooked copy whose first five bytes jump to the entry.
 struct Page {
     rsxrtest::CodePage code;
     uint8_t* p = code.p;
@@ -30,8 +29,8 @@ struct Page {
         const uint8_t callee[] = {0xff, 0x05, 0,    0,    0,    0,                  // inc [g_calleeRuns]
                                   0x8b, 0x44, 0x24, 0x04, 0x03, 0x44, 0x24, 0x08,   // eax = [esp+4] + [esp+8]
                                   0x03, 0xc1,                                       // add eax, ecx
-                                  0xc7, 0x44, 0x24, 0x04, 0xef, 0xbe, 0xad, 0xde,   // mov [esp+4], DEADBEEFh
-                                  0xba, 0x50, 0x51, 0,    0,    0xc2, 0x08, 0x00};  // mov edx, 5150h; ret 8
+                                  0xc7, 0x44, 0x24, 0x04, 0xef, 0xbe, 0xad, 0xde,   // mov [esp+4], 0xDEADBEEF
+                                  0xba, 0x50, 0x51, 0,    0,    0xc2, 0x08, 0x00};  // mov edx, 0x5150; ret 8
 
         std::memcpy(p + 64, callee, sizeof callee);
         Dword(p + 66, uint32_t(uintptr_t(&g_calleeRuns)));
@@ -39,8 +38,8 @@ struct Page {
             p[64 + sizeof callee - 3] = 0xc3;
         }
 
-        // push ebp; mov ebp,esp; sub esp,8 | mov eax,[ebp+8]; add eax,[ebp+0Ch]; add eax,ecx; mov esp,ebp; pop ebp;
-        // ret 8 (ret for cdecl)
+        // push ebp; mov ebp,esp; sub esp,8; mov eax,[ebp+8]; add eax,[ebp+0x0C]; add eax,ecx; mov esp,ebp; pop ebp; ret
+        // 8
         const uint8_t framed[] = {0x55, 0x8b, 0xec, 0x83, 0xec, 0x08, 0x8b, 0x45, 0x08, 0x03,
                                   0x45, 0x0c, 0x03, 0xc1, 0x8b, 0xe5, 0x5d, 0xc2, 0x08, 0x00};
 
@@ -77,7 +76,7 @@ struct Page {
         return {2, cdeclConv ? RsxrMid::Conv::Cdecl : RsxrMid::Conv::Stdcall, locals};
     }
 
-    // The entry for the hooked caller's call (call site) or for the hooked framed function (entry), and the callers.
+    // The entry for the hooked call site or the hooked framed function, and the callers.
     bool Hook(RsxrMid::Callback before, RsxrMid::Callback after, bool light, bool entry = false, uint16_t locals = 0) {
         g_wrap = Spec(locals);
         const size_t n = RsxrMid_BuildWrap(p + 128, 256, Entry(), entry ? 0 : Callee(), entry ? p + 448 : nullptr,
@@ -135,7 +134,7 @@ void __cdecl BeforeSkips(RsxrMid::Context& c) {
     RsxrMid::WrapReturn(c, g_wrap, 77);
 }
 
-// Builds argument 0 in the scratch: a pointer to it (the callee adds the pointer value), with a marker behind it.
+// Builds argument 0 in the scratch as a pointer to itself, with a marker behind it. The callee adds the pointer value.
 void __cdecl BeforeBuilds(RsxrMid::Context& c) {
     Before(c);
     uint8_t* locals = RsxrMid::Locals(c);
@@ -218,9 +217,9 @@ TEST(midhook_wrap_after_sees_the_original_arguments_and_matches_stock) {
                 CHECK_EQ(g_after.frame.ret, page.Site() + 5);
                 CHECK(g_after.frame.user == 0 && g_after.frame.eax == 0x1111 && g_after.frame.ecx == 5);
                 CHECK_EQ(g_after.frame.edx, 0x4444u);
-                CHECK_EQ(g_after.c.eax, kA0 + kA1 + 5);  // the callee's result, flags and EDX
+                CHECK_EQ(g_after.c.eax, kA0 + kA1 + 5);
                 CHECK_EQ(g_after.c.edx, kEdx);
-                CHECK(cdeclConv || g_after.c.eflags == stock.flags);  // cdecl: the caller's ADD comes later
+                CHECK(cdeclConv || g_after.c.eflags == stock.flags);  // for cdecl the caller's ADD comes later
             }
         }
     }
@@ -240,10 +239,10 @@ TEST(midhook_wrap_before_edits_registers_arguments_and_user) {
             CHECK_EQ(g_before.frame.ret, page.Site() + 5);
             CHECK_EQ(g_before.c.eflags & 0xfff, 0x2d7u);
             CHECK_EQ(g_before.c.ecx, 5u);
-            CHECK_EQ(r.eax, kA0 + 1000 + 100);  // the callee got the edited argument and ECX
-            CHECK_EQ(g_after.arg1, 1000u);      // the edit is in the caller's slot, which After reads
+            CHECK_EQ(r.eax, kA0 + 1000 + 100);
+            CHECK_EQ(g_after.arg1, 1000u);  // the edit is in the caller's slot, which After reads
             CHECK_EQ(g_after.frame.user, 0x55u);
-            CHECK_EQ(g_after.frame.ecx, 5u);  // the frame keeps the registers as the game called
+            CHECK_EQ(g_after.frame.ecx, 5u);
             CHECK_EQ(r.espDelta, 0u);
         }
     }
@@ -262,14 +261,14 @@ TEST(midhook_wrap_before_skips_the_callee) {
                 const Regs r = Run(page.Hooked(), flags);
 
                 CHECK_EQ(g_calleeRuns, 0u);
-                CHECK_EQ(g_callbacks, 0u);  // no after callback either
+                CHECK_EQ(g_callbacks, 0u);
                 stock.eax = 77;
-                stock.edx = 0x4444;  // the callee's EDX never happened
+                stock.edx = 0x4444;
                 if (!cdeclConv) {
-                    stock.flags = flags;  // cdecl: both end with the caller's `add esp, 8`
+                    stock.flags = flags;
                 }
 
-                CHECK(Same(r, stock));  // the cleanup of `ret 8` / the caller's `add esp, 8` balanced
+                CHECK(Same(r, stock));
             }
         }
     }
@@ -300,7 +299,7 @@ TEST(midhook_wrap_before_builds_an_argument_in_the_scratch) {
         const uint32_t locals = uint32_t(uintptr_t(RsxrMid::Locals(g_before.c)));
 
         CHECK_EQ(r.eax, locals + kA1 + 5);
-        CHECK_EQ(g_after.c.esp, g_before.c.esp);  // the same frame, the scratch intact
+        CHECK_EQ(g_after.c.esp, g_before.c.esp);
         CHECK_EQ(g_localsAfter, 0xc0ffeeu);
         CHECK_EQ(g_after.arg0, locals);
         CHECK_EQ(g_after.frame.ret, page.Site() + 5);
@@ -345,11 +344,10 @@ TEST(midhook_wrap_after_reads_and_replaces_an_x87_result_in_full_mode) {
     const float value = caller(kA0, kA1);
 
     CHECK_EQ(g_callbacks, 1u);
-    CHECK(value == 0.5f);  // SetSt0 reached the resumed state, the callback's FNINIT / XORPS did not
+    CHECK(value == 0.5f);  // SetSt0 reached the resumed state, the callback's FNINIT and XORPS did not
 }
 
-// Scratch of 128 and 256 bytes: the frame's `lea esp` and the argument copies' `push [esp + d]` take their 32-bit
-// displacement forms (d = locals + 16 + 4 * args > 127).
+// Scratch of 128 and 256 bytes makes `lea esp` and the argument copies' `push [esp + d]` use their disp32 forms.
 TEST(midhook_wrap_large_scratch_uses_the_disp32_forms) {
     for (const uint16_t locals : {uint16_t(128), uint16_t(256)}) {
         for (const bool cdeclConv : {false, true}) {
@@ -375,7 +373,7 @@ TEST(midhook_wrap_large_scratch_uses_the_disp32_forms) {
     }
 }
 
-// No stack arguments, plain `ret`: the callee `lea eax,[ecx+1]; ret` called by `call; ret`.
+// No stack arguments and a plain `ret`. The callee `lea eax,[ecx+1]; ret` is called by `call; ret`.
 TEST(midhook_wrap_without_arguments_returns_with_a_plain_ret) {
     for (const bool light : {false, true}) {
         Page page(false);
@@ -396,7 +394,7 @@ TEST(midhook_wrap_without_arguments_returns_with_a_plain_ret) {
         const size_t n = RsxrMid_BuildWrap(page.p + 128, 256, page.Entry(), uintptr_t(page.p + 400), nullptr,
                                            uintptr_t(page.p + 32), 5, 0, uintptr_t(&Double), 0, 0, 0, light ? 1 : 0);
 
-        CHECK(n > 0 && page.p[128 + n - 1] == 0xc3);  // the entry ends with a plain `ret`
+        CHECK(n > 0 && page.p[128 + n - 1] == 0xc3);
         Regs stock = Run(page.Stock(), 0x202);
 
         Reset();
@@ -410,7 +408,7 @@ TEST(midhook_wrap_without_arguments_returns_with_a_plain_ret) {
     }
 }
 
-// Only a before callback (AM1's shape): the entry continues from the callee straight to its tail, no second thunk pass.
+// Only a before callback, like AM1. The entry goes from the callee straight to its tail without a second thunk pass.
 TEST(midhook_wrap_before_only_has_no_after_pass) {
     for (const bool cdeclConv : {false, true}) {
         for (const bool light : {false, true}) {
@@ -423,8 +421,8 @@ TEST(midhook_wrap_before_only_has_no_after_pass) {
             CHECK_EQ(g_befores, 1u);
             CHECK_EQ(g_callbacks, 0u);
             CHECK_EQ(g_calleeRuns, 1u);
-            CHECK_EQ(r.eax, kA0 + 1000 + 100);  // the edited argument and ECX reached the callee
-            CHECK_EQ(r.edx, kEdx);              // the callee's registers come back unchanged
+            CHECK_EQ(r.eax, kA0 + 1000 + 100);
+            CHECK_EQ(r.edx, kEdx);
             CHECK_EQ(r.espDelta, 0u);
         }
     }

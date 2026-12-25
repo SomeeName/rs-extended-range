@@ -17,6 +17,14 @@ void Rsxr_FreezeDescribe(const RsxrFreezeStats& st, char* out, size_t cap) {
     } else if (st.tooMany) {
         w = std::snprintf(out, cap, "freeze: more than %u threads - nothing written",
                           unsigned(RsxrFreezeStats::kMaxThreads));
+    } else if (st.setupFailed) {
+        w = std::snprintf(out, cap, "freeze: FAILED - the thread reader could not be set up; nothing written");
+    } else if (st.controlFailed && st.failedTid) {
+        w = std::snprintf(out, cap,
+                          "freeze: FAILED - thread %lu could not be suspended or read (error %lu); nothing written",
+                          st.failedTid, st.failedError);
+    } else if (st.controlFailed) {
+        w = std::snprintf(out, cap, "freeze: FAILED - the threads could not be listed; nothing written");
     } else if (st.timedOut && st.lastWasStall) {
         w = std::snprintf(
             out, cap,

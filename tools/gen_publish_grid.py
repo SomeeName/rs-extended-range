@@ -7,8 +7,6 @@ lines still have the form of the naked stubs these sites first used; the DLL now
 The script writes no file. The rows are taken from the unpacked September 2022 exe and are already in sites.json;
 tools/tests/test_publish_grid_sites.py checks that they still match. Each pattern masks the relative branch
 operands and absolute addresses, so it does not depend on the operands that the native layout patches change.
-PUBGB hooks the same exit (0x58FA25) as the FretGrid site FGRB, so FGRB is not written while the publication sites
-are on.
 """
 
 import json
@@ -85,7 +83,6 @@ def manifest():
     return {
         "sites": sites,
         "registry": registry,
-        "replace_registry": "FGRB is disabled while publication ports on; PUBGB shares58FA25",
     }
 
 

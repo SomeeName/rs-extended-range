@@ -17,7 +17,7 @@ TEST(tuningsort_unknown_kind_packs_as_stock) {
 }
 
 TEST(tuningsort_seven_adds_base_and_its_extra_string) {
-    // A Drop G 7-string: string0..5 at -2 (sum -12), the 7th string at -4.
+    // A Drop G 7-string has strings 0..5 at -2 (sum -12) and the 7th string at -4.
     const uint32_t p = SortPack(kSortSeven, -4, 99);
 
     CHECK_EQ(SortKindOf(p), uint32_t(kSortSeven));
@@ -51,7 +51,7 @@ TEST(tuningsort_extra_offsets_are_clamped) {
 }
 
 TEST(tuningsort_kinds_never_share_a_sum_range) {
-    // Offsets up to two octaves on every string: each kind's sums stay inside its own window around its base.
+    // Offsets up to two octaves on every string keep each kind's sums inside its own window.
     const int lo = -24 * 8, hi = 24 * 8;
 
     for (uint32_t kind = kSortSeven; kind <= kSortBass6; ++kind) {
@@ -63,7 +63,7 @@ TEST(tuningsort_kinds_never_share_a_sum_range) {
     }
 }
 
-// ---- the tuning filter's extended entries (issue #620) ----
+// The tuning filter's extended entries.
 
 TEST(tuningfilter_ids_are_stable_and_past_the_stock_ones) {
     CHECK(FilterCount() > 0u);
@@ -90,7 +90,9 @@ TEST(tuningfilter_first_entries_are_the_common_tunings) {
     CHECK(std::string(FilterName(*FilterOf(kFilterBase + 3))) == "F# Standard");
     CHECK_EQ(FilterStrings(*FilterOf(kFilterBase + 3)), 8);
     CHECK(std::string(FilterName(*FilterOf(kFilterBase + 4))) == "E Standard");
+    CHECK(std::string(FilterName(*FilterOf(kFilterBase + 5))) == "B Standard");
     CHECK_EQ(FilterStrings(*FilterOf(kFilterBase + 5)), 5);
+    CHECK(std::string(FilterName(*FilterOf(kFilterBase + 6))) == "B Standard");
     CHECK_EQ(FilterStrings(*FilterOf(kFilterBase + 6)), 6);
 }
 

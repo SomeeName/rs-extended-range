@@ -109,7 +109,7 @@ On a call it has three placements:
 
 ### Adding a mid-hook
 
-SE1-SE3 in `src/features/songend/` show the registration pattern.
+BD1-BD4 in `src/features/string7/registration.cpp` show the registration pattern.
 
 1. Add a `jmp` site (5..16 bytes, whole instructions).
 2. Write the callback.

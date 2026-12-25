@@ -9,9 +9,9 @@ from dataclasses import dataclass, field
 import capstone
 from capstone import x86_const as X86
 
-from emu_common import SECURITY_CHECK_COOKIE
-from emu_harness import CODE, TEB, TEXT_VA, game_text, site_va
-from midhook_oracle import ARITH, FLAG_PATTERNS, Case, Machine, Spec, brief, flags_dead_at
+from emu_common import SECURITY_CHECK_COOKIE, dll_image
+from emu_harness import CODE, DATA, TEB, TEXT_VA, game_text, site_va
+from midhook_oracle import ARITH, EBP, FLAG_PATTERNS, Case, Machine, Spec, brief, flags_dead_at, resolve
 
 
 # ---- stock reference: the game's original bytes ------------------------------------------------------------------------
@@ -19,8 +19,9 @@ from midhook_oracle import ARITH, FLAG_PATTERNS, Case, Machine, Spec, brief, fla
 # reference runs the site's original instructions instead and compares what the game can observe: the exit taken, the
 # GPRs, the live stack, x87/SSE, the DATA and EBP areas, the case's memory and every write outside the DLL image (the
 # hook's own state is not game-observable), with the register bits no continuation reads (regs_live_at) masked. The
-# hook's helpers run for real on the DLL's default state (six strings, no extension block chart; reset before every run), so a
-# case's `rets` do not apply, unless a site's helpers need game state the emulator lacks (Ref.real). Arithmetic flags
+# hook's helpers run for real (six strings, no extension block chart; the DLL's state is reset before every run), so a
+# case's `rets` do not apply, unless a site's helpers need game state the emulator lacks (Ref.real). Every case runs with
+# the native features on, as shipped, and off (switches). Arithmetic flags
 # are compared at a common exit unless flags_dead_at proves it rewrites them before any read; the other flag bits
 # always. Writes to the fake TEB (SEH frame bookkeeping of a helper's
 # __try) are not game state either.
@@ -35,6 +36,11 @@ _PARTS = {  # GPR -> {name of a part: the bits it covers}
     "edi": {"edi": 0xFFFFFFFF, "di": 0xFFFF},
 }
 FULL = 0xFFFFFFFF
+
+
+def switches() -> dict[str, int]:
+    """The exported switches of the native features, all on."""
+    return {name: 1 for name in dll_image()[3] if name.startswith("g_rsxr_native_")} | {"g_rsxr_publish_ports": 1}
 
 
 def regs_live_at(address: int, budget: int = 80) -> dict:
@@ -108,8 +114,6 @@ def regs_live_at(address: int, budget: int = 80) -> dict:
 def stock_differences(machine: Machine, case: Case, flags: int = FLAG_PATTERNS[0], misalign: int = 0) -> dict:
     """{key: (stock, hooked)} for every observable that differs between the original bytes and the hooked path (a
     Machine built with real_helpers=True). Empty = the hook behaves exactly like the game for this input."""
-    from emu_common import dll_image
-
     base, size = dll_image()[:2]
     states = {}
     for which in ("stock", "new"):
@@ -166,7 +170,8 @@ class Want:
     """An intended difference, exactly: `keys` = the set of observables that differ (stock_differences keys); the
     hook's exit `eip` (an offset from the site, "target", or ("abs", address)), its ESP minus the stock one (`esp`),
     register values (`regs`, name -> value as compared, i.e. masked to the live bits), bytes (`at`: key -> (offset,
-    bytes); "mem0" is the first compared range) and the exact span of changed bytes (`span`: key -> (first, last))."""
+    bytes); "mem0" is the first compared range), the exact span of changed bytes (`span`: key -> (first, last)) and
+    everything the hook writes elsewhere (`writes`: address -> byte)."""
 
     keys: frozenset
     eip: object = None
@@ -174,6 +179,12 @@ class Want:
     regs: dict = field(default_factory=dict)
     at: dict = field(default_factory=dict)
     span: dict = field(default_factory=dict)
+    writes: dict = field(default_factory=dict)
+
+
+def wrote(address: int, data: bytes) -> dict[int, int]:
+    """A Want.writes entry: `data` at `address`."""
+    return {address + i: byte for i, byte in enumerate(data)}
 
 
 def _blobs(differences: dict, key: str) -> tuple:
@@ -183,8 +194,46 @@ def _blobs(differences: dict, key: str) -> tuple:
     return differences[key]
 
 
+def _stray_writes(differences: dict, machine: Machine) -> dict[int, int]:
+    """The hook's own writes outside the case's memory (which the "mem" blobs compare): address -> byte."""
+    stock, new = differences.get("writes", ((), ()))
+    ranges = [(resolve(machine.emu, a), len(data)) for a, data in machine.cur_case.mem.items()]
+    ranges += [(DATA, 0x1000), (EBP - 0x100, 0x200)]
+    inside = lambda address: any(a <= address < a + n for a, n in ranges)
+    old = {a: b[0] for a, b in stock if not inside(a)}
+    now = {a: b[0] for a, b in new if not inside(a)}
+    assert old.items() <= now.items(), "the hook leaves out a write of the stock bytes"
+    return {a: b for a, b in now.items() if a not in old}
+
+
+def _assert_only(differences: dict, want: Want, machine: Machine) -> None:
+    """Every register, byte and write that differs is one `want` names."""
+    stray = _stray_writes(differences, machine)
+    assert stray == want.writes, f"writes { {hex(a): hex(b) for a, b in list(stray.items())[:8]} } elsewhere"
+    if "final_esp" in differences:
+        assert want.esp is not None, "ESP differs, but the rule does not say by how much"
+    if "regs" in differences:
+        names = {name for name, a, b in zip(_GPR, *differences["regs"]) if a != b} - {"esp"}
+        assert names <= set(want.regs), f"differing registers {sorted(names)}, intended {sorted(want.regs)}"
+    blobs = [f"mem{i}" for i in range(len(differences["mem"][0]))] if "mem" in differences else []
+    for key in [*blobs, *(k for k in ("stack", "data", "ebp_area") if k in differences)]:
+        stock, new = _blobs(differences, key)
+        if "final_esp" in differences and key == "stack":  # both reach up to the same address
+            common = min(len(stock), len(new))
+            stock, new = stock[len(stock) - common :], new[len(new) - common :]
+        named: set[int] = set()
+        if key in want.at:
+            offset, data = want.at[key]
+            named |= set(range(offset, offset + len(data)))
+        if key in want.span:
+            named |= set(range(want.span[key][0], want.span[key][1] + 1))
+        other = [i for i in range(len(stock)) if stock[i] != new[i] and i not in named]
+        assert not other, f"{key} also changes at {', '.join(hex(i) for i in other[:8])}"
+
+
 def assert_want(differences: dict, want: Want, machine: Machine) -> None:
     """The hook differs from the stock bytes by exactly `want` (nothing else differs, every stated value holds)."""
+    _assert_only(differences, want, machine)
     assert set(differences) == set(want.keys), f"differing {sorted(differences)}, intended {sorted(want.keys)}"
     if want.eip is not None:
         e = want.eip
@@ -222,23 +271,20 @@ def W(*keys, **values) -> Want:  # noqa: N802 - reads like a table row
 @dataclass
 class Ref:
     """The stock reference of one site. `six(case)`: the cases with six-string input (stock strings, a stock object,
-    the shipped switches) where the hook must behave exactly like the original bytes. The other cases differ on
-    purpose (`why`: a seven-string input, a native capacity-8 object, a switch); `check(differences, case, machine)` asserts the
-    intended difference: exactly which observables differ and the hook's values (mandatory with `why`). `finding(case)`:
-    six-string cases where the hook DISAGREES with the game (`note`), strict xfail until the product code changes;
-    `finding_check(differences, case, machine)` asserts that the difference is exactly that finding. `real`: the
-    hook's helpers run for real (False: stubbed with the case's `rets`, where they need game state the emulator lacks;
-    `six` then requires the rets to be the six-string answers). `variant(spec, cases)`: other inputs or exits
+    native features on and off) where the hook must behave exactly like the original bytes. The other cases differ on
+    purpose (`why`: a seven-string input, a native capacity-8 object, a switch); `check(differences, case, machine)`
+    asserts the intended difference: exactly which observables differ and the hook's values (mandatory with `why`).
+    `real`: the hook's helpers run for real (False: stubbed with the case's `rets`, where they need game state the emulator lacks;
+    `six` then requires the rets to be the six-string answers). `native`: False when the native paths need Windows calls
+    or game state, so that the site only runs with them off. `variant(spec, cases)`: other inputs or exits
     for the stock run (returning_elsewhere, both layouts of a relocated record)."""
 
     six: object = staticmethod(lambda case: True)
     why: str = ""
     check: object = None
     real: bool = True
+    native: bool = True
     variant: object = None
-    finding: object = None
-    finding_check: object = None
-    note: str = ""
 
 
 def stock_tests(specs: dict, refs: dict, none: dict):
@@ -256,6 +302,13 @@ def stock_tests(specs: dict, refs: dict, none: dict):
             spec, cases = ref.variant(spec, cases)
         return Machine(spec, real_helpers=ref.real), cases
 
+    def differences_of(sid: str, index: int, flags: int):
+        """(differences, case, machine) of a case with the native features on, then off."""
+        machine, cases = site(sid)
+        for words in (switches(), {}) if refs[sid].native else ({},):
+            machine.words = words
+            yield stock_differences(machine, cases[index], flags), cases[index], machine
+
     def params(want_six: bool):
         for sid, ref in refs.items():
             spec, cases = specs[sid]
@@ -264,29 +317,19 @@ def stock_tests(specs: dict, refs: dict, none: dict):
             for index, case in enumerate(cases):
                 if bool(ref.six(case)) != want_six:
                     continue
-                marks = ()
-                if want_six and ref.finding and ref.finding(case):
-                    marks = (pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"{sid}: {ref.note}"),)
                 for flags in FLAG_PATTERNS if want_six else FLAG_PATTERNS[:1]:
-                    yield pytest.param(sid, index, flags, id=f"{sid}-{case.id}-f{flags:x}", marks=marks)
+                    yield pytest.param(sid, index, flags, id=f"{sid}-{case.id}-f{flags:x}")
 
     @pytest.mark.parametrize("sid,index,flags", list(params(True)))
     def test_hook_behaves_like_the_stock_bytes(sid, index, flags):
-        machine, cases = site(sid)
-        case, ref = cases[index], refs[sid]
-        differences = stock_differences(machine, case, flags)
-        if ref.finding and ref.finding(case):
-            try:  # exactly the known finding, nothing else: otherwise a real failure, not the expected one
-                ref.finding_check(differences, case, machine)
-            except AssertionError as error:
-                pytest.fail(f"{sid} {case.id}: not the known finding: {error}; {describe(differences)}")
-        assert not differences, describe(differences)
+        for differences, _, machine in differences_of(sid, index, flags):
+            assert not differences, f"{describe(differences)} (native features {'on' if machine.words else 'off'})"
 
     @pytest.mark.parametrize("sid,index,flags", list(params(False)))
     def test_hook_differs_from_the_stock_bytes_on_purpose(sid, index, flags):
         """`check` asserts the intended difference: exactly which observables differ and the hook's values."""
-        machine, cases = site(sid)
-        refs[sid].check(stock_differences(machine, cases[index], flags), cases[index], machine)
+        for run in differences_of(sid, index, flags):
+            refs[sid].check(*run)
 
     def test_every_converted_site_has_a_stock_reference_or_a_reason():
         assert not set(refs) & set(none), set(refs) & set(none)
@@ -294,7 +337,6 @@ def stock_tests(specs: dict, refs: dict, none: dict):
         for sid, ref in refs.items():
             cases = specs[sid][1] if not ref.variant else ref.variant(*specs[sid])[1]
             assert (ref.why and ref.check) or all(ref.six(c) for c in cases), f"{sid}: a difference needs why + check"
-            assert not ref.finding or (ref.finding_check and ref.note), f"{sid}: a finding needs its check and note"
         assert all(none.values())
 
     return (

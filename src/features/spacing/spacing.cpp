@@ -1,4 +1,4 @@
-// The spacing factor each instrument was built with (RsxrGs_AttachSpaced records it, the headstock reads it).
+// The spacing factor each instrument was built with. RsxrGs_AttachSpaced records it.
 #include "features/spacing/spacing.h"
 #include "model/slots.h"
 #include <windows.h>
@@ -14,6 +14,7 @@ struct Entry {
 Entry g_entries[kSlots] = {};
 unsigned g_next = 0;
 SRWLOCK g_lock = SRWLOCK_INIT;
+volatile bool g_any = false;  // a factor was recorded, so with stock spacing no reader takes the lock
 }  // namespace
 
 void RsxrSpacing_Record(const uint8_t* info, float k) {
@@ -33,9 +34,8 @@ void RsxrSpacing_Record(const uint8_t* info, float k) {
 
     Entry& e = g_entries[g_next++ % kSlots];
 
-    e.info = nullptr;
-    e.k = k;
-    e.info = info;
+    e = {info, k};
+    g_any = true;
     ReleaseSRWLockExclusive(&g_lock);
 }
 
@@ -56,7 +56,7 @@ void RsxrSpacing_Forget(const uint8_t* info) {
 }
 
 float RsxrSpacing_Factor(const uint8_t* info) {
-    if (!info) {
+    if (!info || !g_any) {
         return 1.0f;
     }
 

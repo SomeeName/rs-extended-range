@@ -20,7 +20,7 @@
 #include <vector>
 
 namespace {
-// The tabs, by index: the first ones are the RsxrUiTab values (platform/uilayout.h), the log tab follows them.
+// The tabs by index. The RsxrUiTab values come first, then the log tab.
 struct Tab {
     const char* name;  // "o tab <name>"
     const char* label;
@@ -30,8 +30,8 @@ constexpr Tab kTabs[] = {{"status", "Status"}, {"colour", "Colour"}, {"neck", "N
                          {"debug", "Debug"},   {"window", "Window"}, {"log", "Log"}};
 constexpr int kTabCount = int(std::size(kTabs));
 constexpr int kLogTab = int(RsxrUiTab::Window) + 1;
-constexpr unsigned kLogLines = 200;     // lines the log tab shows
-constexpr float kRowNameWidth = 11.0f;  // status rows: value column, in font sizes
+constexpr unsigned kLogLines = 200;
+constexpr float kRowNameWidth = 11.0f;  // status row value column, in font sizes
 
 constexpr bool TabIs(RsxrUiTab t, const char* name) {
     const char* a = kTabs[int(t)].name;
@@ -49,12 +49,10 @@ static_assert(TabIs(RsxrUiTab::Status, "status") && TabIs(RsxrUiTab::Colour, "co
                   TabIs(RsxrUiTab::Debug, "debug") && TabIs(RsxrUiTab::Window, "window"),
               "kTabs follows RsxrUiTab");
 static_assert(kLogTab == kTabCount - 1, "the log tab is the last one");
-// The one restart note: restart-only settings carry " *" in their label (Edit).
 constexpr char kRestartNote[] = "Settings marked * apply after you restart the game.";
 const ImVec4 kGreen(0.45f, 0.90f, 0.45f, 1.0f), kYellow(0.95f, 0.80f, 0.30f, 1.0f), kOrange(1.0f, 0.55f, 0.30f, 1.0f),
     kRed(1.0f, 0.35f, 0.35f, 1.0f), kGrey(0.65f, 0.65f, 0.65f, 1.0f);
 
-// Opens a tooltip with wrapped text; close it with EndWrappedTooltip.
 void BeginWrappedTooltip(const char* text) {
     ImGui::BeginTooltip();
     ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
@@ -76,8 +74,7 @@ void Help(const RsxrSetDef& d) {
     EndWrappedTooltip();
 }
 
-// The state after a control. Restart-only keys carry " *" in their label (kRestartNote) instead of a tag; the player
-// view shows no tags and no ini values.
+// The state tag after a control. The player view shows no tags and no ini values.
 void Badge(int i, bool player) {
     const RsxrSetDef& d = RsxrSet_Def(i);
 
@@ -110,7 +107,6 @@ void Badge(int i, bool player) {
     }
 }
 
-// The player view's hint: a "(?)" after the control with the hint as its tooltip.
 void HintMarker(const char* hint) {
     ImGui::SameLine();
     ImGui::TextDisabled("(?)");
@@ -123,8 +119,7 @@ void HintMarker(const char* hint) {
     EndWrappedTooltip();
 }
 
-// After a control: the table's help as a tooltip and the tags, or in the player view the "(?)" hint and the badge. A
-// locked control keeps its reason as text below, because that text is what explains the disabled control.
+// Help tooltip and tags after a control. A locked control shows its reason below as text.
 void Decorate(const RsxrUiItem& it, int i, bool locked) {
     const bool player = it.tab == RsxrUiTab::Player;
 
@@ -146,7 +141,6 @@ void LogUiSet(int i, RsxrSetResult r) {
             RsxrSet_ResultName(r));
 }
 
-// A colour as #RRGGBB; its width leaves room for the label.
 bool EditRgb(const char* label, RsxrSetValue& v) {
     float c[3];
 
@@ -175,23 +169,19 @@ void NarrowFor(bool player) {
     }
 }
 
-// Edit state of one setting: the last commit result (logged when a slider is released) and the text field.
 struct EditState {
     RsxrSetResult last = RsxrSetResult::Unchanged;
     bool editing = false;
     char text[kRsxrSetTextMax] = {};
 };
 
-// One per setting of the store; the count is fixed once the tables are linked.
 EditState& EditStateOf(int i) {
     static std::vector<EditState> states = std::vector<EditState>(size_t(RsxrSet_Count()));
 
     return states[size_t(i)];
 }
 
-// One control per setting, typed by the table; every change goes through RsxrSet_Commit (the same path
-// as "o set"). Text keys commit on Enter or when the field loses focus. A Player item brings its own plain label and
-// hint (platform/uilayout.h); other items use the table's label and help.
+// One control per setting. Every change goes through RsxrSet_Commit, the same path as "o set".
 void Edit(const RsxrUiItem& it) {
     const char* id = it.text;
     const bool player = it.tab == RsxrUiTab::Player;
@@ -288,7 +278,6 @@ void Edit(const RsxrUiItem& it) {
     ImGui::PopID();
 }
 
-// A status row's grey name; the value follows on the same line.
 void RowName(const char* name) {
     ImGui::TextColored(kGrey, "%s", name);
     ImGui::SameLine(ImGui::GetFontSize() * kRowNameWidth);
@@ -336,7 +325,6 @@ int TabItems(RsxrUiTab tab, const RsxrUiItem* (&items)[kRsxrUiMaxTabItems]) {
     return n < kRsxrUiMaxTabItems ? n : kRsxrUiMaxTabItems;
 }
 
-// The features' items of one tab (platform/uilayout.h), in list order.
 void Items(RsxrUiTab tab) {
     const RsxrUiItem* items[kRsxrUiMaxTabItems];
     const int n = TabItems(tab, items);
@@ -412,7 +400,7 @@ void TabStatus(const RsxrOverlayUi& ui) {
                                          : "game window not in foreground");
     Row("background mode", "%s", RsxrWindow_Background() ? "on (pipe commands)" : "off");
     Row("RSMods", "%s", Rsxr_XinputModuleLoaded() ? "loaded (xinput1_3.dll)" : "not loaded");
-    Row("ini", "%ls", ui.iniPath);
+    Row("ini", "%s", RsxrLog_Utf8(ui.iniPath).c_str());
 }
 
 void TabLog(RsxrOverlayUi& ui) {
@@ -421,7 +409,6 @@ void TabLog(RsxrOverlayUi& ui) {
     static unsigned long seq = ~0ul;
     unsigned got = 0;
     char tmp[1][kRsxrLogTailLen];
-    // Copy the tail only when something was logged (the counter changed).
     const unsigned long now = RsxrLog_Tail(tmp, 0, &got);
 
     if (now != seq) {
@@ -444,7 +431,6 @@ void TabLog(RsxrOverlayUi& ui) {
     ImGui::EndChild();
 }
 
-// Save button, its result and the restart banner.
 void SaveBar(RsxrOverlayUi& ui) {
     const int dirty = RsxrSet_DirtyCount();
 
@@ -484,7 +470,6 @@ void SaveBar(RsxrOverlayUi& ui) {
     }
 }
 
-// The technical tabs, inside the Advanced tab.
 void TechnicalTabs(RsxrOverlayUi& ui) {
     if (!ImGui::BeginTabBar("tabs")) {
         return;
@@ -515,7 +500,6 @@ void TechnicalTabs(RsxrOverlayUi& ui) {
     ImGui::EndTabBar();
 }
 
-// The Settings of one player tab.
 void PlayerTab(const RsxrUiPlayerTab& tab) {
     const RsxrUiItem* items[kRsxrUiMaxTabItems];
     const int n = TabItems(RsxrUiTab::Player, items);
@@ -525,7 +509,6 @@ void PlayerTab(const RsxrUiPlayerTab& tab) {
     }
 }
 
-// The overlay's one tab bar: the player tabs (from the tables), then Advanced with the technical tabs.
 void MainTabs(RsxrOverlayUi& ui, const RsxrUiPlayerTab* tabs, int n) {
     if (!ImGui::BeginTabBar("main")) {
         return;
@@ -552,7 +535,7 @@ void MainTabs(RsxrOverlayUi& ui, const RsxrUiPlayerTab* tabs, int n) {
     ImGui::EndTabBar();
 }
 
-// The same name, ignoring case; a space and '-' are the same.
+// Equal ignoring case, with a space and '-' treated the same.
 bool SameName(const char* a, const char* b) {
     for (; *a && *b; ++a, ++b) {
         const int x = *a == ' ' ? '-' : std::tolower(static_cast<unsigned char>(*a));
@@ -566,8 +549,7 @@ bool SameName(const char* a, const char* b) {
     return *a == *b;
 }
 
-// The default window height: title bar, save bar, note, tab bar and the longest player tab with its locked hints.
-// Computed from the tables, so a tab with more settings makes the window taller instead of making it scroll.
+// Default window height, computed from the tables so the longest player tab fits without scrolling.
 float DefaultHeight(const RsxrUiPlayerTab* tabs, int n) {
     float tallest = 0;
 

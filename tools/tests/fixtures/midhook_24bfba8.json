@@ -1,28 +1,4 @@
 {
-  "Rsxr_Stub_N12": {
-    "hex": "80 f9 06 72 0b 77 0f 83 3d a8 a7 13 5e 00 74 06 ff 25 ac 77 16 5e ff 25 b0 77 16 5e",
-    "fixups": [
-      {
-        "offset": 9,
-        "symbol": "g_rsxr_string7_on",
-        "addend": 0,
-        "relative": false
-      },
-      {
-        "offset": 18,
-        "symbol": "g_rsxr_resume_N12",
-        "addend": 0,
-        "relative": false
-      },
-      {
-        "offset": 24,
-        "symbol": "g_rsxr_target_N12",
-        "addend": 0,
-        "relative": false
-      }
-    ],
-    "source": "stubs as built at 24bfba8"
-  },
   "Rsxr_Stub_N13": {
     "hex": "80 f9 06 72 12 60 57 56 e8 c3 fa ff ff 83 c4 08 61 ff 25 b4 77 16 5e ff 25 b8 77 16 5e",
     "fixups": [

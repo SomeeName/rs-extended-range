@@ -1,21 +1,11 @@
-// The chord loops over eight strings (written with the native strings): the CL* jmp sites and the string objects they
-// use. The stock CLB* / CLCT* / CLNF* sites are byte patches (registration.cpp); C8/T8 prefixes are unchanged, tracker
-// child queries already cover eight slots.
-//
+// The CL* mid-hooks that run the chord loops over eight strings with the native strings. The CLB*, CLCT* and CLNF*
+// sites are byte patches. C8/T8 prefixes are unchanged and tracker child queries already cover eight slots.
 //   CLBM  chord bend mask test: C8 mask[8]           CLGU  chord chart bend -> ghost string (6/7)
 //   CLBA  bend data address: C8 bends[8]             CLGE  chord ghost bend release (6/7)
 //   CLVB  stop-pluck path (6/7)                     CLVE  note-end stop-pluck path (6/7)
-//
-// CLGU / CLGE / CLVB / CLVE: strings 0-5 do exactly what the replaced stock instructions did; strings >= 6 ask
-// RsxrChordLoops_Target for the string object (main or ghost) and join the stock code with it, or reject like a missing
-// string.
-//
-// Light mid-hooks (per chord note in the play loops; integer only, so the live x87 bend values survive; LIGHT_CALLBACKS
-// in tools/tests/emu_harness.py), converted from naked stubs (refactor step 7 batch 5, frozen at 9c0e44f,
-// tools/tests/test_midhook_features.py). Every callback skips the replay and does the replaced instructions' work
-// itself. CLBM reproduces its TEST flags (the SETA at the resume reads them), the stock paths of CLGU / CLGE / CLVB
-// their last compare (as the old stubs did); the old stubs' string 6/7 paths and CLBA left flags that no continuation
-// reads (contract "free").
+// Strings 0-5 do what the stock instructions did. Strings 6 and 7 get their object from RsxrChordLoops_Target.
+// The light mid-hooks run per chord note and use integer code only, so the live x87 bend values survive. Each
+// callback does the replaced instructions itself. Only CLBM's flags are read after it.
 #include "features/chords/chords.h"
 #include "features/strings/strings.h"
 #include "model/instrument.h"
@@ -34,8 +24,7 @@ uint32_t Low8(uint32_t r) {
     return r & 0xFF;
 }
 
-// The stock loop's `cmp string,[info+0Bh]; jae reject`: whether it accepts string s (below the InstrumentInfo's string
-// count), with the compare's flags, which the stock instructions after the site may still hold.
+// The stock `cmp string,[info+0Bh]; jae reject`: accepts string s below the string count, with the compare's flags.
 bool InStockCount(Context& c, uint32_t s, uint32_t info) {
     const uint32_t count = RsxrMid::Byte(info + rsxr::kInfoStrings);
 
@@ -61,8 +50,8 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_CLBM(Context& c) {
     c.jump = Resume(g_rsxr_resume_CLBM);
 }
 
-// CLBA - 0x7E3C62: `imul eax,eax,184h; lea eax,[eax+ecx+18h]` -> the C8 bends[8] base +988h (BendData32 stride
-// unchanged). The following 0x7E3C6C is an inbound branch target and is not part of the site.
+// CLBA - 0x7E3C62: `imul eax,eax,184h; lea eax,[eax+ecx+18h]` -> C8 bends[8] base +0x988, same stride.
+// 0x7E3C6C is a branch target and not part of the site.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_CLBA(Context& c) {
     c.eax = c.eax * 0x184 + c.ecx + 0x988;
     c.jump = Resume(g_rsxr_resume_CLBA);
@@ -133,9 +122,8 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_CLGE(Context& c) {
 }
 
 // CLVB - 0x7E4178, the stop-pluck path (EAX = owner, CL = string, EDX = InstrumentInfo): stock `cmp cl,[edx+0Bh]; jae
-// reject; movzx ecx,cl; mov esi,[eax+ecx*4+4]`, then the call of 0x5992E0 with ESI = the main string (strings 6/7: the
-// native main string, never prefix + 4*s; ECX keeps its value as the old stub left it). Reject: resume + 5, after the
-// call.
+// reject; movzx ecx,cl; mov esi,[eax+ecx*4+4]`, then the call of 0x5992E0 with ESI = the main string.
+// Strings 6/7 take the native main string. Reject: resume + 5, after the call.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_CLVB(Context& c) {
     const uint32_t s = Low8(c.ecx);
 
@@ -159,13 +147,10 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_CLVB(Context& c) {
     c.jump = Resume(g_rsxr_resume_CLVB);
 }
 
-// CLVE - 0x7E442E, the stop-pluck path when a note ends (AL = string, ECX = GuitarStrings, EDX = InstrumentInfo; ST0
-// live): stock `cmp al,[edx+0Bh]; jae reject; movzx eax,al`, then `fstp st0; mov esi,[ecx+eax*4+4]` and the call of
-// 0x5992E0 (resume + 0Ah) with ESI = the main string. With C-lite +0Bh counts strings 6/7, and the stock load would
-// read the ghosts past the six main slots, so the main string 6/7 never stopped its vibration loop (GSVB starts it over
-// the active count). Strings 6/7: ECX = the native main array - 4, so the stock load reads the native main string (ECX
-// is rewritten before any read after the call). Reject: 0x7E4443 (resume + 0Dh, past the call and its FLDZ; the stock
-// reject also keeps ST0).
+// CLVE - 0x7E442E, stop-pluck when a note ends (AL = string, ECX = GuitarStrings, EDX = InstrumentInfo, ST0 live):
+// stock `cmp al,[edx+0Bh]; jae reject; movzx eax,al`, then `fstp st0; mov esi,[ecx+eax*4+4]` and the call of
+// 0x5992E0 (resume + 0xA). The stock load would read ghosts past the six main slots, so main string 6/7 never stopped
+// vibrating. For strings 6/7, ECX = native main array - 4. Reject: 0x7E4443 (resume + 0xD), which keeps ST0.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_CLVE(Context& c) {
     const uint32_t s = Low8(c.eax);
 

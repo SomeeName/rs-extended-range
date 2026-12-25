@@ -3,8 +3,10 @@
 #include "features/tuner/state.h"
 #include "features/tuner/tuningname.h"
 #include "features/tuner/tuningsort.h"
+#include "model/extendedsongs.h"
 #include "model/gamestring.h"
 #include "model/manifest.h"
+#include "model/slots.h"
 #include "platform/log.h"
 #include "platform/safecopy.h"
 #include "platform/seh.h"
@@ -13,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <intrin.h>
+#include <string_view>
 
 // Extended tuning names, the game side (TJ TU TUT TN, tuningname.h): reads the arrangement's Tuning, asks the
 // name logic (tuningname.cpp) and writes the game's strings through its own string routines (callref sites).
@@ -25,9 +28,11 @@ __declspec(dllexport) uintptr_t g_rsxr_fn_loc = 0;
 __declspec(dllexport) uintptr_t g_rsxr_fn_strdtor = 0;
 __declspec(dllexport) uintptr_t g_rsxr_fn_vstrins = 0;
 __declspec(dllexport) uintptr_t g_rsxr_fn_vintgrow = 0;
+__declspec(dllexport) uintptr_t g_rsxr_fn_tnuuid = 0;
 }
 
 uintptr_t g_rsxr_tn_filter = 1;  // tuner.h
+uintptr_t g_rsxr_tn_labels = 1;  // tuner.h
 
 thread_local rsxrtuner::NameCalls rsxrtuner::g_nameCalls{};
 
@@ -259,12 +264,18 @@ std::string Localise(const std::string& token) {
     return out.empty() ? token : out;
 }
 
-std::string Offsets(const int t[7]) {
-    char b[96];
+std::string Offsets(const int t[8], int bass, bool eight) {
+    std::string s = std::to_string(t[0]);
 
-    std::snprintf(b, sizeof b, "%d %d %d %d %d %d | extra %d", t[0], t[1], t[2], t[3], t[4], t[5], t[6]);
+    for (int i = 1; i < 6; ++i) {
+        s += " " + std::to_string(t[i]);
+    }
 
-    return b;
+    if (!bass) {
+        s += " | 7th " + std::to_string(t[6]) + (eight ? ", 8th " + std::to_string(t[7]) : "");
+    }
+
+    return s;
 }
 
 // Open calls (TJ / TU, state.h NameCall): Pre fills one, Post consumes it.
@@ -412,6 +423,77 @@ bool NonZero(void* attrs, const char* key) {
     return JsonNumber(attrs, key, &d) && d != 0.0;
 }
 
+// Set by Rsxr_TnUuidPost: the label's string count for the last arrangement 0x56C300 named on this thread, 0 = none.
+thread_local int g_uuidStrings = 0;
+
+// The string count for the label of an arrangement, 0 = stock label. A six-string guitar or four-string bass only gets
+// one when another arrangement of its song is extended.
+int LabelStrings(void* tuning, void* attributes) {
+    Extended e;
+
+    if (ReadExtended(tuning, &e)) {
+        return StringCount(e.bass, e.eight);
+    }
+
+    constexpr size_t kMaxText = 256;
+    char song[kMaxText], name[kMaxText];
+    int offsets[rsxr::kStockGuitarStrings];
+
+    if (!rsxr::JsonString(attributes, "SongKey", song, sizeof song) || !rsxr::IsExtendedSong(song) ||
+        !rsxr::JsonString(attributes, "ArrangementName", name, sizeof name) || !ReadSix(tuning, offsets)) {
+        return 0;
+    }
+
+    // The four names the arrangement record builder 0x625E70 accepts. Vocals and show lights are not among them.
+    const std::string_view arrangement = name;
+    const bool bass = arrangement == "Bass";
+
+    if (!bass && arrangement != "Lead" && arrangement != "Rhythm" && arrangement != "Combo") {
+        return 0;
+    }
+
+    return static_cast<int>(rsxr::StockStrings(bass));
+}
+
+// The string count for the label of the arrangement with this id, 0 = stock label. The game's own tuning name lookup
+// finds the arrangement, and our TU and TUT hooks read its Tuning on the way.
+int UuidStrings(void* id) {
+    const uintptr_t fn = g_rsxr_fn_tnuuid;
+    if (!fn || !id) {
+        return 0;
+    }
+
+    using TuningName = void*(__fastcall*)(void* id, void* out);
+    alignas(8) uint8_t name[kGameStringSize] = {};
+
+    g_uuidStrings = 0;
+
+    __try {
+        reinterpret_cast<TuningName>(fn)(id, name);
+    } __except (Rsxr_FaultFilter(GetExceptionCode())) {
+        return 0;
+    }
+
+    CallDestroy(name);
+
+    return g_uuidStrings;
+}
+
+void AddLabelCount(void* label, int strings, rsxrtn::CountStyle style) {
+    if (!label || !strings) {
+        return;
+    }
+
+    try {
+        const std::string stock = StrRead(label);
+        const std::string marked = rsxrtn::LabelWithCount(stock, strings, style);
+
+        if (marked != stock && Assign(label, marked)) {
+            Log("arrangement label: \"%s\" -> \"%s\"", stock.c_str(), marked.c_str());
+        }
+    } catch (...) {
+    }
+}
 }  // namespace
 
 void RsxrTn_Configure(const rsxrtn::Config& c) {
@@ -467,7 +549,7 @@ extern "C" void __cdecl Rsxr_TnJsonPost(uint32_t h) {
 
         Assign(c->disp, disp);
         Log("tuning name [song list/details 0x56C950]: %s, CentOffset %d: stock \"%s\" / \"%s\" -> \"%s\" / \"%s\"",
-            Offsets(c->t).c_str(), c->cents, raw0.c_str(), disp0.c_str(), raw.c_str(), disp.c_str());
+            Offsets(c->t, c->bass, c->eight).c_str(), c->cents, raw0.c_str(), disp0.c_str(), raw.c_str(), disp.c_str());
     } catch (...) {
     }
 
@@ -532,6 +614,8 @@ extern "C" void __cdecl Rsxr_TnUuidTuning(void* tuning, void* attributes) {
         return;
     }
 
+    c->labelStrings = LabelStrings(tuning, attributes);
+
     Extended e;
 
     if (!ReadExtended(tuning, &e)) {
@@ -562,6 +646,8 @@ extern "C" void __cdecl Rsxr_TnUuidPost(uint32_t h) {
         return;
     }
 
+    g_uuidStrings = c->labelStrings;
+
     try {
         if (c->extended) {
             const std::string stock = StrRead(c->disp);
@@ -574,13 +660,22 @@ extern "C" void __cdecl Rsxr_TnUuidPost(uint32_t h) {
             }
 
             Assign(c->disp, out);
-            Log("tuning name [arrangement 0x56C300]: %s, CentOffset %d: stock \"%s\" -> \"%s\"", Offsets(c->t).c_str(),
-                c->cents, stock.c_str(), out.c_str());
+            Log("tuning name [arrangement 0x56C300]: %s, CentOffset %d: stock \"%s\" -> \"%s\"",
+                Offsets(c->t, c->bass, c->eight).c_str(), c->cents, stock.c_str(), out.c_str());
         }
     } catch (...) {
     }
 
     Close(c);
+}
+
+// ---- LBREC / LBSA / LBNSP: the arrangement labels ----
+extern "C" void __cdecl Rsxr_TnLabelAttributes(void* label, void* attributes) {
+    AddLabelCount(label, LabelStrings(rsxr::JsonObject(attributes, "Tuning"), attributes), rsxrtn::CountStyle::Full);
+}
+
+extern "C" void __cdecl Rsxr_TnLabelUuid(void* label, void* id) {
+    AddLabelCount(label, UuidStrings(id), rsxrtn::CountStyle::Short);
 }
 
 // ---- TN: 0x5B7750 ----
@@ -632,12 +727,7 @@ extern "C" uint32_t __cdecl Rsxr_TnArrayPre(void* out, const int* offs, uint32_t
             return 0;
         }
 
-        char eighth[24] = "";
-
-        if (eight) {
-            std::snprintf(eighth, sizeof eighth, " | 8th %d", t[7]);
-        }
-        Log("tuning name [tuner 0x5B7750]: %s%s -> \"%s\"", Offsets(t).c_str(), eighth, name.c_str());
+        Log("tuning name [tuner 0x5B7750]: %s -> \"%s\"", Offsets(t, bass, eight).c_str(), name.c_str());
         return 1;
     } catch (...) {
         return 0;

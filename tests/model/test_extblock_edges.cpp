@@ -234,7 +234,7 @@ TEST(extblock_edges_unsupported_optional_version_does_not_publish_techniques) {
     CHECK(out.skipped == 1 && !out.hasChordNotes && out.tech.empty());
     b = Header();
     Section(b, "STRS", {0, 7, 1, 0, 6}, 2);
-    CHECK(Parse(b, &out) == Status::Invalid);  // a skipped STRS cannot supply the required string layout
+    CHECK(Parse(b, &out) == Status::Invalid);  // a skipped STRS gives no string layout
 }
 
 TEST(extblock_edges_duplicate_sections_are_invalid_for_supported_and_skipped_versions) {

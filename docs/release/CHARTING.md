@@ -20,6 +20,11 @@ Use [DotCharter](https://github.com/SomeeName/DotCharter).
 Players need the mod and a CDLC enabler, or the game won't list these packages. A package can mix extended and
 normal arrangements.
 
+A song with both kinds can also be a shared package, named `<name>_p.psarc`. Players without the mod then see only the
+normal arrangements, and players with the mod see all of them. Your chart tool has to support this, see
+[shared packages](NATIVE-FORMAT.md#shared-packages). Don't share both versions of a song, because they clash when a
+player installs both.
+
 ## Format rules
 
 Strings are numbered by position, **thickest first**, from 0. The numbers don't change with the tuning.
@@ -40,7 +45,7 @@ in every file.
 | Tuning | One whole semitone offset per string, -24 to 24, from that string's standard open note. |
 | Manifest and HSAN | `"ExtendedRange": {"Version": 1}` and a `Tuning` object with exactly `string0` to `string{N-1}`. |
 | Chart | `SNXR` header, one tuning entry and one chord column per string. |
-| Package | Plain (unencrypted) PSARC with `PSXR` magic, named `<name>_rsxr_p.psarc` when any arrangement is extended. |
+| Package | Plain (unencrypted) PSARC with `PSXR` magic, named `<name>_rsxr_p.psarc`. Or a [shared package](NATIVE-FORMAT.md#shared-packages), named `<name>_p.psarc`, for a song with normal and extended arrangements. |
 
 ### Charter XML
 
@@ -95,7 +100,7 @@ and delete the `<name>_rsxr_p.psarc` beside it.
 ## Test a chart
 
 1. Export the package. Outside the game folder, check its instrument, string count and tuning.
-2. Close Rocksmith. Back up any package with the same name, then copy `<name>_rsxr_p.psarc` into `dlc`. Use
+2. Close Rocksmith. Back up any package with the same name, then copy the new one into `dlc`. Use
    RS Extended Range with `[psarc] plain=1` and a CDLC enabler.
 3. The song list should show the extended tuning name. Tune every string, also in precision view.
 4. Start the song. F9 **Advanced > Status** and `rsxr.log` should show the right string count. Check the audio,

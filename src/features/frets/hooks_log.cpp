@@ -1,5 +1,4 @@
-// The fret bars' log lines (hooks.h): noinline helpers reached only on 7-string events or once per song, so the
-// stock path of hooks.cpp carries no exception frames.
+// The fret log lines. They are noinline so the stock path of hooks.cpp carries no exception frames.
 #include "features/frets/hooks.h"
 #include "features/scene/scene.h"
 #include "platform/log.h"
@@ -7,9 +6,7 @@
 #include <cmath>
 
 namespace {
-// One bar's root node and its first NiMesh: local / world transform and bounds, and the mesh
-// bound's span along the string axis u next to strings 5, 0 and 6 (the bound sphere is an upper
-// bound of the real wire length).
+// One bar's root node and first NiMesh transforms and bounds along u. The bound sphere overstates the wire length.
 __declspec(noinline) void LogBar(const char* tag, int f, uint8_t* entity, const float* u, const float* w0,
                                  const float* w1) {
     uint8_t* root = rsxrscene::EntityRoot(entity);
@@ -106,20 +103,11 @@ __declspec(noinline) void LogApply(const char* by, const uint8_t* guitar, const 
                                    const Extend& x, const float* mid0, const float* new0) {
     try {
         RsxrLog("frets: %s applied (guitar %p, FretGrid %p): %d of %d bars re-placed and scaled; string spacing "
-                "d=%.4f, shift=(%.4f, %.4f, %.4f) = d/2 towards string 6, scale k=%.4f (L=%.3f); bar 0 midpoint "
+                "d=%.4f, shift=(%.4f, %.4f, %.4f), scale k=%.4f (L=%.3f); bar 0 midpoint "
                 "(%.3f, %.3f, %.3f) -> (%.3f, %.3f, %.3f)",
                 by, guitar, grid, set, bars, double(x.spacing), double(x.shift[0]), double(x.shift[1]),
-                double(x.shift[2]), double(x.scale), double(g_rsxr_fret_halflen), double(mid0[0]), double(mid0[1]),
+                double(x.shift[2]), double(x.scale), double(kHalfLen), double(mid0[0]), double(mid0[1]),
                 double(mid0[2]), double(new0[0]), double(new0[1]), double(new0[2]));
-    } catch (...) {
-    }
-}
-
-__declspec(noinline) void LogRestore(const uint8_t* guitar, int set) {
-    try {
-        RsxrLog("frets: restored (guitar %p): %d bars back on the stock midpoint, scale 1 (fret_extend switched off "
-                "(overlay))",
-                guitar, set);
     } catch (...) {
     }
 }
@@ -176,9 +164,8 @@ __declspec(noinline) void LogInlay(const uint8_t* guitar, const float* p, float 
 
 __declspec(noinline) void LogFloor(const uint8_t* guitar, const float* before, const float* shift, int n) {
     try {
-        RsxrLog("frets: highway floor of guitar %p moved past the extra lane on its side (low strings of an inverted "
-                "7/8-string guitar or bass, or a 6-string bass's high C): "
-                "%d ends moved by (%.4f, %.4f, %.4f); bar 0 end (%.3f, %.3f, %.3f) -> (%.3f, %.3f, %.3f)",
+        RsxrLog("frets: highway floor of guitar %p moved with the string spacing and past the extra lanes on its "
+                "side: %d ends moved by (%.4f, %.4f, %.4f); bar 0 end (%.3f, %.3f, %.3f) -> (%.3f, %.3f, %.3f)",
                 guitar, n, double(shift[0]), double(shift[1]), double(shift[2]), double(before[0]), double(before[1]),
                 double(before[2]), double(before[0] + shift[0]), double(before[1] + shift[1]),
                 double(before[2] + shift[2]));

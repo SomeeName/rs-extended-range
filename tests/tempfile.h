@@ -1,12 +1,11 @@
 #pragma once
-// Temporary files of the native tests.
 #include <windows.h>
 #include <cstdio>
 #include <string>
 
 namespace rsxrtest {
-// %TEMP%\rsxr_test_<tag>_<pid>.ini with `content`, for a test that loads an ini file. Pid-unique (parallel test
-// runs do not collide); one file per tag, each call overwrites it.
+// Writes `content` to %TEMP%\rsxr_test_<tag>_<pid>.ini. The pid keeps parallel runs apart, and each call overwrites
+// the file of its tag.
 inline std::wstring TempIni(const wchar_t* tag, const char* content) {
     wchar_t dir[MAX_PATH];
 

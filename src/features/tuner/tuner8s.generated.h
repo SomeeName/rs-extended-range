@@ -54,36 +54,37 @@ static const Tu8Rel kTu8Rel_TS8STB[] = {
     {60, kTu8Sym + 0, 0},
     {73, 0x5b0490, 0},
 };
-// TS8M2E 005B00C0..005B0265: 2 edits
+// TS8M2E 005B00C0..005B0265: 3 edits
 static const RsxrCodePiece kTu8Piece_TS8M2E[] = {
     {0, 21, 0}, {0, 1, 1}, {22, 11, 0}, {1, 5, 1}, {35, 5, 0}, {6, 1, 1}, {41, 6, 0}, {7, 1, 1},
     {48, 1, 0}, {8, 1, 1}, {50, 34, 0}, {9, 1, 1}, {85, 1, 0}, {10, 1, 1}, {87, 9, 0}, {11, 1, 1},
-    {97, 20, 0}, {12, 21, 1}, {120, 3, 0}, {33, 1, 1}, {124, 1, 0}, {34, 1, 1}, {126, 22, 0}, {35, 3, 1},
-    {151, 10, 0}, {38, 3, 1}, {164, 7, 0}, {41, 1, 1}, {172, 1, 0}, {42, 2, 1}, {175, 108, 0}, {44, 1, 1},
-    {284, 1, 0}, {45, 1, 1}, {286, 22, 0}, {46, 1, 1}, {309, 1, 0}, {47, 1, 1}, {311, 7, 0}, {48, 4, 1},
-    {322, 8, 0}, {52, 3, 1}, {333, 7, 0}, {55, 3, 1}, {343, 3, 0}, {58, 3, 1}, {349, 24, 0}, {61, 3, 1},
-    {376, 24, 0}, {64, 4, 1}, {404, 17, 0},
+    {97, 8, 0}, {12, 1, 1}, {106, 3, 0}, {13, 42, 1}, {120, 3, 0}, {55, 1, 1}, {124, 1, 0}, {56, 1, 1},
+    {126, 22, 0}, {57, 3, 1}, {151, 10, 0}, {60, 3, 1}, {164, 7, 0}, {63, 1, 1}, {172, 1, 0}, {64, 2, 1},
+    {175, 108, 0}, {66, 1, 1}, {284, 1, 0}, {67, 1, 1}, {286, 22, 0}, {68, 1, 1}, {309, 1, 0}, {69, 1, 1},
+    {311, 7, 0}, {70, 4, 1}, {322, 8, 0}, {74, 3, 1}, {333, 7, 0}, {77, 3, 1}, {343, 3, 0}, {80, 3, 1},
+    {349, 24, 0}, {83, 1, 1}, {374, 1, 0}, {84, 1, 1}, {376, 24, 0}, {85, 4, 1}, {404, 17, 0},
 };
 static const unsigned char kTu8Ours_TS8M2E[] = {
-    0x97,0x93,0x68,0x03,0x00,0x00,0x81,0xda,0x5b,0xd5,0x5b,0x35,0x85,0xff,0x8b,0x7d,0x0c,0x75,0x0e,0x85,0xff,0x75,0x0a,0x0f,
-    0xb6,0xbb,0x6c,0x03,0x00,0x00,0x89,0x7d,0x0c,0xfc,0x5b,0x83,0xd9,0x85,0x76,0x54,0x5b,0xec,0x4e,0x00,0xfc,0x85,0xe3,0x5b,
-    0x59,0x8d,0x4e,0x00,0x1d,0x25,0x5b,0x23,0x03,0x5b,0x8d,0x28,0x5b,0x02,0x0d,0x5b,0x87,0xe8,0x5a,0x00,
+    0xa4,0x93,0x68,0x03,0x00,0x00,0x8e,0xda,0x5b,0xd5,0x5b,0x42,0x18,0x14,0x0f,0xb6,0xbb,0x6a,0x03,0x00,0x00,0x0f,0xb6,0xbc,
+    0x3b,0x6b,0x03,0x00,0x00,0x89,0x7d,0x0c,0x31,0xff,0x85,0xff,0x8b,0x7d,0x0c,0x75,0x0e,0x85,0xff,0x75,0x0a,0x0f,0xb6,0xbb,
+    0x6c,0x03,0x00,0x00,0x89,0x7d,0x0c,0xef,0x5b,0x76,0xd9,0x85,0x69,0x54,0x5b,0xdf,0x4e,0x00,0xef,0x85,0xd6,0x5b,0x4c,0x8d,
+    0x4e,0x00,0x10,0x25,0x5b,0x16,0x03,0x5b,0x80,0x28,0x5b,0xf5,0x5b,0x7a,0xe8,0x5a,0x00,
 };
 static const Tu8Rel kTu8Rel_TS8M2E[] = {
     {50, 0x5b0810, 0},
     {87, 0x5b2630, 0},
-    {144, 0x5b0490, 0},
-    {169, 0x85da30, 0},
-    {182, 0x5b5530, 0},
-    {192, 0x4e8eb0, 0},
-    {304, 0x85da30, 0},
-    {329, 0x5b5530, 0},
-    {339, 0x4e8eb0, 0},
-    {351, 0x5b2680, 0},
-    {361, 0x5b0490, 0},
-    {367, 0x5b2a00, 0},
-    {394, 0x5b0e90, 0},
-    {421, 0x5aea30, 0},
+    {157, 0x5b0490, 0},
+    {182, 0x85da30, 0},
+    {195, 0x5b5530, 0},
+    {205, 0x4e8eb0, 0},
+    {317, 0x85da30, 0},
+    {342, 0x5b5530, 0},
+    {352, 0x4e8eb0, 0},
+    {364, 0x5b2680, 0},
+    {374, 0x5b0490, 0},
+    {380, 0x5b2a00, 0},
+    {407, 0x5b0e90, 0},
+    {434, 0x5aea30, 0},
 };
 // TS8MD2 005B3570..005B37FE: 9 edits
 static const RsxrCodePiece kTu8Piece_TS8MD2[] = {
@@ -327,26 +328,28 @@ static const Tu8Rel kTu8Rel_TS8PEK[] = {
     {272, 0x5992e0, 0},
     {355, 0x5992e0, 0},
 };
-// TS8LET 005B1820..005B1A10: 11 edits
+// TS8LET 005B1820..005B1A10: 14 edits
 static const RsxrCodePiece kTu8Piece_TS8LET[] = {
     {0, 17, 0}, {0, 4, 1}, {21, 20, 0}, {4, 4, 1}, {45, 12, 0}, {8, 5, 1}, {59, 1, 0}, {13, 5, 1},
-    {62, 16, 0}, {18, 5, 1}, {80, 2, 0}, {23, 1, 1}, {83, 17, 0}, {24, 6, 1}, {103, 110, 0}, {30, 4, 1},
-    {217, 3, 0}, {34, 2, 1}, {222, 23, 0}, {36, 2, 1}, {247, 77, 0}, {38, 4, 1}, {328, 3, 0}, {42, 2, 1},
-    {333, 23, 0}, {44, 2, 1}, {358, 51, 0}, {46, 2, 1}, {411, 18, 0}, {48, 3, 1}, {432, 7, 0}, {51, 2, 1},
-    {441, 12, 0}, {53, 3, 1}, {456, 19, 0}, {56, 5, 1}, {477, 2, 0}, {61, 1, 1}, {480, 16, 0},
+    {62, 10, 0}, {18, 13, 1}, {72, 6, 0}, {31, 5, 1}, {80, 2, 0}, {36, 1, 1}, {83, 17, 0}, {37, 6, 1},
+    {103, 110, 0}, {43, 4, 1}, {217, 3, 0}, {47, 2, 1}, {222, 23, 0}, {49, 2, 1}, {247, 77, 0}, {51, 4, 1},
+    {328, 3, 0}, {55, 2, 1}, {333, 23, 0}, {57, 2, 1}, {358, 51, 0}, {59, 2, 1}, {411, 18, 0}, {61, 3, 1},
+    {432, 7, 0}, {64, 2, 1}, {441, 12, 0}, {66, 3, 1}, {456, 19, 0}, {69, 5, 1}, {477, 2, 0}, {74, 1, 1},
+    {480, 16, 0},
 };
 static const unsigned char kTu8Ours_TS8LET[] = {
-    0x9b,0xea,0x5a,0x00,0x83,0xea,0x5a,0x00,0x86,0xa0,0x02,0x00,0x00,0x86,0xb4,0x02,0x00,0x00,0x9e,0x68,0x03,0x00,0x00,0x93,
-    0x8c,0xbe,0x80,0x02,0x00,0x00,0xdb,0x89,0x49,0x00,0xe8,0x02,0xe8,0x02,0x6c,0x89,0x49,0x00,0xec,0x02,0xec,0x02,0xe8,0x02,
-    0xb3,0xdd,0x7a,0xec,0x02,0x9b,0xdd,0x7a,0x9e,0x68,0x03,0x00,0x00,0x77,
+    0x9b,0xea,0x5a,0x00,0x83,0xea,0x5a,0x00,0x86,0xa0,0x02,0x00,0x00,0x86,0xb4,0x02,0x00,0x00,0x80,0xbe,0x6b,0x03,0x00,0x00,
+    0x00,0x0f,0x94,0xc3,0x20,0x5d,0xfe,0x9e,0x68,0x03,0x00,0x00,0x93,0x8c,0xbe,0x80,0x02,0x00,0x00,0xce,0x89,0x49,0x00,0xe8,
+    0x02,0xe8,0x02,0x5f,0x89,0x49,0x00,0xec,0x02,0xec,0x02,0xe8,0x02,0xa6,0xdd,0x7a,0xec,0x02,0x8e,0xdd,0x7a,0x9e,0x68,0x03,
+    0x00,0x00,0x77,
 };
 static const Tu8Rel kTu8Rel_TS8LET[] = {
     {17, 0x5aeab0, 0},
     {41, 0x5aeab0, 0},
-    {225, 0x498ac0, 0},
-    {336, 0x498ac0, 0},
-    {441, 0x7adf70, 0},
-    {465, 0x7adf70, 0},
+    {238, 0x498ac0, 0},
+    {349, 0x498ac0, 0},
+    {454, 0x7adf70, 0},
+    {478, 0x7adf70, 0},
 };
 // TS8LPL 005B1A10..005B1D95: 7 edits
 static const RsxrCodePiece kTu8Piece_TS8LPL[] = {
@@ -654,7 +657,7 @@ static const Tu8Spec kTu8Specs[] = {
     {"TS8SEL", 0x5b0490, 209, 0x9e248bc3u, 7, 6, kTu8Piece_TS8SEL, std::size(kTu8Piece_TS8SEL), kTu8Ours_TS8SEL, 68, 236, kTu8Rel_TS8SEL, 7},
     {"TS8STA", 0x5b03f0, 71, 0xe69981a6u, 7, 0, kTu8Piece_TS8STA, std::size(kTu8Piece_TS8STA), kTu8Ours_TS8STA, 41, 81, kTu8Rel_TS8STA, 4},
     {"TS8STB", 0x5b0440, 71, 0xf11ec1d0u, 7, 0, kTu8Piece_TS8STB, std::size(kTu8Piece_TS8STB), kTu8Ours_TS8STB, 41, 81, kTu8Rel_TS8STB, 4},
-    {"TS8M2E", 0x5b00c0, 421, 0x59464c78u, 6, 8, kTu8Piece_TS8M2E, std::size(kTu8Piece_TS8M2E), kTu8Ours_TS8M2E, 68, 442, kTu8Rel_TS8M2E, 14},
+    {"TS8M2E", 0x5b00c0, 421, 0x59464c78u, 6, 8, kTu8Piece_TS8M2E, std::size(kTu8Piece_TS8M2E), kTu8Ours_TS8M2E, 89, 455, kTu8Rel_TS8M2E, 14},
     {"TS8MD2", 0x5b3570, 654, 0xeaa09980u, 6, 8, kTu8Piece_TS8MD2, std::size(kTu8Piece_TS8MD2), kTu8Ours_TS8MD2, 139, 675, kTu8Rel_TS8MD2, 28},
     {"TS8MD0", 0x5b3800, 336, 0x1705b6c7u, 6, 0, kTu8Piece_TS8MD0, std::size(kTu8Piece_TS8MD0), kTu8Ours_TS8MD0, 73, 350, kTu8Rel_TS8MD0, 14},
     {"TS8MD1", 0x5b3950, 348, 0x64ccebcau, 6, 0, kTu8Piece_TS8MD1, std::size(kTu8Piece_TS8MD1), kTu8Ours_TS8MD1, 64, 361, kTu8Rel_TS8MD1, 11},
@@ -663,7 +666,7 @@ static const Tu8Spec kTu8Specs[] = {
     {"TS8FOU", 0x5aeca0, 659, 0xe2ddd98eu, 6, 7, kTu8Piece_TS8FOU, std::size(kTu8Piece_TS8FOU), kTu8Ours_TS8FOU, 82, 668, kTu8Rel_TS8FOU, 17},
     {"TS8PLS", 0x5b0a50, 66, 0xd8c8e721u, 7, 7, kTu8Piece_TS8PLS, std::size(kTu8Piece_TS8PLS), kTu8Ours_TS8PLS, 18, 72, kTu8Rel_TS8PLS, 1},
     {"TS8PEK", 0x5b0aa0, 372, 0xb5e7fb3au, 6, 7, kTu8Piece_TS8PEK, std::size(kTu8Piece_TS8PEK), kTu8Ours_TS8PEK, 58, 384, kTu8Rel_TS8PEK, 6},
-    {"TS8LET", 0x5b1820, 496, 0x6532d757u, 6, 6, kTu8Piece_TS8LET, std::size(kTu8Piece_TS8LET), kTu8Ours_TS8LET, 62, 511, kTu8Rel_TS8LET, 6},
+    {"TS8LET", 0x5b1820, 496, 0x6532d757u, 6, 6, kTu8Piece_TS8LET, std::size(kTu8Piece_TS8LET), kTu8Ours_TS8LET, 75, 524, kTu8Rel_TS8LET, 6},
     {"TS8LPL", 0x5b1a10, 901, 0x756fd474u, 6, 8, kTu8Piece_TS8LPL, std::size(kTu8Piece_TS8LPL), kTu8Ours_TS8LPL, 71, 920, kTu8Rel_TS8LPL, 11},
     {"TS8LRL", 0x5b1da0, 176, 0xdff28424u, 6, 7, kTu8Piece_TS8LRL, std::size(kTu8Piece_TS8LRL), kTu8Ours_TS8LRL, 32, 182, kTu8Rel_TS8LRL, 2},
     {"TS8PKS", 0x5b1e50, 290, 0x006a5cfbu, 6, 8, kTu8Piece_TS8PKS, std::size(kTu8Piece_TS8PKS), kTu8Ours_TS8PKS, 27, 296, kTu8Rel_TS8PKS, 3},

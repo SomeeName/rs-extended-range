@@ -17,7 +17,7 @@ using rsxrtest::Put;
 TEST(fretgrid_layout_arithmetic) {
     CHECK_EQ(kRowNative, 4u + 8u * kCell);
     CHECK_EQ(kRowStock, 4u + 6u * kCell);
-    CHECK_EQ(kCellsOff + kFrets * kRowNative, 0x3E2Cu);  // cells end below the retained tail (+5C40h)
+    CHECK_EQ(kCellsOff + kFrets * kRowNative, 0x3E2Cu);  // cells end below the retained tail at +0x5C40
     CHECK(kCellsOff + kFrets * kRowNative <= 0x5C40u);
     CHECK_EQ(kWireBaseNative, kSizeStock);  // wires move behind the stock end
     CHECK_EQ(kWireBaseNative + kFrets * kWireRowNative, kSizeNative);
@@ -48,7 +48,7 @@ TEST(fretgrid_extra_cells_extrapolate_local_points) {
             c[0] = 1;
 
             for (uint32_t i = 0; i < 9; ++i) {
-                Put(c, kCellLocal + 4 * i, float(10 * f + 4 * s + i));  // linear in s
+                Put(c, kCellLocal + 4 * i, float(10 * f + 4 * s + i));
             }
         }
     }
@@ -71,7 +71,7 @@ TEST(fretgrid_extra_cells_extrapolate_local_points) {
         }
     }
 
-    CHECK_EQ(Cell(g.data(), 3, 6)[0], uint8_t(0));  // rows past the fret count stay empty
+    CHECK_EQ(Cell(g.data(), 3, 6)[0], uint8_t(0));
 }
 
 TEST(fretgrid_extra_cells_need_both_source_cells) {
@@ -83,49 +83,6 @@ TEST(fretgrid_extra_cells_need_both_source_cells) {
     CHECK_EQ(Cell(g.data(), 0, 6)[0], uint8_t(0));
     CHECK_EQ(Cell(g.data(), 1, 7)[0], uint8_t(0));
     CHECK_EQ(FillExtraCells(g.data(), 99), 0);  // clamped to 26 rows, still nothing valid
-}
-
-TEST(fretgrid_build_extra_is_off_by_default_and_only_for_six_string_infos_on_native_grids) {
-    std::vector<uint8_t> g(kSizeNative, 0);
-    uint8_t info[0x40] = {};
-
-    info[rsxr::kInfoStrings] = 6;
-    info[rsxr::kInfoFrets] = 2;
-    uint8_t* inf = info;
-    uint8_t guitar[0x40] = {};
-
-    std::memcpy(guitar + 0x24, &inf, 4);
-    Cell(g.data(), 0, 0)[0] = 1;
-    Cell(g.data(), 0, 1)[0] = 1;
-    rsxrtest::Restore restoreSwitch(g_rsxr_native_fretgrid), restoreRow(g_rsxr_fg_row);
-
-    ResetRegistry();
-    g_rsxr_native_fretgrid = 0;
-    g_rsxr_fg_row = kRowNative;
-    MarkNative(g.data());
-    RsxrFg_BuildExtra(g.data(), guitar);
-    CHECK_EQ(Cell(g.data(), 0, 6)[0], uint8_t(0));  // switch off: nothing
-    g_rsxr_native_fretgrid = 1;
-    g_rsxr_fg_row = kRowStock;  // switch on, layout not written yet (ConfigureDeferred)
-    RsxrFg_BuildExtra(g.data(), guitar);
-    CHECK_EQ(Cell(g.data(), 0, 6)[0], uint8_t(0));
-    g_rsxr_fg_row = kRowNative;
-    ResetRegistry();  // a stock-size grid built before the layout (not registered): migrated later, not filled
-    RsxrFg_BuildExtra(g.data(), guitar);
-    CHECK_EQ(Cell(g.data(), 0, 6)[0], uint8_t(0));
-    DisableMigration();  // registry failure does not establish this grid's layout
-    RsxrFg_BuildExtra(g.data(), guitar);
-    CHECK_EQ(Cell(g.data(), 0, 6)[0], uint8_t(0));
-    ResetRegistry();
-    MarkNative(g.data());
-    info[0xB] = 4;  // bass
-    RsxrFg_BuildExtra(g.data(), guitar);
-    CHECK_EQ(Cell(g.data(), 0, 6)[0], uint8_t(0));
-    info[0xB] = 6;
-    RsxrFg_BuildExtra(g.data(), guitar);
-    CHECK_EQ(Cell(g.data(), 0, 6)[0], uint8_t(1));
-    RsxrFg_BuildExtra(g.data(), nullptr);  // no crash
-    ResetRegistry();
 }
 
 TEST(fretgrid_deferred_configure_keeps_the_stock_stride) {
@@ -168,14 +125,14 @@ TEST(fretgrid_registry_migrates_every_preexisting_grid_once) {
     CHECK(NeedsMigration(oldA));
     CHECK(NeedsMigration(oldB));  // two guitars that predate the layout
     CHECK(!NeedsMigration(nullptr));
-    MarkNative(created);  // built after the layout (FGCT)
+    MarkNative(created, nullptr);  // built after the layout (FGCT)
     CHECK(!NeedsMigration(created));
-    MarkNative(oldA);  // migrated
+    MarkNative(oldA, nullptr);
     CHECK(!NeedsMigration(oldA));
     CHECK(NeedsMigration(oldB));
-    MarkNative(oldB);
+    MarkNative(oldB, nullptr);
     CHECK(!NeedsMigration(oldB));
-    OnGridCreated(oldA);  // before the layout is written: ignored
+    OnGridCreated(oldA, nullptr);  // before the layout is written, ignored
     ResetRegistry();
 }
 
@@ -199,9 +156,8 @@ ApplyResult RetryingApply(bool lastAttempt) {  // the freeze times out g_retries
 }
 }  // namespace
 
-// CONFIRMED in the game (tests/full-test/A_try3_stuck.log): FGHK runs on the game thread while startup is still
-// patching; an update before SetDeferredApply used to switch native_fretgrid off silently (native_publish then
-// waited for the layout forever). It must wait for the hand-over instead.
+// CONFIRMED in game (tests/full-test/A_try3_stuck.log). FGHK runs on the game thread while startup still patches,
+// so an update before SetDeferredApply must wait for the hand-over instead of turning native_fretgrid off.
 TEST(fretgrid_update_before_the_deferred_handover_waits) {
     using namespace rsxrfg;
     rsxrtest::Restore restoreSwitch(g_rsxr_native_fretgrid), restoreRow(g_rsxr_fg_row);
@@ -213,15 +169,15 @@ TEST(fretgrid_update_before_the_deferred_handover_waits) {
     uint8_t* gp = grid;
 
     std::memcpy(guitar + 0x10, &gp, 4);
-    MarkNative(grid);  // no migration (GameNew is the game's allocator)
+    MarkNative(grid, nullptr);  // no migration (GameNew is the game's allocator)
     g_applyCalls = 0;
-    OnGuitarUpdate(guitar);  // startup has not handed over the sites yet (no other test does)
+    OnGuitarUpdate(guitar);  // startup has not handed over the sites yet
     CHECK_EQ(g_rsxr_native_fretgrid, uintptr_t(1));
     CHECK_EQ(RowStride(), kRowStock);
     CHECK(LayoutPending());
     CHECK_EQ(g_applyCalls, 0);
     SetDeferredApply(&FakeApply);
-    MarkNative(grid);
+    MarkNative(grid, nullptr);
     OnGuitarUpdate(guitar);
     CHECK_EQ(g_applyCalls, 1);
     CHECK_EQ(RowStride(), kRowNative);
@@ -231,9 +187,7 @@ TEST(fretgrid_update_before_the_deferred_handover_waits) {
     ResetRegistry();
 }
 
-// 2026-10-30: a startup thread freeze that timed out (DEADLINE) switched the native layout - and with it the
-// native tuner, C-lite, GKT and native publish - off for the whole session. Nothing is written then, so the game
-// thread tries again on a later update; the stock layout stays meanwhile.
+// A timed-out startup freeze writes nothing, so the game thread retries later and the stock layout stays.
 TEST(fretgrid_timed_out_deferred_write_is_retried_on_a_later_update) {
     using namespace rsxrfg;
     rsxrtest::Restore restoreSwitch(g_rsxr_native_fretgrid), restoreRow(g_rsxr_fg_row);
@@ -249,11 +203,11 @@ TEST(fretgrid_timed_out_deferred_write_is_retried_on_a_later_update) {
 
     std::memcpy(guitar + 0x10, &gp, 4);
     SetDeferredApply(&RetryingApply);
-    MarkNative(grid);
+    MarkNative(grid, nullptr);
     g_applyCalls = 0;
     g_retriesLeft = 1;
     g_sawLast = false;
-    OnGuitarUpdate(guitar);  // times out
+    OnGuitarUpdate(guitar);
     CHECK_EQ(g_applyCalls, 1);
     CHECK_EQ(RowStride(), kRowStock);
     CHECK(LayoutPending());
@@ -274,11 +228,12 @@ TEST(fretgrid_registry_exhaustion_never_makes_a_live_native_grid_look_stock) {
     using namespace rsxrfg;
 
     ResetRegistry();
-    static_assert(noexcept(MarkNative(nullptr)) && noexcept(NeedsMigration(nullptr)), "registry must not throw");
+    static_assert(noexcept(MarkNative(nullptr, nullptr)) && noexcept(NeedsMigration(nullptr)),
+                  "registry must not throw");
     std::vector<uint8_t> mem(kRegistryCapacity + 40 + 1);
 
     for (size_t i = 0; i < mem.size(); ++i) {
-        MarkNative(&mem[i]);
+        MarkNative(&mem[i], nullptr);
     }
 
     CHECK_EQ(RegistrySize(), kRegistryCapacity);
@@ -288,14 +243,14 @@ TEST(fretgrid_registry_exhaustion_never_makes_a_live_native_grid_look_stock) {
         CHECK(!NeedsMigration(&mem[i]));
     }
 
-    CHECK(MarkNative(&mem[0]));  // existing registrations remain present
-    CHECK(!MarkNative(&mem[mem.size() - 1]));
+    CHECK(MarkNative(&mem[0], nullptr));
+    CHECK(!MarkNative(&mem[mem.size() - 1], nullptr));
     CHECK_EQ(RegistrySize(), kRegistryCapacity);
     ResetRegistry();
     CHECK_EQ(RegistrySize(), 0u);
 }
 
-// Review #7: a failed registration must not escape and must never let a native grid look stock-size.
+// A failed registration must not escape and must never let a native grid look stock-size.
 TEST(fretgrid_failed_registration_disables_migration_instead_of_throwing) {
     using namespace rsxrfg;
     rsxrtest::Restore restoreSwitch(g_rsxr_native_fretgrid), restoreRow(g_rsxr_fg_row);
@@ -306,14 +261,14 @@ TEST(fretgrid_failed_registration_disables_migration_instead_of_throwing) {
 
     std::memcpy(guitar + 0x10, &gp, 4);
     SetDeferredApply(&FakeApply);
-    MarkNative(grid);
-    OnGuitarUpdate(guitar);        // layout "applied": OnGridCreated is live now
-    CHECK(NeedsMigration(other));  // normal: unknown grid = stock-size
+    MarkNative(grid, nullptr);
+    OnGuitarUpdate(guitar);        // layout applied, OnGridCreated is live now
+    CHECK(NeedsMigration(other));  // an unknown grid counts as stock-size
     InjectRegistryFailure(true);
     bool escaped = false;
 
     try {
-        OnGridCreated(other);
+        OnGridCreated(other, nullptr);
     } catch (...) {
         escaped = true;
     }
@@ -321,7 +276,38 @@ TEST(fretgrid_failed_registration_disables_migration_instead_of_throwing) {
     InjectRegistryFailure(false);
     CHECK(!escaped);
     CHECK(RegistryFailed());
-    CHECK(!NeedsMigration(other));  // fail-safe: the unregistered native grid is not "migrated"
+    CHECK(!NeedsMigration(other));  // fail-safe, the unregistered native grid is not migrated
     CHECK(!NeedsMigration(grid));
+    ResetRegistry();
+}
+
+// A song builds a new guitar and frees the old one, at a new address each time.
+TEST(fretgrid_registry_drops_the_grid_of_a_destroyed_guitar) {
+    using namespace rsxrfg;
+    std::vector<uint8_t> grids(4 * kRegistryCapacity), guitars(grids.size());
+
+    ResetRegistry();
+
+    for (size_t i = 0; i < grids.size(); ++i) {
+        CHECK(MarkNative(&grids[i], &guitars[i]));
+
+        if (i > 0) {
+            ForgetGuitar(&guitars[i - 1]);
+            CHECK(!IsNative(&grids[i - 1]));
+        }
+
+        CHECK(IsNative(&grids[i]));
+    }
+
+    CHECK_EQ(RegistrySize(), 1u);
+    CHECK(!RegistryFailed());
+
+    // The freed block already belongs to the next guitar when the old one is forgotten.
+    const uint8_t *const last = &guitars.back(), *const next = &guitars.front();
+
+    CHECK(MarkNative(&grids.back(), next));
+    ForgetGuitar(last);
+    ForgetGuitar(nullptr);
+    CHECK(IsNative(&grids.back()));
     ResetRegistry();
 }

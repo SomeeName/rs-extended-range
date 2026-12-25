@@ -1,4 +1,4 @@
-// The alternate-arrangement list hooks ALTS / ALTF / ALTL / ALTR (arrangements.h).
+// The alternate arrangement list hooks ALTS, ALTL and ALTR (arrangements.h).
 #include "features/arrangements/arrangements.h"
 #include "features/arrangements/menu.h"
 #include "model/gamestring.h"
@@ -10,43 +10,39 @@
 #include "platform/safecopy.h"
 #include "platform/seh.h"
 #include <windows.h>
+#define DIRECTINPUT_VERSION 0x0800
 #include <cstring>
+#include <dinput.h>
 
 using RsxrMid::Context;
 using RsxrMid::Dword;
 using namespace rsxrmenu;
 
-extern "C" __declspec(dllexport) uintptr_t g_rsxr_resume_ALTS = 0, g_rsxr_target_ALTF = 0, g_rsxr_target_ALTL = 0,
-                                           g_rsxr_target_ALTR = 0;
+extern "C" __declspec(dllexport) uintptr_t g_rsxr_resume_ALTS = 0, g_rsxr_target_ALTL = 0, g_rsxr_target_ALTR = 0;
 
 namespace {
-constexpr uint32_t kSiteLength = 7;                    // ALTS: lea eax,[esp+10Ch]
-constexpr uint32_t kRecordIndex = 0x34;                // ALTS [esp+34h]: record index
-constexpr uint32_t kFilledSlots = 0x6C;                // ALTS [esp+6Ch]: slots filled so far
-constexpr uint32_t kRecords = 0x388;                   // page +388h/+38Ch: record vector begin/end
-constexpr uint32_t kRecordsP2 = 0x394;                 // page +394h/+398h: the second player's record vector
-constexpr uint32_t kSlotParent = rsxrmenu::kPageNode;  // parent of the slots
-RSXR_GAME_VAR(g_findPath, 0x889CA0);                   // see FindPath
-constexpr RsxrVA kSetMember{0x8816C0};                 // stdcall (node, key*, node**)
-constexpr uint32_t kPlaynexts = 3;                     // the recommendation buttons playnext_slot1..3
-constexpr uint32_t kSelected = 0x3A0;                  // page +3A0h: selected record index
-constexpr uint32_t kSlotCounter = 0x3A4;   // page +3A4h: incremented per slot by the builder, reset only on page entry
-constexpr RsxrVA kPageVtable{0x011B4B28};  // the Learn a Song page (constructor 0x63D3FD)
-constexpr DWORD kLeftAfterMs = 500;        // no page tick for this long: the page was left
+constexpr uint32_t kSiteLength = 7;      // lea eax,[esp+0x10C]
+constexpr uint32_t kRecordIndex = 0x34;  // ALTS [esp+0x34]
+constexpr uint32_t kFilledSlots = 0x6C;  // ALTS [esp+0x6C]
+constexpr uint32_t kRecords = 0x388;
+constexpr uint32_t kRecordsP2 = 0x394;
+constexpr uint32_t kSlotParent = rsxrmenu::kPageNode;
+RSXR_GAME_VAR(g_findPath, 0x889CA0);
+constexpr RsxrVA kSetMember{0x8816C0};  // stdcall (node, key*, node**)
+constexpr uint32_t kPlaynexts = 3;
+constexpr uint32_t kSelected = 0x3A0;
+constexpr uint32_t kSlotCounter = 0x3A4;   // incremented per slot by the builder, reset on page entry
+constexpr RsxrVA kPageVtable{0x011B4B28};  // constructor 0x63D3FD
 
 struct State {
     uint32_t page = 0;
-    uint32_t offset = 0;      // alternates above the first shown entry
-    uint32_t alternates = 0;  // records of the page minus the selected one
-    uint32_t building = 0;    // slot (1..4) the builder fills now, 0 outside a shown record
-    uint32_t shown = 0;       // inside Rebuild: the root of the build on screen (referenced), merged by ALTR
-    uint32_t spareFocus[kFocusListDwords] = {};  // the builder's focus lists, kept for its next run (see Rebuild)
-    bool focusHooked = false;                    // the page vtable's focus steps lead to FocusUp / FocusDown
-    DWORD tick = 0;
+    rsxrarr::AltWindow window;
+    uint32_t building = 0;  // slot (1..4) the builder fills now, 0 outside a shown record
+    uint32_t shown = 0;     // inside Rebuild, the root on screen, merged by ALTR
+    uint32_t spareFocus[kFocusListDwords] = {};
+    bool focusHooked = false;
 };
 
-// The game's string (read by 0x87C180): +0 data (the inline buffer itself while +14h == this + 10h), +10h end,
-// +14h capacity end. Ours is in heap mode, pointing at `text`.
 struct Label {
     const char* begin;
     char inline_[12];
@@ -57,16 +53,15 @@ struct Label {
 
 State g_alt;
 Label g_label;
+bool g_deviceKeys;  // set once at startup
 
-// Makes the game key `name` into `key` with the game's key constructor.
 void MakeKey(const char* name, uint32_t& key) {
     using Make = void(__fastcall*)(const char*, void*, uint32_t*);
 
     reinterpret_cast<Make>(uintptr_t(kMakeKey))(name, nullptr, &key);
 }
 
-// The key of slot `slot` (1..kAltSlots), made once by the game's key constructor and kept (never dropped: the drop
-// 0x87C3D0 takes ESI).
+// The key of slot `slot`, made once and kept. Never dropped, because the drop 0x87C3D0 takes ESI.
 uint32_t* SlotKey(uint32_t slot) {
     static uint32_t keys[rsxrarr::kAltSlots] = {};
     uint32_t& key = keys[slot - 1];
@@ -81,7 +76,6 @@ uint32_t* SlotKey(uint32_t slot) {
     return &key;
 }
 
-// The key "States", made once like SlotKey's.
 uint32_t* StatesKey() {
     static uint32_t key = 0;
 
@@ -92,7 +86,6 @@ uint32_t* StatesKey() {
     return &key;
 }
 
-// Whether the focused button is alternate slot `slot` (1..kAltSlots).
 bool FocusIsSlot(uint32_t page, uint32_t slot) {
     char want[48];
     char focus[64];
@@ -103,8 +96,7 @@ bool FocusIsSlot(uint32_t page, uint32_t slot) {
     return std::strcmp(focus, want) == 0;
 }
 
-// 0x889CA0 (ECX = node, EAX = dotted path, both caller-owned): the node at `path` below `node`, borrowed, or 0.
-// Inline asm: the path is passed in EAX, which no function pointer type can express.
+// 0x889CA0 (ECX = node, EAX = dotted path) returns the borrowed node at `path`, or 0. Inline asm because of EAX.
 uint32_t FindPath(uint32_t node, const char* path) {
     uint32_t found = 0;
 
@@ -123,10 +115,8 @@ uint32_t FindPath(uint32_t node, const char* path) {
     return found;
 }
 
-// The recommendation buttons get their States node (which the focus setter 0x5C89B0 looks up as
-// "Buttons.<id>.States" in the root, refusing the move without it) from page entry only; the builder writes the
-// buttons anew without it (CONFIRMED in game: arrow Up from the first alternate stuck after a scroll). Take each one
-// (referenced, removed from the old button) before the build ...
+// The focus setter 0x5C89B0 refuses a move without "Buttons.<id>.States", but the builder writes the recommendation
+// buttons without it (CONFIRMED in game, arrow Up stuck after a scroll). So take each States node before the build ...
 void TakePlaynextStates(uint32_t buttons, uint32_t (&states)[kPlaynexts]) {
     using Remove = bool(__stdcall*)(uint32_t, uint32_t*);
 
@@ -145,7 +135,7 @@ void TakePlaynextStates(uint32_t buttons, uint32_t (&states)[kPlaynexts]) {
     }
 }
 
-// ... and give it to the new button that lacks one (0x8816C0 references and re-parents it).
+// ... and give it to the new button (0x8816C0 references and re-parents it).
 void GivePlaynextStates(uint32_t buttons, uint32_t (&states)[kPlaynexts]) {
     using Set = void(__stdcall*)(uint32_t, uint32_t*, uint32_t*);
 
@@ -162,10 +152,8 @@ void GivePlaynextStates(uint32_t buttons, uint32_t (&states)[kPlaynexts]) {
     }
 }
 
-// Re-runs the builder the way the movie shows it. The builder fills a fresh clone of the page's view definition
-// (0x5C6C40, page +1A0h) and the movie redraws an entry only when its node is new to the tree it reads: the shown
-// slots are removed first, ALTR merges the rest of the previous root (the song header) into the clone, and the
-// builder adds the slots anew.
+// Re-runs the builder so the movie shows the change. The movie redraws an entry only when its node is new, so the
+// shown slots are removed first, ALTR merges the old song header into the fresh clone and the builder adds the slots.
 void Rebuild(uint32_t page) {
     using Remove = bool(__stdcall*)(uint32_t, uint32_t*);
 
@@ -182,7 +170,7 @@ void Rebuild(uint32_t page) {
     uint32_t states[kPlaynexts] = {};
 
     TakePlaynextStates(Dword(page + kSlotParent), states);
-    // Not RunBuilder: the previous root is released while the built focus lists are still swapped in.
+    // Not RunBuilder, because the old root is released while the built focus lists are still swapped in.
     using Build = void(__thiscall*)(uint32_t);
 
     SwapFocusLists(page, g_alt.spareFocus);
@@ -195,14 +183,13 @@ void Rebuild(uint32_t page) {
     GivePlaynextStates(Dword(page + kSlotParent), states);
 }
 
-// Moves the window one step and shows it: rebuild, then the movie redraws the entries on a focus move (CONFIRMED in
-// game, no other trigger found), so the focus moves one step away and back with the stock steps. Returns whether the
-// window moved.
+// Moves the window one step and rebuilds. The movie redraws only on a focus move (CONFIRMED), so the focus steps back.
 bool ScrollStep(uint32_t page, bool down, const char* by) {
-    const uint32_t offset = rsxrarr::Scroll(g_alt.offset, g_alt.alternates, down, !down);
+    const uint32_t offset = rsxrarr::Scroll(g_alt.window.offset, g_alt.window.alternates, down, !down);
 
-    RsxrLog("arrangements: %s, offset %u -> %u of %u alternates", by, g_alt.offset, offset, g_alt.alternates);
-    if (offset == g_alt.offset) {
+    RsxrLog("arrangements: %s, offset %u -> %u of %u alternates", by, g_alt.window.offset, offset,
+            g_alt.window.alternates);
+    if (offset == g_alt.window.offset) {
         return false;
     }
 
@@ -211,23 +198,21 @@ bool ScrollStep(uint32_t page, bool down, const char* by) {
     const auto up = reinterpret_cast<FocusStep>(uintptr_t(kStockFocusUp));
     const auto downStep = reinterpret_cast<FocusStep>(uintptr_t(kStockFocusDown));
 
-    g_alt.offset = offset;
+    g_alt.window.offset = offset;
     Rebuild(page);
     ReadFocus(page, before, sizeof before);
     up(page, 1);
     ReadFocus(page, moved, sizeof moved);
 
     downStep(page, 1);
-    if (std::strcmp(before, moved) == 0) {  // the first focusable entry: Up stopped there, so step back up
+    if (std::strcmp(before, moved) == 0) {
         up(page, 1);
     }
 
     return true;
 }
 
-// The page vtable's focus steps (arrow keys and mouse wheel, game thread): Down on the last alternate shown / Up on the
-// first scrolls the window while alternates remain beyond it, like the game's own lists; anything else is the stock
-// step.
+// Down on the last shown alternate or Up on the first scrolls the window, anything else is the stock step.
 void __fastcall FocusUp(uint32_t page, void*, int steps) {
     if (!(FocusIsSlot(page, 1) && ScrollStep(page, false, "Up"))) {
         reinterpret_cast<FocusStep>(uintptr_t(kStockFocusUp))(page, steps);
@@ -240,24 +225,23 @@ void __fastcall FocusDown(uint32_t page, void*, int steps) {
     }
 }
 
-// Points the Learn a Song page vtable's focus steps at FocusUp / FocusDown, once, if they still hold the stock steps.
 void HookFocusSteps() {
     HookFocusStepsOnce(&g_alt.focusHooked, kPageVtable, uintptr_t(&FocusUp), uintptr_t(&FocusDown), "",
                        "; PageUp / PageDown still scroll");
 }
 }  // namespace
 
-// ALTS - 0x63E868: replay the LEA for a record in the window while a slot is free, else join the stock skip path: the
-// JZ rel32 that ends at the site jumps to the loop latch 0x63F258, which reloads every register it reads.
+// ALTS 0x63E868 replays the LEA for a record in the window while a slot is free. Otherwise it joins the stock skip to
+// the loop latch 0x63F258, which reloads every register it reads.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_ALTS(Context& c) {
     const uint32_t index = Dword(c.esp + kRecordIndex);
     const uint32_t selected = Dword(c.ebx + kSelected);
     const uint32_t count = RecordCount(c.ebx + kRecords);
     const uint32_t filled = Dword(c.esp + kFilledSlots);
 
-    g_alt.alternates = count > 0 ? count - 1 : 0;
+    g_alt.window.alternates = count > 0 ? count - 1 : 0;
 
-    if (index < count && rsxrarr::AltInWindow(index, selected, g_alt.offset) && rsxrarr::AltSlotFits(filled)) {
+    if (index < count && rsxrarr::AltInWindow(index, selected, g_alt.window.offset) && rsxrarr::AltSlotFits(filled)) {
         g_alt.building = filled + 1;
         return;
     }
@@ -268,15 +252,12 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_ALTS(Context& c) {
     c.jump = site + Dword(site - 4);
 }
 
-// ALTL - 0x63E9A0, before 0x882810 sets the entry's Label from the game string in EDI: the first / last entry get the
-// number of hidden alternates appended (a copy; the game's string is untouched and destroyed by its stack address).
+// ALTL 0x63E9A0, before 0x882810 sets an entry's label from EDI. Appends the hidden count to the edge labels.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_ALTL(Context& c) {
     char tag[16];
 
-    rsxrarr::LabelTag(g_alt.building, g_alt.offset, g_alt.alternates, tag, sizeof tag);
-    // The movie skips an entry whose text equals the one it drew on page entry (CONFIRMED in game: back at offset 0
-    // nothing redrew), so a rebuild's labels end in a space. RSMods 2.0 reads the edge marker before it (see
-    // kMarkerFormat in arrangements.h).
+    rsxrarr::LabelTag(g_alt.building, g_alt.window.offset, g_alt.window.alternates, tag, sizeof tag);
+    // The movie skips an entry whose text is unchanged (CONFIRMED in game), so a rebuild's labels end in a space.
     if (g_alt.shown) {
         lstrcatA(tag, rsxrarr::kRedrawPad);
     }
@@ -296,44 +277,30 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_ALTL(Context& c) {
     c.edi = uint32_t(uintptr_t(&g_label));
 }
 
-// ALTR - 0x63E6D3, after 0x5C6C40 (EBX = page) took a new view definition root: on a scroll rebuild the previous
-// root's members are merged into it (the song header and the rest the builder does not write; shared nodes), then the
-// builder replaces the slots and recommendations as on page entry.
+// ALTR 0x63E6D3, after 0x5C6C40 took a new root (EBX = page), before any slot is built. A scroll rebuild merges the old
+// root's members into the new one. Any other build is the game opening the page (0x63DBB0 -> 0x5D9580).
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_ALTR(Context& c) {
     using Merge = void(__thiscall*)(uint32_t, uint32_t, uint32_t);
 
-    const uint32_t root = Dword(c.ebx + kRoot);
+    const uint32_t page = c.ebx;
+    const bool scrolling = g_alt.shown != 0;
 
-    if (!g_alt.shown || !root || root == g_alt.shown) {
+    g_alt.window.BeginBuild(scrolling);
+
+    if (!scrolling) {
+        HookFocusSteps();
+        g_alt.page = page;
         return;
     }
 
-    reinterpret_cast<Merge>(uintptr_t(kMerge))(root, g_alt.shown, 1);
-}
+    const uint32_t root = Dword(page + kRoot);
 
-// ALTF - 0x63DDF9, after the page update's base call 0x5CB7D0 (EDI = the Learn a Song page, game thread; runs only
-// while the page opens): a page opened anew starts at the top of the alternates.
-extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_ALTF(Context& c) {
-    const uint32_t page = c.edi;
-    const DWORD now = GetTickCount();
-    const bool entered = page != g_alt.page || now - g_alt.tick > kLeftAfterMs;
-
-    HookFocusSteps();
-    g_alt.page = page;
-    g_alt.tick = now;
-    if (!entered || g_alt.offset == 0) {
-        return;
-    }
-
-    g_alt.offset = 0;
-    if (RecordCount(page + kRecords) > 0) {
-        Rebuild(page);
+    if (root && root != g_alt.shown) {
+        reinterpret_cast<Merge>(uintptr_t(kMerge))(root, g_alt.shown, 1);
     }
 }
 
-// PageDown / PageUp from the game window's procedure, on the game's main thread (the window thread is the render and
-// UI thread, logged by the overlay): scroll the window of the Learn a Song page still on screen and re-run its builder.
-// ALTF cannot do this, it runs only while the page opens (4 ticks, CONFIRMED in game).
+// PageDown and PageUp scroll the Learn a Song page.
 void RsxrArr_KeyDown(unsigned vk) {
     if (vk != VK_NEXT && vk != VK_PRIOR) {
         return;
@@ -349,13 +316,37 @@ void RsxrArr_KeyDown(unsigned vk) {
         return;
     }
 
-    __try {  // the page can go away between the checks and the builder (no other guard on this thread)
+    __try {  // the page can go away before the builder runs
         ScrollStep(page, vk == VK_NEXT, vk == VK_NEXT ? "PageDown" : "PageUp");
     } __except (Rsxr_FaultFilter(GetExceptionCode())) {
-        // A fault inside Rebuild leaves `shown` set (ALTL would keep appending the space and ALTR would merge a stale
-        // root on the next build). Its reference and the focus lists swapped with the dead page stay as they are:
-        // touching that page again is what just faulted.
+        // A fault leaves `shown` set. We leave the dead page alone, since touching it is what faulted.
         g_alt.page = 0;
         g_alt.shown = 0;
+    }
+}
+
+unsigned rsxrarr::PageKeyOf(uint32_t offset, uint32_t data) {
+    constexpr uint32_t kDown = 0x80;
+
+    if (!(data & kDown)) {
+        return 0;
+    }
+
+    return offset == DIK_NEXT ? VK_NEXT : offset == DIK_PRIOR ? VK_PRIOR : 0;
+}
+
+void RsxrArr_UseDeviceKeys() {
+    g_deviceKeys = true;
+}
+
+void RsxrArr_DeviceEvents(const DIDEVICEOBJECTDATA* events, unsigned n) {
+    if (!g_deviceKeys || !events) {
+        return;
+    }
+
+    for (unsigned i = 0; i < n; ++i) {
+        if (const unsigned vk = rsxrarr::PageKeyOf(events[i].dwOfs, events[i].dwData)) {
+            RsxrArr_KeyDown(vk);
+        }
     }
 }

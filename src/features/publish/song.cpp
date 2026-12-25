@@ -1,23 +1,17 @@
-// The song's detector width: the string count of a validated tuning and its lowest open note (logic).
+// The lowest open note of a guitar song.
 #include "features/pitch/pitch.h"
 #include "features/publish/publish.h"
 #include "model/slots.h"
 
-unsigned rsxrpubstate::Count(size_t n, bool bass) {
-    return bass ? rsxr::kStockBassStrings : rsxr::GuitarStrings(n);
-}
-
-int rsxrpubstate::Lowest(const int16_t t[8], unsigned n, bool bass) {
-    const int* base = bass ? g_rsxr_pitch_bbase : g_rsxr_pitch_gbase;
-    const unsigned limit = bass ? 4 : 8;
-
-    if (!n || n > limit) {
-        n = bass ? 4 : 6;
+int rsxrpubstate::Lowest(const int16_t t[8], unsigned n) {
+    if (!n || n > rsxr::kStringCapacity) {
+        n = rsxr::kStockGuitarStrings;
     }
-    int low = base[0] + t[0];
+
+    int low = g_rsxr_pitch_gbase[0] + t[0];
 
     for (unsigned s = 1; s < n; ++s) {
-        const int pitch = base[s] + t[s];
+        const int pitch = g_rsxr_pitch_gbase[s] + t[s];
 
         if (pitch < low) {
             low = pitch;

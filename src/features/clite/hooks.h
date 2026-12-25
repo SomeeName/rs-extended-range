@@ -1,6 +1,6 @@
 #pragma once
-// C-lite's hook callbacks and the tuner bass base address, as registration.cpp declares them. The tests include this
-// header, so that a changed signature fails to compile instead of linking against the old one.
+// C-lite's hook callbacks and the tuner bass base address. The tests include this header so that a changed
+// signature fails to compile.
 #include "platform/midhook.h"
 #include <cstdint>
 

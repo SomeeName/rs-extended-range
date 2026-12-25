@@ -1,5 +1,4 @@
-// The scene-graph reads' data references, looked up by src/registry.cpp (Rsxr_FindHook); never written. Group Core,
-// as every data reference.
+// The data references of the scene reads, looked up by src/registry.cpp and never written. Group Core.
 #include "features/scene/scene.h"
 #include "model/groups.h"
 #include <iterator>

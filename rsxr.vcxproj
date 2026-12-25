@@ -43,7 +43,9 @@
       <!-- /WHOLEARCHIVE: keep every object of the library. Many hook objects are reached only through their
            dllexport (the emulator tests and check_exports.py need them), not through a reference. -->
       <AdditionalDependencies>$(RsxrCoreLib);%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalOptions>/WHOLEARCHIVE:$(RsxrCoreLib) %(AdditionalOptions)</AdditionalOptions>
+      <!-- /PDBALTPATH:%_PDB%: the debug directory names only dinput8.pdb, not the build machine's path. A debugger finds the
+           PDB beside the DLL or on its symbol path (docs/RELEASING.md, "Crash symbols"). -->
+      <AdditionalOptions>/WHOLEARCHIVE:$(RsxrCoreLib) /PDBALTPATH:%_PDB% %(AdditionalOptions)</AdditionalOptions>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>

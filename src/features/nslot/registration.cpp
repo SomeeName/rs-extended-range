@@ -1,7 +1,7 @@
-// The native N-slot chord data's hooks, looked up by src/registry.cpp (Rsxr_FindHook) and written by the main batch.
-// Group Core, as before the move: base 7-string sites with no switch of their own; the rows with a null stub and no
-// callback are in-place byte patches (the row only registers the site; the bytes come from sites.json), the X_* rows
-// data references (the matcher's sort pieces and table, the tracker's eval release).
+// The native N-slot chord data's hooks, found by src/registry.cpp (Rsxr_FindHook) and written by the main batch.
+// Group Core holds base 7-string sites without their own switch. Rows with a null stub and no callback are in-place
+// byte patches whose bytes come from sites.json. The X_* rows are data references for the matcher's sort pieces and
+// table and the tracker's eval release.
 #include "features/nslot/hooks.h"
 #include "features/nslot/match.h"
 #include "features/nslot/nslot.h"
@@ -10,8 +10,6 @@
 #include <iterator>
 
 namespace {
-constexpr RsxrMid::Mode kLight = RsxrMid::Mode::Light;  // integer-only callbacks of hot sites (LIGHT_CALLBACKS)
-
 const RsxrHook kHooks[] = {
     Rsxr_Mid("XB1", &Rsxr_Mid_XB1),
     Rsxr_Mid("FX1", &Rsxr_Mid_FX1),
@@ -47,10 +45,7 @@ const RsxrHook kHooks[] = {
     Rsxr_Site("SH1"),
     Rsxr_Site("SH3"),
     Rsxr_Site("HS1"),
-    Rsxr_Site("NN1").Gate(kRsxrGateNoPublish),
     Rsxr_Site("NN2"),
-    Rsxr_Site("NN3").Gate(kRsxrGateNoPublish),
-    Rsxr_Site("NN4").Gate(kRsxrGateNoPublish),
     Rsxr_Site("NN5"),
     Rsxr_Site("NN6"),
     Rsxr_Site("NK1"),
@@ -172,9 +167,9 @@ const RsxrHook kEightHooks[] = {
     E8(CC2),
     E8(BF1),
     E8(CH2),
-    // The chord branch's section mask bits for strings 6/7 (bit guard and loop end). Gated like the single-note
-    // guard N12 (string7/registration.cpp): with [neck] string7_line=0 neither sets them (issue #581). SMa and DM1
-    // only move the fret reads to T8.frets[8] and stay on.
+    // The chord branch's section mask bits for strings 6/7 (bit guard and loop end). Gated like the single-note guard
+    // N12 in string7/registration.cpp, so with [neck] string7_line=0 neither sets them (#581). SMa and DM1 only move
+    // the fret reads to T8.frets[8] and stay on.
     E8(SMb).Gate(kRsxrGateString7Line),
     E8(SMc).Gate(kRsxrGateString7Line),
 };

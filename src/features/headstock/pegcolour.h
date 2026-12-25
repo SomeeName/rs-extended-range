@@ -2,10 +2,10 @@
 #include <cstdint>
 
 namespace rsxrpegcolour {
-// Native, loaded PegSet only (caller verifies ownership). Keep copied named colours
-// current after an external palette/mode change; animation scalars are untouched.
+// For the native, loaded PegSet only, and the caller verifies ownership. Keeps the copied named colors current after
+// an external palette or mode change. Animation scalars are untouched.
 unsigned Refresh(uint8_t* pegset, const uint8_t* manager, uint32_t player);
-// The [mode * 3 + channel] palette an extra peg's named colour is derived from (rsxrhead::NamedColour): peg index 6
-// (the 7th string) g_rsxr_fx_rgb, index 7 (the 8th string) rsxrcolour::Colour8, written into buf.
+// The [mode * 3 + channel] palette an extra peg's named color comes from (rsxrhead::NamedColour), written into buf.
+// Peg index 6, the 7th string, uses g_rsxr_fx_rgb and index 7, the 8th string, uses rsxrcolour::Colour8.
 const float* ExtraPalette(uint32_t index, float buf[6]);
 }  // namespace rsxrpegcolour

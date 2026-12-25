@@ -14,7 +14,7 @@ using RsxrMidEmit::kEntrySize;
 using RsxrMidEmit::Writer;
 }  // namespace
 
-// endsInRet: the last stolen instruction is a RET, so control never falls through to sourceVa+length.
+// endsInRet means the last stolen instruction is a RET, so control never reaches sourceVa+length.
 static size_t RelocateImpl(uint8_t* out, size_t capacity, const uint8_t* source, uintptr_t sourceVa, size_t length,
                            uintptr_t destVa, bool* endsInRet) {
     if (endsInRet) {
@@ -36,7 +36,7 @@ static size_t RelocateImpl(uint8_t* out, size_t capacity, const uint8_t* source,
             return 0;
         }
         if (d.ret && input + d.size != length) {
-            return 0;  // code after a RET in the span is dead / not ours
+            return 0;  // dead code after a RET
         }
 
         input += d.size;
@@ -66,8 +66,7 @@ static size_t RelocateImpl(uint8_t* out, size_t capacity, const uint8_t* source,
 
         const int32_t rel = d.relSize == 1 ? int8_t(p[d.rel]) : int32_t(ReadDword(p + d.rel));
         uintptr_t target = sourceVa + d.input + d.size + rel;
-        // Internal CALLs can materialize EIP through a non-adjacent POP too.
-        // This small relocator cannot prove their return-address use safe.
+        // An internal CALL can read EIP through a later POP, which this relocator cannot prove safe.
         if (d.op == 0xe8 &&
             (target == sourceVa + d.input + d.size || (target >= sourceVa && target < sourceVa + length))) {
             return 0;
@@ -126,7 +125,7 @@ static size_t BuildImpl(uint8_t* out, size_t capacity, const uint8_t* source, ui
     }
 
     Entry(out, destVa, destVa + entry, callback, thunk);
-    // A replayed RET leaves the thunk code for good: no jump back (it would be dead bytes).
+    // A replayed RET never comes back, so no jump back.
     if (endsInRet) {
         return entry + replay;
     }
@@ -153,8 +152,8 @@ extern "C" size_t __cdecl RsxrMid_BuildSse(uint8_t* out, size_t capacity, const 
     return BuildImpl(out, capacity, source, sourceVa, length, destVa, callback, &RsxrMid_ThunkSse);
 }
 
-// Call site entry (ARCHITECTURE.md section 14, "Call sites"). Before: the game's `call` lands on the entry, the
-// continuation is the callee. After: the entry calls the callee itself and continues at the site's return address.
+// Call site entry (ARCHITECTURE.md section 14). Before mode lands the game's call on the entry and continues at the
+// callee. After mode calls the callee itself and continues at the site's return address.
 extern "C" size_t __cdecl RsxrMid_BuildCall(uint8_t* out, size_t capacity, uintptr_t sourceVa, uintptr_t callee,
                                             uintptr_t destVa, uintptr_t callback, int mode, int after) {
     const size_t call = after ? 9 : 0;
@@ -163,8 +162,7 @@ extern "C" size_t __cdecl RsxrMid_BuildCall(uint8_t* out, size_t capacity, uintp
         return 0;
     }
 
-    // After: drop the game's return address (site + 5, pushed again as the continuation) without touching the flags,
-    // then call the callee with the game's arguments directly above its return address.
+    // Drop the game's return address without touching the flags, then call the callee with the game's arguments.
     if (after) {
         Writer w{out, capacity, destVa};
 
@@ -177,8 +175,7 @@ extern "C" size_t __cdecl RsxrMid_BuildCall(uint8_t* out, size_t capacity, uintp
     return call + kEntrySize;
 }
 
-// Call-in entry (ARCHITECTURE.md section 14, "Call-in entries"): the call entry with no callee, its continuation the
-// `ret` / `ret N` right after it.
+// Call-in entry (ARCHITECTURE.md section 14). A call entry with no callee that continues at the `ret` after it.
 extern "C" size_t __cdecl RsxrMid_BuildCallIn(uint8_t* out, size_t capacity, uintptr_t destVa, uintptr_t callback,
                                               int mode, uint32_t argBytes) {
     const size_t ret = argBytes ? 3 : 1;
@@ -198,16 +195,14 @@ extern "C" size_t __cdecl RsxrMid_BuildCallIn(uint8_t* out, size_t capacity, uin
     return w.n;
 }
 
-// RsxrMid_Thunk, RsxrMid_ThunkLight and RsxrMid_ThunkSse, the shared thunks every entry above jumps to, are in
-// midhook_thunks.asm. They call the callback through RsxrMid_Guard.
+// The shared thunks are in midhook_thunks.asm. They call the callback through RsxrMid_Guard.
 
 namespace {
 volatile long g_faults = 0;
 RsxrMidFaultLog g_faultLog = nullptr;
 
-// The fault logger formats and writes a file line, which may use x87 and XMM registers. The light and SSE thunks save
-// neither (a full-mode thunk restores its FXSAVE image after the guard), so for them the logger runs between an
-// FXSAVE and FXRSTOR of its own. Only on a fault: the normal path never gets here.
+// The fault logger may use x87 and XMM registers, which the light and SSE thunks don't save. So on a fault it runs
+// between its own FXSAVE and FXRSTOR.
 __declspec(noinline) void ReportFault(uintptr_t callback, unsigned long code, long n, bool keepFpu) {
     const RsxrMidFaultLog log = g_faultLog;
     alignas(16) unsigned char state[512];
@@ -228,11 +223,9 @@ __declspec(noinline) void ReportFault(uintptr_t callback, unsigned long code, lo
 }
 }  // namespace
 
-// No FPU or SSE code on this path: the light and SSE thunks run callbacks without saving the x87 state (the copies
-// are REP MOVSD, the logger is called through a pointer). A skipped callback leaves nothing behind: the Context comes
-// back (so `jump` replays the displaced instructions again), an SSE-mode load is dropped (else the thunk's `fld` would
-// come on top of the replayed one) and a full-mode FXSAVE image gets back its control words and x87 registers (the
-// St0 edits, midhook.h).
+// No FPU or SSE code here, because the light and SSE thunks don't save the x87 state. A skipped callback leaves
+// nothing behind. The Context is restored, an SSE-mode load is dropped and a full-mode FXSAVE image gets its x87
+// state back.
 extern "C" void __cdecl RsxrMid_Guard(RsxrMid::Callback callback, RsxrMid::Context* c) {
     constexpr size_t kDwords = sizeof(RsxrMid::Context) / 4;
     constexpr size_t kFpuDwords = 160 / 4;  // FXSAVE: FCW/FSW/FTW/... (32 bytes) and ST0-ST7 (8 x 16 bytes)
@@ -268,23 +261,18 @@ void RsxrMid_SetFaultLog(RsxrMidFaultLog log) {
     g_faultLog = log;
 }
 
-long RsxrMid_FaultCount() {
-    return g_faults;
-}
-
 // The most code one hook may build: its entry, relocated bytes and continuation.
 static constexpr size_t kHookCodeSize = 256;
 
-// Hook code is packed into shared 64 KB arenas, because Windows hands out address space in 64 KB steps and one
-// allocation per hook would take a whole step each. Arenas are never freed, so hook code stays valid for as long as
-// any thread could still run it, also after its Hook is destroyed.
+// Hook code shares 64 KB arenas, because Windows reserves address space in 64 KB steps. Arenas are never freed, so
+// hook code stays valid while any thread could run it.
 namespace {
 constexpr size_t kArenaSize = 0x10000;
 uint8_t* g_arena = nullptr;
 size_t g_arenaUsed = 0;
 SRWLOCK g_arenaLock = SRWLOCK_INIT;
 
-// Room for kHookCodeSize bytes in the current arena, or in a new one when they do not fit. Caller holds the lock.
+// Room for one hook in the current arena or a new one. Caller holds the lock.
 uint8_t* ArenaSlot() {
     if (!g_arena || g_arenaUsed + kHookCodeSize > kArenaSize) {
         auto* arena =
@@ -301,7 +289,6 @@ uint8_t* ArenaSlot() {
 }
 }  // namespace
 
-// The target of the `call rel32` (E8) instruction at site, whose bytes start at bytes.
 static uintptr_t CallTarget(uintptr_t site, const uint8_t* bytes) {
     return site + 5 + int32_t(ReadDword(bytes + 1));
 }
@@ -315,8 +302,7 @@ bool RsxrMid::Hook::Emit(Build build) {
     AcquireSRWLockExclusive(&g_arenaLock);
     uint8_t* const code = ArenaSlot();
     DWORD old;
-    // The slot's pages may already hold other hooks that a thread is running, so they stay executable while this
-    // hook is written, and are execute-read again afterwards.
+    // Other hooks in the slot's pages may be running, so the pages stay executable while this hook is written.
     const bool writable = code && VirtualProtect(code, kHookCodeSize, PAGE_EXECUTE_READWRITE, &old);
     const size_t n = writable ? build(code) : 0;
     const bool sealed = writable && VirtualProtect(code, kHookCodeSize, PAGE_EXECUTE_READ, &old);

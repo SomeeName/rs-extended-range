@@ -1,11 +1,11 @@
-// RsxrTuner_KeyFor (the manifest keys per offset array) and rsxrtuner::LowestOpen.
+// RsxrTuner_KeyFor, the manifest keys per offset array, and rsxrtuner::LowestOpen.
 #include "features/tuner/hooks.h"
 #include "features/tuner/state.h"
 #include "test.h"
 #include <cstring>
 
 namespace {
-int g_offs[3][6];  // three distinct offset arrays (only the addresses are keys)
+int g_offs[3][6];  // only the addresses are keys
 
 struct Clear {
     Clear() { rsxrtuner::g_state.keys.Clear(); }
@@ -30,7 +30,7 @@ struct Session {
     Session() { std::memset(b, 0, sizeof b); }
 
     void Set(int count, const int* open, int n) {
-        b[rsxrtu::kCount] = uint8_t(count);
+        b[rsxrtu::kCount] = b[rsxrtu::kTuned] = uint8_t(count);
 
         for (int i = 0; i < n; ++i) {
             std::memcpy(b + rsxrtu::kOpen + 4 * i, &open[i], 4);
@@ -43,7 +43,7 @@ TEST(tuner_lookup_seven_needs_found) {
     Clear guard;
     rsxrtuner::Key k{};
 
-    CHECK(!RsxrTuner_KeyFor(g_offs[0], &k));  // no key
+    CHECK(!RsxrTuner_KeyFor(g_offs[0], &k));
     CHECK(!k.found);
 
     Put(g_offs[0], true, -5, false, 0, 0);
@@ -81,7 +81,7 @@ TEST(tuner_lookup_bass_only_when_not_found) {
 
     Put(g_offs[0], false, 0, false, 0, 5);
     Put(g_offs[1], false, 0, false, 0, 6);
-    Put(g_offs[2], true, -5, false, 0, 6);  // found wins: not a bass
+    Put(g_offs[2], true, -5, false, 0, 6);  // found wins, not a bass
     RsxrTuner_KeyFor(g_offs[0], &k);
     CHECK_EQ(k.bass, 5);
     RsxrTuner_KeyFor(g_offs[1], &k);
@@ -93,7 +93,7 @@ TEST(tuner_lookup_bass_only_when_not_found) {
 
     rsxrtuner::g_state.keys.Clear();
     CHECK(!RsxrTuner_KeyFor(g_offs[0], &k));
-    CHECK_EQ(k.bass, 0);  // unknown
+    CHECK_EQ(k.bass, 0);
 }
 
 TEST(tuner_lowestopen_zero_count_gives_127) {
@@ -120,7 +120,7 @@ TEST(tuner_lowestopen_clamps_count_above_eight) {
     Session s;
     const int open[9] = {40, 45, 50, 55, 59, 64, 35, 30, 10};
 
-    s.Set(12, open, 9);  // the ninth slot is not a string
+    s.Set(12, open, 9);
     CHECK_EQ(rsxrtuner::LowestOpen(s.b), 30);
 }
 

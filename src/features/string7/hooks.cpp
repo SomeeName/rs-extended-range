@@ -8,10 +8,9 @@
 #include <cstring>
 #include <intrin.h>
 
-// The per-guitar frame behind N5 (Rnd_Guitar_Update): the hand-off to the native strings / frets / pegs / headstock
-// model by the guitar's build count, the SNG string-mask back-fill (N13) and the native string-6 targets of the bend
-// (N18-N23) and pluck (PL1) hooks. No Win32 calls, no C++ exception frames and no RAII on the paths a stock song
-// takes: the emulator tests run those paths as-is.
+// The per-guitar frame behind N5 (Rnd_Guitar_Update), the SNG string-mask back-fill (N13) and the string-6 targets of
+// the bend (N18-N20) and pluck (PL1) hooks. The paths a stock song takes use no Win32 calls, no C++ exception frames
+// and no RAII, because the emulator tests run them as-is.
 
 extern "C" {
 __declspec(dllexport) uintptr_t g_rsxr_fn_alloc = 0;
@@ -24,12 +23,12 @@ __declspec(dllexport) uintptr_t g_rsxr_fn_setrot = 0;
 __declspec(dllexport) uintptr_t g_rsxr_frame_global = 0;
 __declspec(dllexport) uintptr_t g_rsxr_string7_on = 1;
 __declspec(dllexport) volatile long g_rsxr_any7 = 0;
-// The native copy of the pluck function (features/strings/hooks_copies.cpp), 0 when not built.
+// The native copy of the pluck function, 0 when not built.
 extern __declspec(dllexport) uintptr_t g_rsxr_fncopy_GSPK;
 }
 
 namespace {
-// ---- once-per-song log lines ----
+constexpr uint8_t kString6Bit = 1 << 6, kString7Bit = 1 << 7;  // in Section.stringMask
 volatile long g_logMask = 0, g_logBend = 0;
 
 __declspec(noinline) void S7LogBend(uint32_t fret, uint32_t amountBits, const uint8_t* obj) {
@@ -46,12 +45,12 @@ __declspec(noinline) void S7LogBend(uint32_t fret, uint32_t amountBits, const ui
 }
 }  // namespace
 
-// N13's once-per-song line (exported so the emulator tests can neutralise it).
+// N13's once-per-song line. Exported so the emulator tests can neutralize it.
 extern "C" __declspec(dllexport) __declspec(noinline) void __cdecl Rsxr_String7LogMask(uint32_t level, int used,
                                                                                        int added, int sections) {
     try {
-        RsxrLog("string7 highlight: SNG string mask bit 6 (N12/N13): string 6 used in %d of %d sections at level %u "
-                "(%d lit one section early by the back-fill)",
+        RsxrLog("string7 highlight: SNG string mask bits 6/7 (N12/N13): strings 6/7 used in %d of %d sections at level "
+                "%u (%d bits lit one section early by the back-fill)",
                 used, sections, level, added);
     } catch (...) {
     }
@@ -77,17 +76,14 @@ extern "C" void __cdecl Rsxr_String7MaskBackfill(uint8_t* song, uint32_t level) 
     }
 
     const int n = int(uint32_t(e - b) / rsxrs7::kSectionSize);
-    int added = 0;
-    int used = RsxrString7_BackfillBit(b, n, level, 0x40, &added);
+    int added6 = 0, added7 = 0;
+    const int used6 = RsxrString7_BackfillBit(b, n, level, kString6Bit, &added6);
+    const int used7 = RsxrString7_BackfillBit(b, n, level, kString7Bit, &added7);
 
-    int added7 = 0;  // string 7 (the eighth string): bit 7
-
-    used += RsxrString7_BackfillBit(b, n, level, 0x80, &added7);
-    added += added7;
-
-    // Stock songs (no string-6 notes) return here: no Win32 call on their path.
-    if (used && RsxrLog_Upto(&g_logMask, 1)) {
-        Rsxr_String7LogMask(level, used, added, n);
+    // Stock songs without notes on the extra strings return here, without a Win32 call.
+    if ((used6 || used7) && RsxrLog_Upto(&g_logMask, 1)) {
+        Rsxr_String7LogMask(level, RsxrString7_SectionsWith(b, n, level, kString6Bit | kString7Bit), added6 + added7,
+                            n);
     }
 }
 
@@ -96,12 +92,12 @@ extern "C" uint8_t* __cdecl Rsxr_String7DimTarget(void* gs) {
         return nullptr;
     }
 
-    return RsxrGs_Active(static_cast<uint8_t*>(gs), 6, false);  // the native string 6 (features/strings/strings.h)
+    return RsxrGs_Active(static_cast<uint8_t*>(gs), 6, false);
 }
 
-// Not inlined into Rsxr_String7BendTarget: the emulator oracle (test_midhook_cold.py) records both stubs' calls of it.
+// Not inlined, because the emulator oracle (test_midhook_cold.py) records the calls of it.
 extern "C" __declspec(noinline) uint8_t* __cdecl Rsxr_String7BendObject(void* gs, uint32_t ghost) {
-    // N18-N21 extend the stock bound to string 6 of a native GuitarStrings' own arrays.
+    // N18-N21 extend the stock bound to string 6 of a native GuitarStrings.
     if (!gs || !g_rsxr_native_strings || !rsxrgs::IsNative(static_cast<uint8_t*>(gs))) {
         return nullptr;
     }
@@ -124,22 +120,21 @@ void RsxrString7_ResetLog() {
     _InterlockedExchange(&g_logBend, 0);
 }
 
-// C-lite (features/clite/clite.h): the string count is the guitar's build count (InstrumentInfo +0Bh), so the 7th
-// string line, the wider fret bars, the 7th peg and the edited headstock model are all decided by it: no S4
-// mark, no tuner mark, no song state, nothing to switch back. This is the whole per-frame driver of a native
-// guitar. Without the publication (`published` false: the Publish group was lost at runtime, which takes C-lite with
-// it) every guitar gets the stock six-string look. Game thread (N5).
+// C-lite. The string count is the guitar's build count (InstrumentInfo +0x0B), so the 7th string line, wider fret
+// bars, 7th peg and edited headstock model all follow from it, with no song state to switch back. Without the
+// publication every guitar gets the stock six-string look. Game thread (N5).
 namespace {
 void NativeFrame(uint8_t* guitar, uint8_t* gs, bool published) {
     uint8_t* info = Rsxr_SafeRead<uint8_t*>(gs, rsxrgs::kInfo);
     const uint8_t n = published && RsxrGs_InfoNative(info) ? Rsxr_SafeRead<uint8_t>(info, rsxr::kInfoStrings) : 0;
     const bool bass = RsxrGs_InfoNative(info) && rsxr::IsBassKind(Rsxr_SafeRead<uint8_t>(info, rsxr::kInfoKind));
     const bool want = !bass && rsxr::IsExtendedGuitar(n);
-    const bool extended = want || (bass && rsxr::IsExtendedBass(n));  // an extended bass: lower floor, edited headstock
+    const bool extended =
+        want || (bass && rsxr::IsExtendedBass(n));  // an extended bass gets a lower floor and the edited headstock
 
     const RsxrGuitarFrame frame = {guitar, gs, extended, want};
 
-    // Frets, headstock model, headstock width, peg and strings, in the order of the table (src/registry.cpp).
+    // Frets, headstock model, headstock width, peg and strings, in table order.
     for (size_t i = 0; i < kRsxrGuitarHooks.frames; ++i) {
         kRsxrGuitarHooks.frame[i](frame);
     }
@@ -153,7 +148,7 @@ extern "C" void __cdecl Rsxr_GuitarFrame(uint8_t* guitar) {
 
     uint8_t* const gs = Rsxr_SafeRead<uint8_t*>(guitar, rsxr::kGuitarStrings);
 
-    // Only a native GuitarStrings is ever touched (the publication needs native_strings, so this is no new gate).
+    // Only a native GuitarStrings is touched. The publication needs native_strings, so this is no new gate.
     if (gs && g_rsxr_native_strings && rsxrgs::IsNative(gs)) {
         NativeFrame(guitar, gs, g_rsxr_native_publish != 0);
     }
@@ -169,10 +164,9 @@ extern "C" int __cdecl Rsxr_String7PluckString(void* gs, uint32_t string, uint32
     }
 
     if (g_rsxr_native_strings && rsxrgs::IsNative(static_cast<uint8_t*>(gs))) {
-        // PL1 (chord strings 6 / 7): the pluck function's entry dispatch (GSPK), i.e. the native copy (checks the
-        // active count); asm, as it takes AL / EDX + stack arguments. (`gs` must not be an asm operand: it is the GS
-        // register, `push gs` pushed 2Bh.) Only the native copy may run: when the dispatch refuses it answers the
-        // stock trampoline, which knows only strings 0-5.
+        // PL1 plucks chord strings 6/7 through the GSPK dispatch, which runs the native copy. It is asm because it
+        // takes AL, EDX and stack arguments. `gs` must not be an asm operand, since `push gs` pushes the GS register.
+        // Only the native copy may run, because the stock trampoline knows only strings 0-5.
         const void* const strings = gs;
         const uint8_t s = uint8_t(string);
         const uintptr_t pluck = RsxrGs_Target(kGsPluck, static_cast<uint8_t*>(gs), uint32_t(uintptr_t(gs)), fret);
@@ -218,14 +212,13 @@ extern "C" void __cdecl Rsxr_GuitarStringsFreed(void* gs) {
         return;
     }
 
-    // The guitar's headstock-model slot (leak audit).
+    // The guitar's headstock-model slot, for the leak audit.
     for (size_t i = 0; i < kRsxrGuitarHooks.freed; ++i) {
         kRsxrGuitarHooks.stringsFreed[i](static_cast<const uint8_t*>(gs));
     }
 
-    // The guitar owning these strings (GuitarStrings +0) is being destroyed (0x592770 frees the guitar, then its
-    // strings): drop its fret bar and headstock-model slots so a later guitar allocated at the same address
-    // cannot inherit them and the slots are free again (leaks2).
+    // 0x592770 frees the guitar, then its strings. Drop its fret bar and headstock-model slots so a later guitar at the
+    // same address can't inherit them (leaks2).
     void* guitar = nullptr;
 
     Rsxr_SafeCopyZero(&guitar, gs, sizeof guitar);

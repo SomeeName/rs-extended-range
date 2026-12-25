@@ -15,7 +15,7 @@ struct Target {
     Seeds (*seeds)();  // built-in seeds (files from the repository are added by scripts\fuzz.ps1)
 };
 
-// Every target, in fuzz.ps1's order.
+// Every target. scripts\fuzz.ps1 lists and runs them in this order.
 extern const Target kTargets[];
 extern const size_t kTargetCount;
 

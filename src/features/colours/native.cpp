@@ -1,5 +1,4 @@
-// The native eight-column colour matrix: its layout in a ColourManager and the publication of the stock pointers
-// plus the owned extra-string colours into it.
+// The native eight-column color matrix and its publication into a ColourManager.
 #include "features/colours/state.h"
 #include "model/groups.h"
 #include "model/stringcolour.h"
@@ -31,9 +30,8 @@ uint32_t NativeUV(uint32_t mode, uint32_t state, uint32_t slot) {
     return rsxrcolour::kUV + 4 * ((mode * kStates + state) * kWidth + slot);
 }
 
-// CONFIRMED RSMods GetStringColor uses the stock state*6/mode*168 layout.
-// Share the pointers, not RGB snapshots: custom colours and rainbow writes must
-// immediately reach the game and must never target another state or mode.
+// CONFIRMED: RSMods GetStringColor uses the stock state*6 and mode*168 layout. We share the pointers, not copies,
+// so RSMods' custom and rainbow colors reach the game at once and never land in another state or mode.
 void ShareStockColumns(uint8_t* mgr) {
     for (uint32_t mode = 0; mode < 2; ++mode) {
         for (uint32_t state = 0; state < kStates; ++state) {
@@ -66,8 +64,8 @@ float DimOf(const uint8_t* mgr, uint32_t mode) {
     return dim;
 }
 
-// The colour of extra string 6 + extra in `state`: string 0's for a shared state, else string 6's palette (extra 0)
-// or string 7's ([color] string7_color, extra 1), dimmed, glowing or scaled like string 0 in that state.
+// The color of extra string 6 + extra in a state. A shared state uses string 0's color. Otherwise it is the extra
+// string's palette color, dimmed, glowing or scaled like string 0 in that state.
 void ExtraColour(const uint8_t* mgr, uint32_t mode, uint32_t state, int extra, float dim, float out[3]) {
     const float* stock = rsxrcolour::GetRGB(mgr, mode, state, 0);
     const float baseline = Max(rsxrcolour::GetRGB(mgr, mode, 1, 0));
@@ -110,34 +108,32 @@ void PublishExtraRgb(uint8_t* mgr, uint32_t mode, float dim) {
             float* out = g_colour.rgb[mode][state][extra];
 
             ExtraColour(mgr, mode, state, extra, dim, out);
-            // Capacity defaults also exist for shared/unknown states; their
-            // existing indices and authored arities are not widened.
+            // Shared and unknown states also get capacity defaults, but their indices and arities stay as they are.
             UncheckedField<float*>(mgr, rsxrcolour::PtrOffset(mode, state, 6 + extra)) = out;
         }
     }
 }
 
 void PublishExtraUV(uint8_t* mgr, uint32_t mode) {
-    // Authored texture rows, never extrapolate UV or change denominators: string 6 always uses its V6 band and
-    // string 7 its V7 band, from the first publication on. Until a ramp's bands are painted they show that ramp's
-    // row 7 / 15 (the bands lie inside it).
+    // Fixed texture rows with no UV extrapolation. Strings 6 and 7 use their V6 and V7 bands from the first
+    // publication on. Until a ramp is painted the bands show its row 7 or 15, which they lie inside.
     for (uint32_t state : rsxrcolour::kBandStates) {
         UncheckedField<float>(mgr, NativeUV(mode, state, 6)) = kRsxrV6[mode];
         UncheckedField<float>(mgr, NativeUV(mode, state, 7)) = kRsxrV7[mode];
     }
 
-    // Wire UV denominator 6; scale-marker state14 is an index, not RGB.
+    // The wire UV denominator is 6. State 14, the scale marker, is an index, not RGB.
     for (uint32_t state : {11u, 14u}) {
         rsxrcolour::PutBits(mgr, NativeUV(mode, state, 6), UncheckedField<uint32_t>(mgr, NativeUV(mode, state, 0)));
         rsxrcolour::PutBits(mgr, NativeUV(mode, state, 7), UncheckedField<uint32_t>(mgr, NativeUV(mode, state, 5)));
     }
 }
 
-// Slot 4 shows slot 6 and, with [color] bass_high_c_b, slot 5 shows the stock slot 4 (SetBassLowB): every state's
-// pointer and the band states' UV. Called after ShareStockColumns, so the six-column tables RSMods reads keep the stock
-// slots 4 and 5, and the high C follows whatever colours RSMods gives a guitar's B string.
+// Slot 4 shows slot 6, and with bass_high_c_b slot 5 shows the stock slot 4. This swaps every state's pointer and
+// the band states' UV. It runs after ShareStockColumns, so RSMods' six-column tables keep the stock slots 4 and 5,
+// and the high C follows RSMods' color for a guitar's B string.
 void SwapBassLowB(uint8_t* mgr) {
-    const bool highC = g_colour.highCFromB != 0;  // [color] bass_high_c_b off: slot 5 keeps the high e's colours
+    const bool highC = g_colour.highCFromB != 0;  // when off, slot 5 keeps the high e's colors
 
     for (uint32_t mode = 0; mode < 2; ++mode) {
         for (uint32_t state = 0; state < kStates; ++state) {
@@ -174,8 +170,8 @@ void SwapBassLowB(uint8_t* mgr) {
     g_colour.swappedMgr = mgr;
 }
 
-// Only entries that still hold what the swap wrote: CONFIRMED the game's table build (0x518D30, CMBUILD) rewrites
-// slots 4 and 5 of every state it fills (0x518AF0 writes slots 0 to 5), so after it the saved values are stale.
+// Restores only entries that still hold what the swap wrote. CONFIRMED: the game's table build 0x518D30 rewrites
+// slots 4 and 5 of every state it fills, so after it the saved values are stale.
 void RestoreBassSlots(uint8_t* mgr) {
     for (uint32_t k = 0; k < 2; ++k) {
         for (uint32_t mode = 0; mode < 2; ++mode) {
@@ -201,8 +197,7 @@ bool rsxrcolour::BassSongSwap() {
     return *static_cast<volatile bool*>(&g_colour.bassSwapped);
 }
 
-// Each slot only while its entry still holds what the swap wrote (as RestoreBassSlots): an entry the game's table
-// build rewrote since is the stock one already, and the stock push read it.
+// Each slot only while its entry still holds what the swap wrote. An entry the game's build rewrote is already stock.
 bool rsxrcolour::GuitarDiagramColours(const uint8_t* mgr, uint32_t out[2]) {
     if (!mgr || !BassSongSwap() || mgr != g_colour.swappedMgr) {
         return false;
@@ -311,7 +306,7 @@ void rsxrcolour::Publish(uint8_t* mgr) {
     if (g_colour.bassSwapped && mgr == g_colour.swappedMgr) {
         RestoreBassSlots(mgr);
     }
-    g_colour.bassSwapped = false;  // another manager: its slot 4 is stock, the saved pointers belong to the old one
+    g_colour.bassSwapped = false;  // a new manager has a stock slot 4
     ShareStockColumns(mgr);
 
     for (uint32_t mode = 0; mode < 2; ++mode) {

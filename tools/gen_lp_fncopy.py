@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 import lp_addrmap as am
+from gen_fncopy import fnv1a
 from rsxrlib.patterns import hexbytes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,13 +31,6 @@ HEADERS = [
 SPEC = re.compile(r'\{"(\w+)", 0x([0-9A-F]+)u, 0x([0-9A-F]+)u, 0x([0-9A-F]+)u, (\d+), (\w+), (\d+), (\w+), (\d+)\}')
 EDIT = re.compile(r'\{0x([0-9A-F]+), (\d+), "([0-9A-F ]*)"')
 PREF = 0x400000
-
-
-def fnv(data: bytes) -> int:
-    h = 0x811C9DC5
-    for b in data:
-        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
-    return h
 
 
 def fields(img: am.Image, va: int, n: int) -> tuple[list[int], list[int]]:
@@ -109,7 +103,7 @@ def main(argv: list[str]) -> int:
                 {
                     "id": sid,
                     "va": f"{lva - lp.base + PREF:08X}",
-                    "fnv": f"{fnv(norm):08X}",
+                    "fnv": f"{fnv1a(norm):08X}",
                     "relocs": la,
                     "edits": edits,
                     "rels": rels,

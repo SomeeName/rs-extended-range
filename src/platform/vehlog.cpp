@@ -14,26 +14,25 @@ constexpr DWORD kCppException = 0xE06D7363;
 constexpr DWORD kBreakpoint = 0x80000003;
 constexpr DWORD kSingleStep = 0x80000004;
 constexpr DWORD kAccessViolation = 0xC0000005;
-// The number of exceptions logged per budget (one budget for the game's image, one for everything else).
+// Exceptions logged per budget. The game's image has its own budget.
 constexpr long kLineBudget = 40;
-// The stack dwords printed with the registers, and the most dwords that the return address scan reads.
+// Stack dwords printed with the registers, and the most the return address scan reads.
 constexpr size_t kStackDump = 12;
 constexpr size_t kStackScan = 4096;
-// The size of the return address line, and the length after which the scan adds no more entries.
+// Size of the return address line.
 constexpr int kReturnBufSize = 1400;
 constexpr int kReturnBufFill = 1300;
-// The number of hook faults that are logged; later ones are only counted.
+// Hook faults that are logged. Later ones are only counted.
 constexpr long kHookFaultsLogged = 20;
 
-// [debug] veh_log=1 (diagnostic): the first exceptions of every thread are logged by a vectored
-// handler (it runs before the frame-based handlers and their chain check), then passed on.
-volatile long g_vehLines = 0, g_vehGameLines = 0;  // own budget for faults in the game's image (the real crashes)
-DWORD g_vehTls = TLS_OUT_OF_INDEXES;               // per thread: VehLog is running (set while it probes memory)
-uintptr_t g_gameLo = 0, g_gameHi = 0;              // the game's image (SizeOfImage), set before VehLog is added
+// [debug] veh_log=1 logs the first exceptions of every thread from a vectored handler, which runs before the
+// frame-based handlers, and passes them on.
+volatile long g_vehLines = 0, g_vehGameLines = 0;  // own budget for faults in the game's image
+DWORD g_vehTls = TLS_OUT_OF_INDEXES;               // set while VehLog probes memory
+uintptr_t g_gameLo = 0, g_gameHi = 0;              // set before VehLog is added
 
-// The dwords of this thread's stack from esp up to its base (0: esp is not on it), at most `cap`. A vectored handler
-// sees its own faults before its __except does, so VehLog never reads past the stack (it used to read 16 KB above
-// esp, faulted at the stack top and recursed).
+// This thread's stack dwords from esp up to its base, at most `cap`, or 0 when esp is not on it. Reading past the
+// stack once faulted at the stack top and recursed.
 size_t StackDwords(uintptr_t esp, size_t cap) {
     const NT_TIB* tib = reinterpret_cast<const NT_TIB*>(NtCurrentTeb());
     const uintptr_t lo = reinterpret_cast<uintptr_t>(tib->StackLimit), hi = reinterpret_cast<uintptr_t>(tib->StackBase);
@@ -60,7 +59,7 @@ LONG CALLBACK VehLog(EXCEPTION_POINTERS* ep) {
 
     if (g_vehTls == TLS_OUT_OF_INDEXES || TlsGetValue(g_vehTls)) {
         SetLastError(lastError);
-        return EXCEPTION_CONTINUE_SEARCH;  // a fault of VehLog's own probes: its __except handles it, no recursion
+        return EXCEPTION_CONTINUE_SEARCH;  // a fault of VehLog's own probes, its __except handles it
     }
 
     TlsSetValue(g_vehTls, reinterpret_cast<void*>(1));
@@ -104,8 +103,8 @@ LONG VehLogBody(EXCEPTION_POINTERS* ep) {
             st[6], st[7], st[8], st[9], st[10], st[11]);
 
     if (code == kAccessViolation) {
-        // Stack walk by scan: every dword above ESP that points just behind a call instruction (E8 rel32,
-        // FF /2 with a 2, 3 or 6 byte operand) in an executable module: the return addresses, as module+offset.
+        // Stack walk by scan. Every dword above ESP that points just behind an E8 or FF /2 call in an executable
+        // module is a return address, printed as module+offset.
         char buf[kReturnBufSize];
         int n = 0;
         const uintptr_t self = reinterpret_cast<uintptr_t>(&__ImageBase);
@@ -126,7 +125,7 @@ LONG VehLogBody(EXCEPTION_POINTERS* ep) {
                 bool call = false;
 
                 if (v - reinterpret_cast<uintptr_t>(m) < 0x1000) {
-                    continue;  // the PE header page: no call before it (and p[-6] could leave the image)
+                    continue;  // the PE header page, no call before it
                 }
 
                 __try {

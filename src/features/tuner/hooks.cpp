@@ -5,6 +5,7 @@
 #include "features/tuner/tuner.h"
 #include "model/instrument.h"
 #include "model/manifest.h"
+#include "platform/build.h"
 #include "platform/log.h"
 #include "platform/safecopy.h"
 #include "platform/seh.h"
@@ -14,8 +15,7 @@
 #include <intrin.h>
 #include <iterator>
 
-// The tuner's shared hooks (TK, TS, W, AT): the manifest key per offset array, the native 8-slot session hand-off
-// (hooks_session.cpp), the wrong-instrument threshold and [debug] tuner_autotune. Game thread only.
+// Shared tuner hooks TK, TS, W and AT. Game thread only.
 
 extern "C" {
 __declspec(dllexport) uintptr_t g_rsxr_tuner_auto = 0;
@@ -24,7 +24,7 @@ __declspec(dllexport) uintptr_t g_rsxr_tuner_mgr = 0;
 __declspec(dllexport) uintptr_t g_rsxr_lowrange = 0;
 __declspec(dllexport) RsxrWrongEnt g_rsxr_wrong_tab[4] = {};
 __declspec(dllexport) float g_rsxr_wrong_thr = float(rsxrtuner::kStockWrongThreshold);
-__declspec(dllexport) uintptr_t g_rsxr_wrong_const = 0;  // X_WTHR: the address of the game's threshold (34.0)
+__declspec(dllexport) uintptr_t g_rsxr_wrong_const = 0;  // X_WTHR, address of the game's 34.0
 __declspec(dllexport) uintptr_t g_rsxr_fn_getdet = 0;
 }
 
@@ -63,10 +63,10 @@ __declspec(noinline) void Log(const char* fmt, ...) {
 }
 }  // namespace
 
-// ---- the manifest key reader: ReadKey over model/manifest.h. tools/tests/test_manifest_readkey.py compiles
-// model/manifest.h and this part (from here to the end marker) on its own.
+// ---- manifest key reader. tools/tests/test_manifest_readkey.py compiles this part, up to the end marker,
+// on its own.
 namespace {
-// holder = the address of the target tuning's JSON object.
+// holder is the address of the target tuning's JSON object.
 bool ReadKey(void* holder, int* t6, double* raw, const char* key = kKey) {
     void* obj = nullptr;
 
@@ -89,7 +89,7 @@ bool SessionAlive(const uint8_t* session) {
         return false;
     }
 
-    constexpr uint32_t kMgrSessions = 0x10, kMgrSlots = 4;  // the tuner manager's session per player slot
+    constexpr uint32_t kMgrSessions = 0x10, kMgrSlots = 4;  // session of each player slot
 
     for (uint32_t i = 0; i < kMgrSlots; ++i) {
         if (UncheckedField<uint8_t*>(mgr, kMgrSessions + i * 4) == session) {
@@ -106,7 +106,7 @@ bool RsxrTuner_KeyFor(const int* offs, Key* out) {
 
     const Key* k = offs ? g_state.keys.Find(offs) : nullptr;
     if (!k) {
-        return false;
+        return offs && rsxrtuner::SessionKey(offs, out);
     }
 
     *out = *k;
@@ -151,8 +151,8 @@ extern "C" void __cdecl Rsxr_TunerKey(int* offs, void* holder) {
     } else if (int b = 0; ReadKey(holder, &b, &raw7, rsxrtn::kKeyBass4)) {
         k.bass = ReadKey(holder, &b, &raw7, rsxrtn::kKeyBass5) ? 6 : 5;
     }
-    // The tuner shows the low B before the song setup decides it (bass hooks): without this the first extended-bass
-    // tuner kept slot 4 green and the next guitar's tuner kept the last bass song's grey B string.
+    // The tuner shows the low B before song setup decides it. Without this the first extended-bass tuner kept slot 4
+    // green, and the next guitar tuner kept the last bass song's grey B string.
     const uint32_t now = GetTickCount();
 
     rsxrcolour::SetBassLowB(rsxrtuner::BassLowB(k.bass != 0, g_state.guitarKeySeen, now - g_state.guitarKeyTick));
@@ -191,14 +191,14 @@ extern "C" void __cdecl Rsxr_TunerApply(uint8_t* session, const int* offs) {
         PublishedTarget(session, &n, extra);
     }
     if (!k && n <= 6) {
-        return;  // not read by TK and nothing published: keep the state
+        return;  // TK read nothing and nothing was published, keep the state
     }
 
     RsxrTuner8_Apply(session, offs, n, extra, k ? k->bass : 0);
 }
 
-// W: called inside pushad with the tuner's x87 stack live (ST0 = the mean). Integer and SSE only
-// (a float assignment compiles to movss; no CRT, no logging, no exception frame).
+// W runs inside pushad with the x87 stack live and ST0 = the mean. Integer and SSE code only, so no CRT,
+// no logging and no exception frame.
 extern "C" void __cdecl Rsxr_WrongThreshold(uint8_t* session) {
     int thr = rsxrtuner::kStockWrongThreshold;
 
@@ -211,12 +211,9 @@ extern "C" void __cdecl Rsxr_WrongThreshold(uint8_t* session) {
     g_rsxr_wrong_thr = static_cast<float>(thr);
 }
 
-// W - `fcomp dword [1224C6Ch]` (34.0, its address from ref site X_WTHR) of UI_PlayerTuner_CheckWrongInstrument
-// 0x5B2DDE, ST0 = the mean of ten detected notes, ESI = session. Full mode: it reads and edits the x87 stack. With
-// [tuner] lowrange=1 and a tuner state the session's threshold decides: the replayed fcomp only yields the order of ST0
-// against that constant k and pops it, so ST0 becomes k - 1, k or k + 1 by the exact order of the mean against the
-// session's threshold (CompareSt0; exact for any |k| below 2^24). A NaN stays and compares unordered, as with any
-// threshold. Otherwise the stock replay.
+// W hooks the `fcomp dword [0x1224C6C]` (34.0) at 0x5B2DDE in UI_PlayerTuner_CheckWrongInstrument.
+// ST0 = mean of ten detected notes, ESI = session. The replayed fcomp only orders ST0 against the constant k, so we
+// set ST0 to k - 1, k or k + 1 by how the mean compares to the session's threshold. A NaN stays unordered.
 extern "C" void __cdecl Rsxr_Mid_W(RsxrMid::Context& c) {
     if (!g_rsxr_lowrange || !g_rsxr_tuner_any || !g_rsxr_wrong_const) {
         return;
@@ -232,11 +229,9 @@ extern "C" void __cdecl Rsxr_Mid_W(RsxrMid::Context& c) {
     }
 }
 
-// GT (0x5B2AD5 in UI_PlayerTuner_GetTolerance 0x5B2A80, `mov eax,[eax*4+guitar base]`, EAX = [ebp+10h] = string): the
-// guitar base table has six entries, so strings 6 / 7 read the bass table behind it (28 / 33) and the tuner's window
-// for a standard 7th / 8th string grew with that false distance (issue #512). The callback does the read itself
-// (strings 0..5: the game's table values, model/tuning.h) and resumes after it: strings 6 / 7 take their own standard
-// open note.
+// GT hooks 0x5B2AD5 in UI_PlayerTuner_GetTolerance, a read of the guitar base table with EAX = string.
+// The table has six entries, so strings 6 and 7 read bass notes behind it and got a too wide window (issue #512).
+// We do the read ourselves and give strings 6 and 7 their standard open note.
 extern "C" {
 __declspec(dllexport) uintptr_t g_rsxr_resume_GT = 0;
 }
@@ -246,15 +241,76 @@ extern "C" void __cdecl Rsxr_Mid_GT(RsxrMid::Context& c) {
     c.jump = uint32_t(g_rsxr_resume_GT);
 }
 
-// TE1 / TE2 (issue #510): the stock "tuner needed" compares, `cmp a,b; jnz <differs>` at the end of each
-// string0..5 iteration ([ebp-20h] = the string). On string 5 the extra strings (RsxrString4..7) of the target are
-// compared too, so a song that differs from the last tuning only on its 7th / 8th string still brings up the tuner.
-// (A bass chart's extra strings are string4 / string5 themselves; its RsxrString4 / 5 markers hold the same values.)
-//  - TE1 0x5B6EB3 in 0x5B6DA0 (Play_Tuner_IsNeeded and the tuner menus): [ebp-28h] vs EAX, EBX = the target tuning,
-//    EDI = the profile's current tuning.
-//  - TE2 0x5B69F6 in 0x5B68F0 (0x5B7350, "retune needed"): EDI vs EAX (and the next `mov eax,[ebp-20h]`), [ebp+0Ch] =
-//  the song's tuning, EBX = the
-//    profile's current tuning.
+// ---- Emulated Bass ----
+// Emulated Bass is the profile property GuitarSimulated. The game combines it with the player's instrument class.
+bool rsxrtuner::EmulatesBass(uint32_t player) {
+    // 0x861F50, the same on both builds. Returns whether the property exists.
+    using ProfileFlagFn = uint8_t(__cdecl*)(uint32_t player, const char* name, uint8_t* value);
+
+    const uintptr_t read = Rsxr_GameVA(uint32_t(g_state.profileFlag));
+
+    if (!read) {
+        return false;
+    }
+
+    __try {
+        uint8_t value = 0;
+
+        return reinterpret_cast<ProfileFlagFn>(read)(player, "GuitarSimulated", &value) && value;
+    } __except (Rsxr_FaultFilter(GetExceptionCode())) {
+        return false;
+    }
+}
+
+namespace {
+// 0x594190. Returns 1 for a guitar and 2 for a bass. The player is a stack argument on September 2022 and in ECX on
+// Learn & Play.
+bool OnBassPath(uint32_t player) {
+    using StackFn = int(__cdecl*)(uint32_t player);
+    using RegisterFn = int(__fastcall*)(uint32_t player);
+
+    const uintptr_t read = Rsxr_GameVA(uint32_t(g_state.guitarClass));
+
+    if (!read) {
+        return false;
+    }
+
+    __try {
+        const int kind = RsxrBuild_Current() == RsxrBuild::LearnAndPlay ? reinterpret_cast<RegisterFn>(read)(player)
+                                                                        : reinterpret_cast<StackFn>(read)(player);
+
+        return rsxr::IsBassKind(kind);
+    } __except (Rsxr_FaultFilter(GetExceptionCode())) {
+        return false;
+    }
+}
+}  // namespace
+
+bool rsxrtuner::AllBassesEmulated() {
+    constexpr uint32_t kPlayers = 2;
+    bool any = false;
+
+    for (uint32_t player = 0; player < kPlayers; ++player) {
+        if (!OnBassPath(player)) {
+            continue;
+        }
+        if (!EmulatesBass(player)) {
+            return false;
+        }
+
+        any = true;
+    }
+
+    return any;
+}
+
+// TE1 and TE2 hook the end of each string step in the stock "tuner needed" checks, issue #510. [ebp-0x20] holds the
+// string. On string 5 we also compare the extra keys, so a song that differs only on its 7th or 8th string still
+// brings up the tuner.
+//  - TE1 0x5B6EB3 in 0x5B6DA0 compares [ebp-0x28] with EAX. EBX = target tuning, EDI = profile tuning.
+//  - TE2 0x5B69F6 in 0x5B68F0 compares EDI with EAX. [ebp+0xC] = song tuning, EBX = profile tuning of player 0.
+// In Emulated Bass the tuner doesn't ask for an extended bass's low B and high C, so they don't count. TE1 can't tell
+// its player, so they count while any player on the bass path has a real bass.
 extern "C" {
 __declspec(dllexport) uintptr_t g_rsxr_resume_TE1 = 0, g_rsxr_target_TE1 = 0;
 __declspec(dllexport) uintptr_t g_rsxr_resume_TE2 = 0, g_rsxr_target_TE2 = 0;
@@ -270,13 +326,23 @@ void ReadExtras(void* obj, rsxrtuner::ExtraKey out[4]) {
     }
 }
 
-bool ExtrasDiffer(void* target, void* profile) {
+// Whether the target asks for a retune at this string. equal is the game's own compare.
+bool StringDiffers(int string, bool equal, void* target, void* profile, bool (*emulated)()) {
+    if (string < rsxr::kStockBassStrings) {
+        return !equal;
+    }
+
     rsxrtuner::ExtraKey t[4], p[4];
 
     ReadExtras(target, t);
 
-    if (!t[0].has && !t[1].has && !t[2].has && !t[3].has) {
-        return false;
+    if ((t[0].has || t[1].has) && emulated()) {
+        t[0] = t[1] = rsxrtuner::ExtraKey{};
+        equal = true;
+    }
+
+    if (string < 5 || !equal || (!t[0].has && !t[1].has && !t[2].has && !t[3].has)) {
+        return !equal;
     }
 
     ReadExtras(profile, p);
@@ -284,24 +350,31 @@ bool ExtrasDiffer(void* target, void* profile) {
     return rsxrtuner::ExtrasDiffer(t, p);
 }
 
-void TuneCompare(RsxrMid::Context& c, bool equal, void* target, void* profile, uintptr_t resume, uintptr_t differs) {
-    const bool last = *RsxrMid::Ptr<const int>(c.ebp - 0x20) == 5;
+void TuneCompare(RsxrMid::Context& c, bool equal, void* target, void* profile, bool (*emulated)(), uintptr_t resume,
+                 uintptr_t differs) {
+    const RsxrMid::GameFcw fcw(c);  // the JSON and profile reads run game code
+    const int string = *RsxrMid::Ptr<const int>(c.ebp - 0x20);
 
-    c.jump = uint32_t(!equal || (last && ExtrasDiffer(target, profile)) ? differs : resume);
+    c.jump = uint32_t(StringDiffers(string, equal, target, profile, emulated) ? differs : resume);
+}
+
+bool FirstPlayerEmulated() {
+    return rsxrtuner::EmulatesBass(0);
 }
 }  // namespace
 
 extern "C" void __cdecl Rsxr_Mid_TE1(RsxrMid::Context& c) {
     const bool equal = *RsxrMid::Ptr<const uint32_t>(c.ebp - 0x28) == c.eax;
 
-    TuneCompare(c, equal, RsxrMid::Ptr(c.ebx), RsxrMid::Ptr(c.edi), g_rsxr_resume_TE1, g_rsxr_target_TE1);
+    TuneCompare(c, equal, RsxrMid::Ptr(c.ebx), RsxrMid::Ptr(c.edi), &rsxrtuner::AllBassesEmulated, g_rsxr_resume_TE1,
+                g_rsxr_target_TE1);
 }
 
 extern "C" void __cdecl Rsxr_Mid_TE2(RsxrMid::Context& c) {
     const bool equal = c.edi == c.eax;
     void* song = *RsxrMid::Ptr<void* const>(c.ebp + 0xC);
 
-    TuneCompare(c, equal, song, RsxrMid::Ptr(c.ebx), g_rsxr_resume_TE2, g_rsxr_target_TE2);
+    TuneCompare(c, equal, song, RsxrMid::Ptr(c.ebx), &FirstPlayerEmulated, g_rsxr_resume_TE2, g_rsxr_target_TE2);
     c.eax = *RsxrMid::Ptr<const uint32_t>(c.ebp - 0x20);  // the displaced `mov eax,[ebp-20h]`
 }
 
@@ -316,8 +389,8 @@ void* GetDetector(uint32_t id) {
     }
 }
 
-// Lowest-open policy (detector +11F8h = string0 + 40 from SetTuning): lowered to the session's lowest
-// open note, never raised. Only a guitar detector linked to its matcher (as Rsxr_OnSongTuning checks).
+// Lowers the detector's lowest open note (+0x11F8) to the session's lowest, and never raises it. Only for a detector
+// that is linked to its matcher, and on a bass only with extra strings.
 void LowerDetectorTo(const uint8_t* session, int low) {
     uint8_t* det = static_cast<uint8_t*>(GetDetector(Rsxr_SafeRead<uint32_t>(session, rsxrtu::kDetectorId)));
     if (!det) {
@@ -329,7 +402,8 @@ void LowerDetectorTo(const uint8_t* session, int low) {
     if (!matcher || UncheckedField<uint8_t*>(matcher, rsxr::kMatcherDetector) != det) {
         return;
     }
-    if (rsxr::IsBassKind(UncheckedField<int>(det, rsxr::kDetInstrument))) {
+    if (rsxr::IsBassKind(UncheckedField<int>(det, rsxr::kDetInstrument)) &&
+        rsxrtuner::Count(session) <= rsxr::kStockBassStrings) {
         return;
     }
 
@@ -344,8 +418,8 @@ void LowerDetectorTo(const uint8_t* session, int low) {
     RsxrPitch_DetFloor(det, 0);
 }
 
-// [neck] native_tuner, no manifest key: a count feat/publish published on the session's guitar
-// (InstrumentInfo +0Bh 7 / 8) with the 7th / 8th offsets of the detector's tuning8 tail (pitch8).
+// native_tuner without a manifest key. Uses a string count of 7 or 8 published on the session's guitar and the
+// extra offsets from the detector's tuning8 tail.
 void PublishedTarget(const uint8_t* session, int* n, int extra[2]) {
     __try {
         const int published = int(RsxrTuner8_GuitarCount(session));
@@ -374,6 +448,14 @@ extern "C" void RsxrTuner_LowerDetectorTo(const uint8_t* session, int lowestOpen
 
 void RsxrTuner_Refresh() {
     UpdateAny();
+}
+
+void rsxrtuner::ForgetAutotune(const uint8_t* session) {
+    for (Auto& a : g_state.autos) {
+        if (a.session == session) {
+            a = Auto{};
+        }
+    }
 }
 
 extern "C" uint32_t __cdecl Rsxr_TunerAutotune(uint8_t* session) {
@@ -409,7 +491,7 @@ extern "C" uint32_t __cdecl Rsxr_TunerAutotune(uint8_t* session) {
         return 1;
     }
 
-    // The session's first query (or autotune was switched on during it): its interval starts now.
+    // First query of the session, or autotune was turned on during it. The interval starts now.
     if (free && session) {
         *free = rsxrtuner::Auto{session, GetTickCount(), UncheckedField<int>(session, rsxrtu::kCur)};
         Log("tuner: [debug] tuner_autotune=%u: session %p string %d reports tuned in %u s", unsigned(g_rsxr_tuner_auto),
@@ -422,29 +504,31 @@ extern "C" uint32_t __cdecl Rsxr_TunerAutotune(uint8_t* session) {
 void RsxrTuner_Stats(RsxrTunerStats* out) {
     RsxrTunerStats st{};
 
-    for (const RsxrWrongEnt& w : g_rsxr_wrong_tab) {  // the live native sessions (UpdateAny), a snapshot for display
+    for (const RsxrWrongEnt& w : g_rsxr_wrong_tab) {  // snapshot of the live native sessions
         if (w.session) {
             ++st.sessions;
         }
     }
 
-    st.any = g_rsxr_tuner_any != 0;
+    st.any = st.sessions || g_rsxr_tuner_auto;
     *out = st;
 }
 
 // ---- mid-hooks ----
 using rsxrtuner::Dword;
 
-// TK - entry of Play_Tuning_ReadStringOffsets 0x5B8480 (ECX = int[6] out, [esp+4] = the holder of the
-// target tuning JSON). The native tuner session and the tuning names (TN) need the key per array.
+// TK hooks 0x5B8480, Play_Tuning_ReadStringOffsets. ECX = int[6] out, [esp+4] = holder of the tuning JSON.
+// The native session and TN need the keys per array.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_TK(RsxrMid::Context& c) {
-    const RsxrMid::GameFcw fcw(c);  // game code runs below: the game's x87 control word
+    const RsxrMid::GameFcw fcw(c);  // game code runs below, so use the game's x87 control word
 
     Rsxr_TunerKey(reinterpret_cast<int*>(c.ecx), reinterpret_cast<void*>(Dword(c.esp + 4)));
 }
 
-// TS - entry of Play_TunerSession_ApplyTuning 0x5AF200 ([esp+4] = session, EDI = the offsets).
+// TS hooks 0x5AF200, Play_TunerSession_ApplyTuning. [esp+4] = session, EDI = offsets.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_TS(RsxrMid::Context& c) {
+    const RsxrMid::GameFcw fcw(c);  // the profile read runs game code
+
     Rsxr_TunerApply(reinterpret_cast<uint8_t*>(Dword(c.esp + 4)), reinterpret_cast<const int*>(c.edi));
 }
 
@@ -458,6 +542,9 @@ void RsxrTuner_Configure() {
                 ? "7-string tuner: wrong-instrument threshold and detector lowest open follow the lowest string"
                 : "stock (wrong-instrument threshold 34)");
     g_rsxr_tuner_auto = static_cast<uintptr_t>(c.tunerAutotune);
+    // The game build isn't known yet, so these stay September 2022 addresses until they are used.
+    g_state.profileFlag = 0x861F50;
+    g_state.guitarClass = 0x594190;
     ResetAll();
     RsxrLog("config: [debug] tuner_autotune=%d%s", c.tunerAutotune,
             c.tunerAutotune ? " s (TEST DRIVING: strings report tuned by themselves)" : " (off)");

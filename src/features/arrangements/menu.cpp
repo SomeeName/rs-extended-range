@@ -1,4 +1,4 @@
-// Helpers shared by the arrangement menu hooks (menu.h).
+// Helpers shared by the arrangement menu hooks.
 #include "features/arrangements/menu.h"
 #include "model/gamestring.h"
 #include "platform/log.h"
@@ -10,7 +10,7 @@ using RsxrMid::Dword;
 
 namespace rsxrmenu {
 namespace {
-constexpr RsxrVA kRecordDtor{0x4ED6A0};  // a record's destructor (thiscall, no arguments)
+constexpr RsxrVA kRecordDtor{0x4ED6A0};  // thiscall
 }  // namespace
 
 uint32_t& Field(uint32_t address) {
@@ -21,7 +21,7 @@ uint32_t RecordCount(uint32_t vector) {
     const uint32_t begin = Dword(vector);
     const uint32_t end = Dword(vector + 4);
 
-    return end > begin ? (end - begin) / kRecordSize : 0;  // a torn or garbage vector counts as empty
+    return end > begin ? (end - begin) / kRecordSize : 0;  // a torn vector counts as empty
 }
 
 void ClearRecords(uint32_t vector) {
@@ -37,7 +37,6 @@ void ClearRecords(uint32_t vector) {
 }
 
 namespace {
-// Calls the node's reference method at vtable `offset`, or nothing for a null node.
 void RefOp(uint32_t node, uint32_t offset) {
     using Method = void(__thiscall*)(uint32_t);
 
@@ -55,8 +54,7 @@ void Release(uint32_t node) {
     RefOp(node, 4);
 }
 
-// The game's string (read by 0x87C180): +0 data (the inline buffer itself while +14h == this + 10h), +10h end,
-// +14h capacity end.
+// The game's string (read by 0x87C180): +0 data, inline while +0x14 == this + 0x10. +0x10 end, +0x14 capacity end.
 void ReadString(uint32_t address, char* out, uint32_t n) {
     rsxr::ReadGameString(reinterpret_cast<const void*>(uintptr_t(address)), out, n);
 }

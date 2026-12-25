@@ -1,4 +1,4 @@
-// model/objtable.h: the per-object side table the features keep their state in (pitch, songend, string7, frets, tuner).
+// The per-object side table that features keep their state in.
 #include "model/objtable.h"
 #include "test.h"
 
@@ -16,16 +16,15 @@ int Live(const Table& t) {
 }
 }  // namespace
 
-// Catches: a lookup that matches a free entry, or an insert that adds a second entry for a known key.
 TEST(model_objtable_find_put_replace) {
     Table t;
     int a = 0, b = 0;
 
     CHECK(!t.Find(&a));
-    CHECK(!t.Find(nullptr));  // never a free entry
+    CHECK(!t.Find(nullptr));
     CHECK_EQ(t.Put(&a, 1), 1);
     CHECK_EQ(t.Put(&b, 2), 2);
-    CHECK_EQ(t.Put(&a, 3), 3);  // replaced in place
+    CHECK_EQ(t.Put(&a, 3), 3);
     CHECK_EQ(*t.Find(&a), 3);
     CHECK_EQ(*t.Find(&b), 2);
     CHECK_EQ(Live(t), 2);
@@ -33,12 +32,12 @@ TEST(model_objtable_find_put_replace) {
     CHECK_EQ(*t.Find(&b), 4);
 }
 
-// Catches: Put(Key{}) writing into a free entry (or evicting one) although Key{} marks a free entry.
+// Key{} marks a free entry, so Put(Key{}) must not store it or evict anything.
 TEST(model_objtable_put_free_key_rejected) {
     Table t;
     int k[4] = {};
 
-    CHECK_EQ(t.Put(nullptr, 7), 7);  // returned, not stored
+    CHECK_EQ(t.Put(nullptr, 7), 7);
     CHECK_EQ(Live(t), 0);
 
     for (const Table::Entry& e : t) {
@@ -49,14 +48,14 @@ TEST(model_objtable_put_free_key_rejected) {
         t.Put(&k[i], i + 1);
     }
 
-    t.Put(nullptr, 9);  // a full table evicts nothing for Key{}
+    t.Put(nullptr, 9);
 
     for (int i = 0; i < 4; ++i) {
         CHECK_EQ(*t.Find(&k[i]), i + 1);
     }
 }
 
-// Catches: an erase that leaves the value behind, or a freed entry not reused before an eviction.
+// Erase clears the value, and a freed entry is reused before any eviction.
 TEST(model_objtable_erase_and_clear) {
     Table t;
     int k[5] = {};
@@ -66,10 +65,10 @@ TEST(model_objtable_erase_and_clear) {
     }
 
     t.Erase(&k[1]);
-    t.Erase(nullptr);  // no effect
+    t.Erase(nullptr);
     CHECK(!t.Find(&k[1]));
     CHECK_EQ(Live(t), 3);
-    t.Put(&k[4], 14);  // takes the freed entry: nothing evicted
+    t.Put(&k[4], 14);  // takes the freed entry and evicts nothing
     CHECK_EQ(*t.Find(&k[0]), 10);
     CHECK_EQ(*t.Find(&k[2]), 12);
     CHECK_EQ(*t.Find(&k[3]), 13);
@@ -82,7 +81,7 @@ TEST(model_objtable_erase_and_clear) {
     }
 }
 
-// Catches: a full table that always evicts entry 0 (co-op: the second player's insert evicted the first player's).
+// A full table evicts the oldest entry, not always entry 0. In co-op the second player evicted the first.
 TEST(model_objtable_full_table_evicts_in_turn) {
     Table t;
     int k[8] = {};

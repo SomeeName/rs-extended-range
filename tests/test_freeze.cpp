@@ -39,7 +39,7 @@ struct Probe {
     LONG before, after;
 };
 
-void Watch(void* p) {  // inside the freeze: no allocation, no logging
+void Watch(void* p) {  // inside the freeze, so no allocation and no logging
     Probe& pr = *static_cast<Probe*>(p);
 
     pr.before = g_spin;
@@ -50,7 +50,7 @@ void Watch(void* p) {  // inside the freeze: no allocation, no logging
     pr.after = g_spin;
 }
 
-// A thread parked in executable memory: 90 90 EB FE (nop, nop, jmp $) - its EIP stays at code + 2.
+// A thread parked in executable memory on 90 90 EB FE (nop, nop, jmp $). Its EIP stays at code + 2.
 struct Parked {
     uint8_t* code = nullptr;
     HANDLE h = nullptr;
@@ -72,8 +72,8 @@ struct Parked {
             return;
         }
 
-        // Thread creation does not mean its entry point has run. Observe the actual loop EIP,
-        // always resuming before checking/reporting, so startup under load cannot fake readiness.
+        // A created thread may not have reached its entry yet. Observe the actual loop EIP, resuming before each check,
+        // so startup under load cannot fake readiness.
         const ULONGLONG deadline = GetTickCount64() + 5000;
 
         do {
@@ -95,13 +95,13 @@ struct Parked {
                 return;
             }
 
-            Sleep(1);  // bounded condition wait, not a readiness assumption
+            Sleep(1);
         } while (GetTickCount64() < deadline);
     }
 
     ~Parked() {
         if (h) {
-            TerminateThread(h, 0);  // test only: the loop never returns
+            TerminateThread(h, 0);  // the loop never returns
             rsxrtest::Join(h, 2000);
         }
 
@@ -179,12 +179,11 @@ TIMING_TEST(freeze_stops_every_other_thread_while_fn_runs) {
     RsxrFreezeStats st;
 
     CHECK(Rsxr_RunFrozen(nullptr, 0, &Watch, &pr, &st));
-    CHECK_EQ(pr.before, pr.after);  // the counter did not move for 20 ms
+    CHECK_EQ(pr.before, pr.after);
     CHECK(st.threads >= 1);
     CHECK_EQ(st.retries, 0u);
     CHECK(st.frozenMs >= 15.0);
-    // Ask for a new increment after the freeze, then wait for its acknowledgement. A fixed sleep
-    // can expire before the resumed counter gets scheduled, even when ResumeThread worked.
+    // Wait for an acknowledged increment after the freeze. A fixed sleep can expire before the resumed thread runs.
     InterlockedExchange(&g_progressRequested, 1);
     CHECK_EQ(WaitForSingleObject(progress, 5000), WAIT_OBJECT_0);
     stopCounter();
@@ -198,12 +197,12 @@ TIMING_TEST(freeze_times_out_without_calling_fn_while_a_thread_stands_inside_a_r
     }
 
     const uintptr_t c = reinterpret_cast<uintptr_t>(p.code);
-    RsxrRange inside[2] = {{c + 0x100, c + 0x108}, {c, c + 4}};  // the loop at c + 2 is interior to range 1
+    RsxrRange inside[2] = {{c + 0x100, c + 0x108}, {c, c + 4}};  // the loop at c + 2 is inside range 1
     int calls = 0;
     RsxrFreezeStats st;
 
-    // A zero deadline makes the first conflict exhaust the budget deterministically. With a 50 ms
-    // budget, descheduling during the first attempt can legitimately leave only one conflict.
+    // A zero deadline makes the first conflict exhaust the budget. With 50 ms, descheduling during the first attempt
+    // can leave only one conflict.
     CHECK(!Rsxr_RunFrozen(inside, 2, [](void* n) { ++*static_cast<int*>(n); }, &calls, &st, 0));
     CHECK_EQ(calls, 0);
     CHECK(st.timedOut);
@@ -215,7 +214,7 @@ TIMING_TEST(freeze_times_out_without_calling_fn_while_a_thread_stands_inside_a_r
 
     Rsxr_FreezeDescribe(st, line, sizeof line);
     CHECK(std::strstr(line, "DEADLINE") != nullptr);
-    // A thread exactly at the start of a range has not fetched it yet: not a conflict.
+    // A thread exactly at the start of a range has not fetched it yet, so it is no conflict.
     RsxrRange atStart{c + 2, c + 4};
 
     CHECK(Rsxr_RunFrozen(&atStart, 1, [](void* n) { ++*static_cast<int*>(n); }, &calls, &st, 50));
@@ -224,7 +223,7 @@ TIMING_TEST(freeze_times_out_without_calling_fn_while_a_thread_stands_inside_a_r
 }
 
 TIMING_TEST(freeze_patch_round_writes_and_rolls_back_under_one_freeze) {
-    // The isolate policy with ranges: a failing write restores the round inside the same freeze.
+    // With ranges, a failing write restores the round inside the same freeze.
     static uint8_t buf[3][8];
 
     std::memset(buf, 0x11, sizeof buf);
@@ -280,23 +279,22 @@ TIMING_TEST(freeze_patch_round_writes_and_rolls_back_under_one_freeze) {
     std::vector<size_t> written;
 
     CHECK(Rsxr_PatchIsolated(kRsxrGroups, ops, written) == RsxrPatchResult::Ok);
-    CHECK_EQ(written.size(), size_t(1));  // B's group disabled, round 2 wrote A only
+    CHECK_EQ(written.size(), size_t(1));  // B's group is disabled, round 2 wrote A only
     CHECK_EQ(buf[0][0], 0x22);
     CHECK_EQ(buf[1][0], 0x11);
-    CHECK_EQ(x.restored, 1);  // A undone in round 1
+    CHECK_EQ(x.restored, 1);
     int freezes = 0;
 
     for (const auto& l : x.log) {
         freezes += l.rfind("freeze: ", 0) == 0;
     }
 
-    CHECK_EQ(freezes, 2);  // one freeze per round, logged after it
+    CHECK_EQ(freezes, 2);
     Rsxr_ResetFeatureFailures();
 }
 
-// ---- bounded thread control (startup hang, smoke frame-2: GetThreadContext blocked inside WoW64) ----------
-// The hooks below stand in for SuspendThread / GetThreadContext on the freeze's reader thread. WowLike
-// reproduces the WoW64 behaviour that hung the game: the call only returns once the target thread has run
+// Bounded thread control. The smoke test hung at startup because GetThreadContext blocked inside WoW64. These hooks
+// stand in for SuspendThread and GetThreadContext on the reader thread. WowLike only returns once the target has run
 // again, which it cannot while the freeze holds it suspended.
 namespace {
 struct Spinner {
@@ -325,7 +323,7 @@ struct Spinner {
         }
     }
 
-    bool Moves() const {  // makes progress within 2 s
+    bool Moves() const {
         const LONG c0 = count;
 
         for (int i = 0; i < 2000; ++i) {
@@ -339,7 +337,7 @@ struct Spinner {
         return false;
     }
 
-    DWORD SuspendCount() const {  // our own suspend/resume pair: the previous count
+    DWORD SuspendCount() const {
         const DWORD prev = SuspendThread(h);
 
         ResumeThread(h);
@@ -365,7 +363,7 @@ int WowLikeContext(void* h, unsigned long tid, void* c) {
         const LONG c0 = g_victim->count;
 
         for (int i = 0; i < 10000 && g_victim->count == c0; ++i) {
-            Sleep(1);  // until the victim has run
+            Sleep(1);
         }
     }
 
@@ -380,7 +378,7 @@ int WedgedContext(void* h, unsigned long tid, void* c) {
     return GetThreadContext(static_cast<HANDLE>(h), static_cast<CONTEXT*>(c));
 }
 
-// Stalls once until the coordinator abandons the attempt (resumes everything), however long the victim alone runs.
+// Stalls once until the coordinator abandons the attempt and resumes everything.
 int OnceWedgedContext(void* h, unsigned long tid, void* c) {
     if (g_victim && tid == g_victim->tid && InterlockedCompareExchange(&g_hookStalls, 0, 0) > 0) {
         InterlockedDecrement(&g_hookStalls);
@@ -414,8 +412,8 @@ void ResetHooks() {
 }
 }  // namespace
 
-// WoW64's GetThreadContext waits for the target to reach a safe point while we hold it suspended: only the target
-// is let run, then suspended and read again; nothing else is resumed and the attempt is not abandoned.
+// WoW64's GetThreadContext waits for the target to reach a safe point. Only the target is let run and read again.
+// Nothing else is resumed and the attempt is not abandoned.
 TIMING_TEST(freeze_context_stall_lets_only_the_target_run_and_reads_it_again) {
     Spinner v;
 
@@ -428,10 +426,9 @@ TIMING_TEST(freeze_context_stall_lets_only_the_target_run_and_reads_it_again) {
     }
 
     g_victim = &v;
-    InterlockedExchange(&g_hookStalls, 1);  // the first context read stalls, the second does not
+    InterlockedExchange(&g_hookStalls, 1);
     Rsxr_FreezeSetTestHooks(nullptr, &WowLikeContext);
-    // 150 ms, not 50: on a busy machine another thread of the test process can take 50 ms to stop and counts as a
-    // stall of its own.
+    // 150 ms, because on a busy machine another test thread can take 50 ms to stop and counts as a stall.
     Rsxr_FreezeSetTiming(150, 2000);
     int calls = 0;
     RsxrFreezeStats st;
@@ -446,7 +443,7 @@ TIMING_TEST(freeze_context_stall_lets_only_the_target_run_and_reads_it_again) {
     CHECK_EQ(st.released, 1u);
     CHECK_EQ(st.nEvents, 0u);
     CHECK(took < 1500.0);
-    CHECK_EQ(v.SuspendCount(), DWORD(0));  // balanced: nothing left suspended
+    CHECK_EQ(v.SuspendCount(), DWORD(0));
     CHECK(v.Moves());
     char line[512];
 
@@ -454,7 +451,7 @@ TIMING_TEST(freeze_context_stall_lets_only_the_target_run_and_reads_it_again) {
     CHECK(std::strstr(line, "0 stalls, 1 released") != nullptr);
 }
 
-// A target that never gets past its stall even when let run alone: everything is resumed and the attempt retried.
+// A target that never gets past its stall, even alone. Everything is resumed and the attempt retried.
 TIMING_TEST(freeze_context_stall_that_survives_the_release_resumes_everything_and_retries) {
     Spinner v;
 
@@ -503,7 +500,7 @@ TIMING_TEST(freeze_persistent_context_stall_gives_up_at_the_deadline_without_wri
     }
 
     g_victim = &v;
-    InterlockedExchange(&g_hookStalls, 1000);  // every attempt stalls
+    InterlockedExchange(&g_hookStalls, 1000);
     Rsxr_FreezeSetTestHooks(nullptr, &WowLikeContext);
     Rsxr_FreezeSetTiming(50, 2000);
     int calls = 0;
@@ -520,7 +517,7 @@ TIMING_TEST(freeze_persistent_context_stall_gives_up_at_the_deadline_without_wri
     CHECK(!st.wedged);
     CHECK(st.stalls >= 1u);
     CHECK(st.released >= 2u);
-    CHECK(took < 300.0 + 2000.0 + 500.0);  // deadline + one stall/grace, never unbounded
+    CHECK(took < 300.0 + 2000.0 + 500.0);  // deadline plus one stall and grace
     CHECK_EQ(v.SuspendCount(), DWORD(0));
     CHECK(v.Moves());
     char line[1024];
@@ -558,7 +555,6 @@ TIMING_TEST(freeze_wedged_reader_releases_threads_and_refuses_until_it_returns) 
     CHECK(st.wedged);
     CHECK_EQ(st.stalls, 1u);
     CHECK(st.events[0].releaseMs < 0.0f);
-    // The reader is still blocked, yet no thread stays suspended.
     CHECK(Rsxr_FreezeReaderBusy());
     CHECK(v.Moves());
     char line[512];
@@ -566,7 +562,6 @@ TIMING_TEST(freeze_wedged_reader_releases_threads_and_refuses_until_it_returns) 
     Rsxr_FreezeDescribe(st, line, sizeof line);
     CHECK(std::strstr(line, "WEDGED") != nullptr);
     CHECK(std::strstr(line, "reader NOT back") != nullptr);
-    // While it is blocked every freeze is refused at once.
     RsxrFreezeStats st2;
     const double t = NowMs();
 
@@ -576,7 +571,6 @@ TIMING_TEST(freeze_wedged_reader_releases_threads_and_refuses_until_it_returns) 
     CHECK_EQ(calls, 0);
     Rsxr_FreezeDescribe(st2, line, sizeof line);
     CHECK(std::strstr(line, "REFUSED") != nullptr);
-    // Once the call returns the reader cleans up and freezes work again.
     SetEvent(g_releaseWedge);
 
     for (int i = 0; i < 5000 && Rsxr_FreezeReaderBusy(); ++i) {
@@ -608,7 +602,7 @@ TIMING_TEST(freeze_suspend_stall_resumes_what_the_reader_suspends_late) {
 
     g_victim = &v;
     g_suspendStallMs = 300;
-    InterlockedExchange(&g_hookStalls, 1);  // first SuspendThread on the victim takes 300 ms
+    InterlockedExchange(&g_hookStalls, 1);
     Rsxr_FreezeSetTestHooks(&SlowSuspend, nullptr);
     Rsxr_FreezeSetTiming(150, 2000);
     int calls = 0;
@@ -621,7 +615,7 @@ TIMING_TEST(freeze_suspend_stall_resumes_what_the_reader_suspends_late) {
     CHECK_EQ(st.events[0].op, 'S');
     CHECK_EQ(st.events[0].tid, static_cast<unsigned long>(v.tid));
     CHECK(st.events[0].releaseMs >= 0.0f);
-    CHECK_EQ(v.SuspendCount(), DWORD(0));  // the late suspend was undone by the reader itself
+    CHECK_EQ(v.SuspendCount(), DWORD(0));
     CHECK(v.Moves());
 }
 

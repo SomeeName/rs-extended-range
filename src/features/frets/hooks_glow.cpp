@@ -1,9 +1,8 @@
-// The fret range glow (FRG1 / FRG2 / FRG2B / FRG3): the glow that lights the fret wires at both ends of a hand
-// position, and the box between them, reach the strings beyond the stock ones, and so do a single note's two fret bars
-// (FRG4). Split from hooks.cpp; the bar geometry it reads is there.
+// The fret range glow (FRG1-FRG3) and a single note's fret bars (FRG4), extended over the extra strings.
 #include "features/frets/hooks.h"
 #include "features/frets/state.h"
 #include "features/scene/scene.h"
+#include "features/spacing/spacing.h"
 #include "model/instrument.h"
 #include "platform/log.h"
 #include "platform/seh.h"
@@ -17,8 +16,7 @@ using namespace rsxrfrets;
 using namespace rsxrfretglue;
 
 namespace {
-// Where a glow keeps its pieces: the four fret wire ends it reads (world), the bar (and box) objects that the game
-// centres between them, and where FRG2 / FRG3 look the pieces up.
+// Where a glow keeps the world wire ends it reads and the bar and box objects the game centres between them.
 struct GlowLayout {
     uint32_t ends[4];
     uint32_t pieces[5];
@@ -27,6 +25,73 @@ struct GlowLayout {
     const char* name;
     volatile long* log;
 };
+
+// What GlowEndsRaw knows of the guitar. The floor end of bar 0 is scaled with the strings.
+struct GlowFloor {
+    int lanes, stockFar, farLanes;
+    float k;           // [neck] spacing_* over the stock spacing
+    int moved;         // FloorMoved
+    bool nearString0;  // the floor lies beyond string 0
+    float margin;      // the stock floor end beyond string 0, in spacings
+};
+
+GlowFloor FloorOf(const uint8_t* guitar, const float* a0, const float* a1, const float* stockFloor) {
+    GlowFloor g{ExtraLanes(guitar),
+                StockFar(guitar),
+                FarLanes(guitar),
+                RsxrSpacing_Factor(rsxr::GuitarInfo(guitar)),
+                FloorMoved(guitar),
+                false,
+                0.0f};
+    float b[3] = {stockFloor[0], stockFloor[1], stockFloor[2]}, unused[3], len2 = 0.0f, pb = 0.0f;
+
+    if (g.k != 1.0f) {
+        ScaleWithStrings(a0, a1, g.stockFar, g.k, b, unused);
+    }
+
+    g.nearString0 = FloorShift(a0, a1, b, g.lanes, unused);
+
+    for (int i = 0; i < 3; ++i) {
+        const float u = a0[i] - a1[i];
+
+        len2 += u * u;
+        pb += (b[i] - a0[i]) * u;
+    }
+
+    g.margin = len2 > 1e-6f ? pb / len2 : 0.0f;
+
+    return g;
+}
+
+// Moves one wire end past the extra strings. On the floor's side it goes exactly to the floor, whether ShiftFloor has
+// moved it yet or not. Adding lanes to an unmoved end left an 8-string's glow two lanes short (#283). The other side
+// needs its own lanes. Returns the moves made.
+int MoveGlowEnd(const GlowFloor& g, const float* w0, const float* w1, float* end) {
+    float f0[3], f1[3], unused[3];
+    int moved = 0;
+
+    // The game's ends are stock except for a floor end that ShiftFloor has already scaled.
+    if (g.k != 1.0f && (g.moved < 0 || OnString0Side(w0, w1, g.stockFar, end) != g.nearString0)) {
+        ScaleWithStrings(w0, w1, g.stockFar, g.k, end, unused);
+    }
+
+    if (g.nearString0) {
+        moved += g.margin > 0.0f && GlowEndAt(w0, w1, g.margin + float(g.lanes), end) ? 1 : 0;
+    } else {
+        moved += GlowEnd(w0, w1, g.lanes, end) ? 1 : 0;
+    }
+
+    if (g.moved > 0 && !g.nearString0) {
+        return moved;  // the floor side already has its far lane
+    }
+
+    for (int i = 0; i < 3; ++i) {
+        f0[i] = w0[i] + float(g.stockFar) * (w1[i] - w0[i]);
+        f1[i] = w0[i] + float(g.stockFar - 1) * (w1[i] - w0[i]);
+    }
+
+    return moved + (GlowEnd(f0, f1, g.farLanes, end) ? 1 : 0);
+}
 
 void GlowEndsRaw(uint8_t* fx, const uint8_t* player, const GlowLayout& layout) {
     uint8_t* guitar = *reinterpret_cast<uint8_t* const*>(player + rsxr::kSessionGuitar);
@@ -41,43 +106,14 @@ void GlowEndsRaw(uint8_t* fx, const uint8_t* player, const GlowLayout& layout) {
         return;
     }
 
-    // The floor's side: the end goes exactly to the floor (the stock margin beyond string 0 plus the extra lanes),
-    // whether ShiftFloor has moved this end yet or not; adding lanes to an end it had not moved left an 8-string's
-    // glow two lanes short of the floor and its bar one lane short of the 8th string (#283). The other side still
-    // needs its own extra lanes.
-    const float* b = reinterpret_cast<const float*>(Bar(grid, 0) + kBarBLocal);
-    const int stockFar = StockFar(guitar), farLanes = FarLanes(guitar);
-    const bool shifted = FloorMoved(guitar) > 0;
-    float unused[3];
-    const bool nearFloor = FloorShift(a0, a1, b, lanes, unused);
-    float f0[3], f1[3], u[3], len2 = 0.0f, pb = 0.0f;
+    const GlowFloor floor = FloorOf(guitar, a0, a1, reinterpret_cast<const float*>(Bar(grid, 0) + kBarBLocal));
     int moved = 0;
 
-    for (int i = 0; i < 3; ++i) {
-        f0[i] = w0[i] + float(stockFar) * (w1[i] - w0[i]);
-        f1[i] = w0[i] + float(stockFar - 1) * (w1[i] - w0[i]);
-        u[i] = a0[i] - a1[i];
-        len2 += u[i] * u[i];
-        pb += (b[i] - a0[i]) * u[i];
-    }
-
-    const float margin = len2 > 1e-6f ? pb / len2 : 0.0f;  // the stock floor end beyond string 0, in spacings
-
     for (const uint32_t off : layout.ends) {
-        float* end = reinterpret_cast<float*>(fx + off);
-
-        if (nearFloor) {
-            moved += margin > 0.0f && GlowEndAt(w0, w1, margin + float(lanes), end) ? 1 : 0;
-        } else {
-            moved += GlowEnd(w0, w1, lanes, end) ? 1 : 0;
-        }
-        if (!shifted || nearFloor) {
-            moved += GlowEnd(f0, f1, farLanes, end) ? 1 : 0;
-        }
+        moved += MoveGlowEnd(floor, w0, w1, reinterpret_cast<float*>(fx + off));
     }
 
-    // The pieces keep their stock size, centred between the wire ends; FRG2 / FRG2B (bars) and FRG3 (box) scale each to
-    // all strings once its entity exists (#283).
+    // The pieces keep their stock size between the wire ends. FRG2, FRG2B and FRG3 scale each once its entity exists.
     float d = 0.0f;
 
     for (int i = 0; i < 3; ++i) {
@@ -85,9 +121,9 @@ void GlowEndsRaw(uint8_t* fx, const uint8_t* player, const GlowLayout& layout) {
     }
 
     d = std::sqrt(d);
-    const float k = GlowStretch(stockFar + lanes + farLanes, d, margin * d);
+    const float k = GlowStretch(floor.stockFar + lanes + floor.farLanes, d, floor.margin * d, floor.k);
 
-    if (k > 1.0f) {
+    if (k != 1.0f) {
         for (size_t i = 0; i < layout.pieceCount; ++i) {
             if (const uint8_t* obj = UncheckedField<uint8_t*>(fx, layout.pieces[i])) {
                 layout.record(obj, k);
@@ -101,22 +137,19 @@ void GlowEndsRaw(uint8_t* fx, const uint8_t* player, const GlowLayout& layout) {
     }
 }
 
-// The fret range glow's pieces: a ring, since FRG2 / FRG3 scale them within a few frames and only a few glows are
-// pending at once.
+// The glow pieces live in a ring, since FRG2 and FRG3 scale them within a few frames and few glows are pending.
 void RecordRangePiece(const uint8_t* obj, float k) {
     g_state.glowBars[g_state.glowNext] = {obj, k};
     g_state.glowNext = (g_state.glowNext + 1) % int(std::size(g_state.glowBars));
 }
 
-// A note's bars: keyed by the bar object, so any number of notes can wait for their hit (#591).
+// A note's bars, keyed by bar object so any number of notes can wait for their hit.
 void RecordNoteBar(const uint8_t* obj, float k) {
     g_state.noteBars.insert_or_assign(obj, k);
 }
 
-// Drops whatever FRG1 / FRG4 recorded for a piece. The game frees a missed note's bars without showing them and can
-// build a later piece at the same address, for example the other player's bars in two-player play with one extended
-// and one stock instrument. FRG1 / FRG4 records nothing for a stock instrument, so without this FRG2 would find the
-// old entry and stretch that bar with the other instrument's scale.
+// Drops what FRG1 or FRG4 recorded for a piece. The game can build a later piece at the address of a freed one, and
+// without this FRG2 would stretch it with the wrong instrument's scale.
 void ForgetPiece(const uint8_t* obj) {
     for (GlowBar& bar : g_state.glowBars) {
         if (bar.obj == obj) {
@@ -150,14 +183,10 @@ void GlowEndsGuarded(const RsxrMid::Context& c, const GlowLayout& layout) {
 }
 }  // namespace
 
-// FRG1 - 0x40DCCD in Rnd_FretRangeFx_Init 0x40DA40, after its four Rnd_FretGrid_GetFretWireEnd calls (EBX = the effect:
-// the low fret's wire ends at +10h / +1Ch, the high fret's at +28h / +34h, world; [EBP+0Ch] = the highway, guitar at
-// +37Ch). The glow that lights the fret wires at both ends of a chord's or note's hand position on the neck reads the
-// stock wire ends; on an instrument with strings beyond string 0 the bars were extended past them, so the glow stopped
-// short of the low B / 7th / 8th string. The thunk replays `fld [13610C8h]`; the game then derives the glow's centres
-// from the moved ends.
-// The effect keeps the low and high fret's two wire ends at +10h / +1Ch and +28h / +34h, its box at +6Ch and its four
-// bars at +70h..+7Ch.
+// FRG1 hooks 0x40DCCD in Rnd_FretRangeFx_Init 0x40DA40, after its four Rnd_FretGrid_GetFretWireEnd calls. EBX is the
+// effect, [EBP+0x0C] the highway with the guitar at +0x37C. The effect keeps the world wire ends of the low fret at
+// +0x10/+0x1C and the high fret at +0x28/+0x34, its box at +0x6C and its four bars at +0x70..+0x7C. We move the ends
+// out so the glow reaches the extra strings. The thunk replays `fld [0x13610C8]`.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_FRG1(RsxrMid::Context& c) {
     static const GlowLayout kRange = {{0x10u, 0x1Cu, 0x28u, 0x34u},
                                       {0x6Cu, 0x70u, 0x74u, 0x78u, 0x7Cu},
@@ -169,12 +198,9 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_FRG1(RsxrMid::Context& c)
     GlowEndsGuarded(c, kRange);
 }
 
-// FRG4 - 0x40CE7D in Rnd_NoteFx_Init 0x40CAA0, after its four Rnd_FretGrid_GetFretWireEnd calls (EBX = the note's
-// effect: the two frets' wire ends at +28h / +34h and +40h / +4Ch, world; [EBP+0Ch] = the highway). Every single note
-// gets this effect, and the two bars it shows on the frets around the hand position when the note is hit (+ACh and
-// +B0h, effect AF25DCE0, the fret range glow's bar) were centred and sized for the stock strings, so they stopped
-// short of the strings beyond string 0 (#585). Same fix as FRG1: the ends move out, and FRG2 / FRG2B scale the bars.
-// The thunk replays `fld [13610C8h]`; the game then derives the bars' centres from the moved ends.
+// FRG4 hooks 0x40CE7D in Rnd_NoteFx_Init 0x40CAA0, after its four Rnd_FretGrid_GetFretWireEnd calls. EBX is the
+// note's effect with world wire ends at +0x28/+0x34 and +0x40/+0x4C. Its two hit bars at +0xAC and +0xB0 are fixed
+// like FRG1. The thunk replays `fld [0x13610C8]`.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_FRG4(RsxrMid::Context& c) {
     static const GlowLayout kNote = {{0x28u, 0x34u, 0x40u, 0x4Cu}, {0xACu, 0xB0u},      2, &RecordNoteBar,
                                      "FRG4: note fret glow",       &g_state.logNoteGlow};
@@ -183,7 +209,7 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_FRG4(RsxrMid::Context& c)
 }
 
 namespace {
-// The scale recorded for a glow piece, removed so that it is applied once; false if FRG1 / FRG4 did not record it.
+// Takes the scale recorded for a glow piece so it is applied once. False if FRG1 or FRG4 did not record it.
 bool TakeRecorded(const uint8_t* obj, float* k) {
     for (GlowBar& bar : g_state.glowBars) {
         if (bar.obj == obj) {
@@ -225,11 +251,9 @@ void GlowBarRaw(uint8_t* obj) {
 }
 }  // namespace
 
-// FRG2 - 0x40BAE3 in the glow effect's update 0x40B8D0, after it placed a bar being shown, and FRG2B - 0x40BC60, its
-// twin after a bar was moved (the path the fret range glow takes: FRG2 alone never saw a bar). EBX = the effect object:
-// +0Ch its effect hash, +10h the entity, created by now. A glow bar FRG1 or FRG4 recorded gets the uniform scale
-// that makes it span all strings (Entity_SetScale; the effect's own scale at +14h does not change its size). The thunks
-// replay `mov eax, [ebx+10h]` / `push 1`.
+// FRG2 hooks 0x40BAE3 in the glow effect update 0x40B8D0 after a bar is placed, FRG2B its twin 0x40BC60 after a bar
+// moved. EBX is the effect, +0x10 the entity. Entity_SetScale is used because the effect's scale at +0x14 does not
+// change its size. The thunks replay `mov eax, [ebx+0x10]` and `push 1`.
 static void GlowBarGuarded(uint32_t reg) {
     uint8_t* obj = reinterpret_cast<uint8_t*>(reg);
     if (!g_rsxr_frets_on || !obj) {
@@ -246,10 +270,8 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_FRG2(RsxrMid::Context& c)
     GlowBarGuarded(c.ebx);
 }
 
-// FRG3 - 0x40C5E7 in the fret range box's update 0x40C590, right after its entity was first placed (EDI = the box
-// object, hash FA400094, +10h the entity). The box FRG1 recorded gets the same uniform scale as the bars: its bones sit
-// on the two fret centres, its height is the stock model's (#283). The thunk replays `movzx eax, byte [edi+18h]` /
-// `push eax`.
+// FRG3 hooks 0x40C5E7 in the fret range box update 0x40C590 after its entity is first placed. EDI is the box, +0x10
+// the entity. The thunk replays `movzx eax, byte [edi+0x18]` and `push eax`.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_FRG3(RsxrMid::Context& c) {
     GlowBarGuarded(c.edi);
 }

@@ -19,11 +19,11 @@ stock code: each copy is a list of pieces, ranges of the stock function or of ou
 copy from them and dispatches a call to the copy only for a native session; every other session runs the
 unmodified function.
 
-    uv run --with keystone-engine python tools/gen_tuner8s.py          # -> header
-    uv run --with keystone-engine python tools/gen_tuner8s.py --list   # every edit
-    uv run --with keystone-engine python tools/gen_tuner8s.py --suggest ID
-    uv run --with keystone-engine python tools/gen_tuner8s.py --sites    # print the entry rows of sites.json
-    uv run --with keystone-engine python tools/gen_tuner8s.py --write    # append the missing entry rows to sites.json
+    uv run python tools/gen_tuner8s.py          # -> header
+    uv run python tools/gen_tuner8s.py --list   # every edit
+    uv run python tools/gen_tuner8s.py --suggest ID
+    uv run python tools/gen_tuner8s.py --sites    # print the entry rows of sites.json
+    uv run python tools/gen_tuner8s.py --write    # append the missing entry rows to sites.json
 
 --write only appends entries whose id is missing; a row already in sites.json is never rewritten.
 """
@@ -63,6 +63,8 @@ ARRAYS = {
     "last": (0x160, TAIL["last"], 4 * STOCK),  # int32 pick state
 }
 COUNT = TAIL["count"]  # u8 tuner string count of the session
+TUNED = COUNT + 2  # u8 strings the tuner asks for (rsxrtu::kTuned)
+EXTENDED_BASS = COUNT + 3  # u8 1 = 5 or 6 string bass (rsxrtu::kExtendedBass)
 ORDER = TAIL["order"]  # u8[capacity] the tuning order, lowest string first
 SESSION_STOCK = 0x278
 SESS_CODES = {"eax": 0, "ecx": 1, "edx": 2, "ebx": 3, "esi": 6, "edi": 7, "arg1": 8, "nt": 9, "none": 15}
@@ -177,7 +179,7 @@ fn(
 # 0x5B00C0 (mode 2 entry; [ebp+8] session = EBX, [ebp+0Ch] string, EAX = EDI sub mode): the string bound
 # uses the session count; a menu start (sub mode 0, string 0; the five callers 0x5AE950, 0x73FA50,
 # 0x73FFA0, 0x7441B0, 0x744650 pass 0, or 5 for the reverse pass) begins at the first string of the
-# order. Mode 0's fall-back (sub mode 1, the current string) keeps its string.
+# order, and the reverse pass at the last one. Mode 0's fall-back (sub mode 1, the current string) keeps its string.
 fn(
     "TS8M2E",
     0x5B00C0,
@@ -185,6 +187,13 @@ fn(
     "arg1",
     cnt={0x5B00DF: f"byte ptr [ebx + 0x{COUNT:x}]"},
     rows={
+        0x5B012E: [
+            # EDI is the sub mode, 0 here.
+            f"movzx edi, byte ptr [ebx + 0x{TUNED:x}]",
+            f"movzx edi, byte ptr [ebx + edi + 0x{ORDER - 1:x}]",
+            "mov dword ptr [ebp + 0xc], edi",
+            "xor edi, edi",
+        ],
         0x5B0135: [
             "test edi, edi",
             "mov edi, dword ptr [ebp + 0xc]",
@@ -195,7 +204,7 @@ fn(
             # Mode 5 entry selects again from this argument at 0x5B020E.
             "mov dword ptr [ebp + 0xc], edi",
             "tu8_m2e_keep:",
-        ]
+        ],
     },
 )
 
@@ -308,7 +317,8 @@ fn(
     sub={0x5B0B1E: ("[edi + 0x80]", f"[edi + 0x{TAIL['peak']:x}]"), 0x5B0B75: GS, 0x5B0BA8: GS, 0x5B0BF5: GS}
     | PEAK_READ,
 )
-# UI_PlayerTuner_SetPegNoteLetters (ESI session): a letter (+ sharp) per string from its target.
+# UI_PlayerTuner_SetPegNoteLetters (ESI session): a letter (+ sharp) per string from its target. [ebp-2] = string 5 gets
+# the lowercase letter, for a guitar's high e. The high C of a bass keeps the capital (BL is free there).
 fn(
     "TS8LET",
     0x5B1820,
@@ -316,6 +326,7 @@ fn(
     "esi",
     arr=(0x5B1858, 0x5B185B, 0x5B1883, 0x5B18F9, 0x5B1912, 0x5B1968, 0x5B1981, 0x5B19B6, 0x5B19D4),
     cnt={0x5B186D: tc("esi"), 0x5B19FA: tc("esi")},
+    pre={0x5B1868: [f"cmp byte ptr [esi + 0x{EXTENDED_BASS:x}], 0", "sete bl", "and byte ptr [ebp - 2], bl"]},
 )
 # UI_PlayerTuner_PlacePegLetters ([esp+4] session): each letter at its peg's locator. The side split
 # (count >> 1) keeps the stock count (strings 0-5 as stock, 6 / 7 on the side of 3-5, as the legacy
@@ -692,8 +703,8 @@ def site_rows(text: bytes, base: int) -> list[dict]:
                 "offset": "0x0",
                 "expect": exp,
                 "tuner": "native",
-                "note": f"CONFIRMED {f.start:08X}: [neck] native_tuner session copy entry "
-                f"(tools/gen_tuner8s.py, docs/ARCHITECTURE.md)",
+                "note": f"CONFIRMED {f.start:08X}: native tuner session copy entry "
+                "(tools/gen_tuner8s.py, docs/architecture/08-tuner-and-tuning-names.md)",
             }
         )
     return rows

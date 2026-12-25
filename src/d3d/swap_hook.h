@@ -4,15 +4,14 @@
 #include <windows.h>
 #include <d3d9.h>
 
-// The vtable hook of the ramp painter (swap_hook.cpp): which device is hooked. The ramp and RSMods-ramp parts read
-// it; they never touch the vtable.
+// The ramp painter's hooked device. The other parts read it and never touch the vtable.
 namespace rsxrswap {
-constexpr unsigned kSlotSet = 65;  // IDirect3DDevice9 vtable: SetTexture
+constexpr unsigned kSlotSet = 65;  // SetTexture
 using SetTex = HRESULT(__stdcall*)(IDirect3DDevice9*, DWORD, IDirect3DBaseTexture9*);
 
 struct HookState {
-    rsxrd3d::VtHook vt;   // the device we hooked, its vtable and d3d9's SetTexture (orig.lo)
-    bool overlayDrawing;  // render thread: the overlay is drawing, its binds are not ramps
+    rsxrd3d::VtHook vt;   // orig.lo is d3d9's SetTexture
+    bool overlayDrawing;  // render thread, the overlay's binds are not ramps
     const RsxrSehReader mem{};
 };
 

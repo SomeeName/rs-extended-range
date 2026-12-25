@@ -1,39 +1,22 @@
 #include "bytes.h"
+#include "features/bass/bass.h"
+#include "features/nslot/nslot.h"
 #include "features/pitch/pitch.h"
+#include "features/pitch/state.h"
+#include "pitch/tail_fixture.h"
 #include "test.h"
 #include "testutil.h"
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 // Native 8-entry tuning / open-MIDI storage (features/pitch/pitch.h).
 namespace {
-size_t g_fakeSize = 0;
-
-size_t __cdecl FakeMsize(void*) {
-    return g_fakeSize;
-}
-
-struct MsizeScope {  // g_rsxr_fn_msize -> FakeMsize reporting `size`, restored afterwards
-    uintptr_t saved = g_rsxr_fn_msize;
-
-    explicit MsizeScope(size_t size) {
-        g_fakeSize = size;
-        g_rsxr_fn_msize = reinterpret_cast<uintptr_t>(&FakeMsize);
-    }
-
-    ~MsizeScope() { g_rsxr_fn_msize = saved; }
-};
-
-struct TailedScope {  // an empty registry of tailed allocations, emptied again afterwards
-
-    TailedScope() { RsxrPitch_ClearTailed(); }
-
-    ~TailedScope() { RsxrPitch_ClearTailed(); }
-};
-
 using rsxrtest::Get;
+using rsxrtest::MsizeScope;
 using rsxrtest::Put;
+using rsxrtest::TailedScope;
 }  // namespace
 
 TEST(pitch8_fill_tuning_copies_up_to_eight_and_zeroes_the_rest) {
@@ -78,8 +61,8 @@ TEST(pitch8_lowest_matches_s3_for_seven_and_extends_to_eight) {
     CHECK_EQ(rsxrp::Lowest(40, t, 6, false), 40);
     CHECK_EQ(rsxrp::Lowest(40, t, 7, false), 33);  // S3: 35 + t6
     CHECK_EQ(rsxrp::Lowest(40, t, 8, false), 29);  // + 30 + t7
-    CHECK_EQ(rsxrp::Lowest(20, t, 8, false), 20);  // never raised
-    CHECK_EQ(rsxrp::Lowest(28, t, 8, true), 28);   // bass untouched
+    CHECK_EQ(rsxrp::Lowest(20, t, 8, false), 20);
+    CHECK_EQ(rsxrp::Lowest(28, t, 8, true), 28);
 }
 
 TEST(pitch8_det_tuned_writes_the_tail_only_into_a_grown_block) {
@@ -103,7 +86,7 @@ TEST(pitch8_det_tuned_writes_the_tail_only_into_a_grown_block) {
 
         RsxrPitch_DetTuned(det.data(), &vec);
         CHECK_EQ(Get<uint32_t>(det, rsxrp::kDetMagic), rsxrp::kMagic);
-        CHECK_EQ(Get<uint32_t>(det, rsxrp::kDetCount), 6u);  // the active count stays 6
+        CHECK_EQ(Get<uint32_t>(det, rsxrp::kDetCount), 6u);
         CHECK_EQ(Get<int16_t>(det, rsxrp::kDetTuning8 + 12), -2);
         CHECK_EQ(Get<int16_t>(det, rsxrp::kDetTuning8 + 14), 0);
         CHECK_EQ(Get<int16_t>(det, rsxrp::kDetOpen8 + 12), 33);
@@ -139,9 +122,8 @@ TEST(pitch8_matcher_tail) {
     }
 }
 
-// RsxrPitch_Tailed trusts only objects whose tail the DLL wrote (the registry of tailed allocations, filled after
-// _msize saw the native block size): a magic the DLL did not write, a stock-size block, the other kind or a cleared
-// magic are refused, and the check itself calls no _msize.
+// RsxrPitch_Tailed trusts only objects whose tail the DLL wrote and registered after _msize saw the native size.
+// A foreign magic, a stock-size block, the other kind or a cleared magic are refused, and the check calls no _msize.
 TEST(pitch8_tailed_trusts_only_the_registered_allocations) {
     TailedScope reg;
     std::vector<uint8_t> m(rsxrp::kMatSize, 0), d(rsxrp::kDetSize, 0);
@@ -169,7 +151,7 @@ TEST(pitch8_tailed_trusts_only_the_registered_allocations) {
 
     rsxrtest::Restore restore_g_rsxr_fn_msize(g_rsxr_fn_msize);
 
-    g_rsxr_fn_msize = 0;  // the check needs no _msize
+    g_rsxr_fn_msize = 0;
     CHECK_EQ(RsxrPitch_Tailed(m.data(), 0), 1);
     CHECK_EQ(RsxrPitch_Tailed(d.data(), 1), 1);
     CHECK_EQ(RsxrPitch_Tailed(m.data(), 1), 0);
@@ -179,8 +161,7 @@ TEST(pitch8_tailed_trusts_only_the_registered_allocations) {
     CHECK_EQ(RsxrPitch_Tailed(m.data(), 0), 0);
 }
 
-// The registry keeps the most recently written objects: kTailedMax + 10 registrations evict an object written once,
-// an object rewritten in between stays.
+// After kTailedMax + 10 registrations an object written once is gone, and one rewritten in between stays.
 TEST(pitch8_tailed_registry_evicts_the_least_recently_written) {
     TailedScope reg;
     MsizeScope ms(rsxrp::kDetSize);
@@ -198,12 +179,11 @@ TEST(pitch8_tailed_registry_evicts_the_least_recently_written) {
     CHECK_EQ(RsxrPitch_Tailed(mats.back().data(), 0), 1);
 }
 
-// A tailed object freed and its address reused by a stock-size block that still holds the old magic: whichever DLL
-// writer sees the new object first (ctor PM0, reset PR0, SetTuning PM1 / S3 / PT1) finds the block too small and drops
-// the stale entry, so the block is never trusted and nothing past it is read.
+// A tailed object freed and its address reused by a stock-size block with the old magic. Whichever DLL writer sees
+// it first (PM0, PR0, PM1 / S3 / PT1) finds the block too small and drops the stale entry.
 TEST(pitch8_tailed_stale_entry_of_a_reused_address_is_dropped) {
     TailedScope reg;
-    alignas(8) static uint8_t block[rsxrp::kDetSize];  // one address, reused
+    alignas(8) static uint8_t block[rsxrp::kDetSize];
     std::vector<int16_t> six = {0, 0, 0, 0, 0, 0};
     const RsxrInt16Vec vec{six.data(), six.data() + six.size()};
     using Writer = void (*)(uint8_t*, uint32_t, const RsxrInt16Vec*);
@@ -219,13 +199,13 @@ TEST(pitch8_tailed_stale_entry_of_a_reused_address_is_dropped) {
             std::memset(block, 0, sizeof block);
 
             {
-                MsizeScope ms(rsxrp::kDetSize);  // the tailed object
+                MsizeScope ms(rsxrp::kDetSize);
 
                 writer(block, kind, &vec);
                 CHECK_EQ(RsxrPitch_Tailed(block, kind), 1);
             }
 
-            // freed; the same address now a stock-size block, the old magic still in the bytes past it
+            // Freed, and the same address is now a stock-size block with the old magic past it.
             MsizeScope ms(kind ? rsxrp::kDetStockSize : rsxrp::kMatStockSize);
 
             uint32_t magic = 0;
@@ -240,9 +220,8 @@ TEST(pitch8_tailed_stale_entry_of_a_reused_address_is_dropped) {
 
 #include "features/tuner/tuner.h"
 
-// [neck] native_tuner: a six-entry profile re-apply (Play_Tuning_ApplyToDetection, TS8PA..TS8PZ)
-// keeps the song's strings 6 / 7 in the detector / matcher tails; without the switch (or outside the
-// re-apply) six entries zero them as before.
+// With native_tuner, a six-entry profile re-apply (Play_Tuning_ApplyToDetection, TS8PA..TS8PZ) keeps the song's
+// strings 6 and 7 in the detector and matcher tails. Without the switch, or outside the re-apply, they are zeroed.
 TEST(pitch8_profile_reapply_keeps_the_song_strings_with_native_tuner) {
     MsizeScope msize(rsxrp::kDetSize);
     rsxrtest::Restore restore_g_rsxr_native_tuner(g_rsxr_native_tuner);
@@ -280,6 +259,198 @@ TEST(pitch8_profile_reapply_keeps_the_song_strings_with_native_tuner) {
     }
 }
 
+namespace {
+// A detector and its linked matcher, set up and tuned in the order the game and the hooks do it.
+struct SongDetector {
+    std::vector<uint8_t> det = std::vector<uint8_t>(rsxrp::kDetSize);
+    std::vector<uint8_t> matcher = std::vector<uint8_t>(rsxrp::kMatSize);
+    std::vector<uint8_t> song = std::vector<uint8_t>(0x200);
+    int stockLowest;
+
+    explicit SongDetector(int instrument) : stockLowest(rsxr::IsBassKind(instrument) ? 28 : 40) {
+        Put<int>(det, rsxr::kDetInstrument, instrument);
+        Put<int>(det, rsxr::kDetFloor, rsxrp::kStockFloor);
+        Put<int>(det, rsxr::kDetLowestOpen, stockLowest);
+        Put<void*>(matcher, rsxr::kMatcherDetector, det.data());
+        RsxrPitch_MatNew(matcher.data());
+        RsxrPitch_DetReset(det.data());
+        RsxrPitch_DetFloor(det.data(), 1);
+    }
+
+    // Another test's detector can get the same address.
+    ~SongDetector() {
+        for (auto& s : rsxrp::g_state.songs) {
+            s.det = nullptr;
+            s.song = nullptr;
+        }
+    }
+
+    // The song's tuning vector lies inside the song.
+    void Setup(std::vector<int16_t>& tuning) {
+        auto* v = reinterpret_cast<RsxrInt16Vec*>(song.data() + rsxrbass::kSongTuning);
+
+        *v = {tuning.data(), tuning.data() + tuning.size()};
+        Rsxr_OnSongTuning(nullptr, det.data(), v);
+        // Stands in for RsxrSong_WidenDetector, which needs a session.
+        RsxrPitch_SetSongCount(det.data(), stockLowest == 40 && tuning.size() > 6 ? unsigned(tuning.size()) : 0);
+        Tune(*v);
+    }
+
+    // Play_Matcher_SetTuning and Play_Detector_SetTuning with their hooks (PM1, then S3 or PT1).
+    void Tune(const RsxrInt16Vec& v) {
+        RsxrPitch_MatTuned(matcher.data(), &v);
+        Put<int>(det, rsxr::kDetLowestOpen, stockLowest);
+        Rsxr_OnDetectorTuned(det.data(), &v);
+        RsxrPitch_BassDetector(det.data());
+        RsxrPitch_DetFloor(det.data(), 0);
+    }
+
+    // The profile's six strings, between TS8PA and TS8PZ.
+    void Profile() {
+        const int16_t standard[6] = {};
+
+        g_rsxr_profile_apply = 1;
+        Tune({standard, standard + 6});
+        g_rsxr_profile_apply = 0;
+    }
+
+    // Opening or closing the tuner: Play_Detector_Reset with its hook PR0, then the profile's six strings.
+    void TunerVisit() {
+        Put<int>(det, rsxr::kDetLowestOpen, stockLowest);
+        Put<int>(det, rsxr::kDetFloor, rsxrp::kStockFloor);
+        RsxrPitch_DetReset(det.data());
+        RsxrPitch_BassDetector(det.data());
+        RsxrPitch_DetFloor(det.data(), 1);
+        Profile();
+    }
+
+    int Lowest() const { return Get<int>(det, rsxr::kDetLowestOpen); }
+
+    int Floor() const { return Get<int>(det, rsxr::kDetFloor); }
+};
+}  // namespace
+
+// The tuner and the pause menu apply the profile's six strings while the song is loaded. Guitarcade and other modes do
+// the same after the song was freed, on the same detector and without song setup.
+TEST(pitch8_a_songs_extra_strings_end_when_the_song_is_freed) {
+    MsizeScope msize(rsxrp::kDetSize);
+    TailedScope tailed;
+    rsxrtest::Restore restoreTuner(g_rsxr_native_tuner), restorePitch(g_rsxr_native_pitch);
+
+    g_rsxr_native_tuner = g_rsxr_native_pitch = 1;
+
+    struct Case {
+        size_t strings;
+        int lowest;
+    };
+
+    for (const Case c : {Case{7, 34}, Case{8, 29}}) {
+        SongDetector d(1);
+        std::vector<int16_t> tuning(c.strings, 0);
+        int other = 0;
+
+        tuning.back() = -1;
+        d.Setup(tuning);
+        CHECK_EQ(d.Lowest(), c.lowest);
+        const uint32_t count = Get<uint32_t>(d.det, rsxrp::kDetCount);
+        const int floor = d.Floor();
+
+        RsxrPitch_SongFreed(&other);  // some other song
+        d.Profile();
+        CHECK_EQ(d.Lowest(), c.lowest);
+        CHECK_EQ(d.Floor(), floor);
+        CHECK_EQ(Get<uint32_t>(d.det, rsxrp::kDetCount), count);
+        CHECK_EQ(Get<int16_t>(d.det, rsxrp::kDetTuning8 + 2 * (c.strings - 1)), -1);
+        CHECK_EQ(Get<int16_t>(d.matcher, rsxrp::kMatTuning8 + 2 * (c.strings - 1)), -1);
+
+        // Twice, for opening and closing the tuner.
+        for (int visit = 0; visit < 2; ++visit) {
+            d.TunerVisit();
+            CHECK_EQ(d.Lowest(), c.lowest);
+            CHECK_EQ(d.Floor(), floor);
+            CHECK_EQ(Get<uint32_t>(d.det, rsxrp::kDetCount), count);
+            CHECK_EQ(Get<int16_t>(d.det, rsxrp::kDetTuning8 + 2 * (c.strings - 1)), -1);
+        }
+
+        RsxrPitch_SongFreed(d.song.data());
+        d.Profile();
+        CHECK_EQ(d.Lowest(), 40);
+        CHECK_EQ(d.Floor(), rsxrp::kStockFloor);
+        CHECK_EQ(Get<uint32_t>(d.det, rsxrp::kDetCount), 6u);
+        CHECK_EQ(Get<int16_t>(d.det, rsxrp::kDetTuning8 + 2 * (c.strings - 1)), 0);
+        CHECK_EQ(Get<int16_t>(d.matcher, rsxrp::kMatTuning8 + 2 * (c.strings - 1)), 0);
+
+        d.Setup(tuning);  // the next song brings them back
+        CHECK_EQ(d.Lowest(), c.lowest);
+        d.Profile();
+        CHECK_EQ(d.Lowest(), c.lowest);
+        RsxrPitch_SongFreed(d.song.data());
+        RsxrPitch_DetReset(d.det.data());
+    }
+}
+
+TEST(pitch8_an_extended_bass_ends_when_the_song_is_freed) {
+    MsizeScope msize(rsxrp::kDetSize);
+    TailedScope tailed;
+    rsxrtest::Restore restoreTuner(g_rsxr_native_tuner), restorePitch(g_rsxr_native_pitch);
+
+    g_rsxr_native_tuner = g_rsxr_native_pitch = 1;
+    SongDetector d(rsxr::kKindBass);
+    auto block = std::make_shared<rsxrext::Block>();
+    std::vector<int16_t> tuning(6, 0);
+
+    block->instrument = rsxrext::kInstrumentBass;
+    block->stringCount = 5;
+    RsxrExt_Store(d.song.data(), block);
+    d.Setup(tuning);
+    CHECK_EQ(d.Lowest(), 23);
+    CHECK_EQ(d.Floor(), 22);
+    d.Profile();
+    CHECK_EQ(d.Lowest(), 23);
+    CHECK_EQ(RsxrPitch_BassStrings(d.det.data()), 5u);
+    d.TunerVisit();
+    CHECK_EQ(d.Lowest(), 23);
+    CHECK_EQ(d.Floor(), 22);
+
+    RsxrPitch_SongFreed(d.song.data());
+    d.Profile();
+    CHECK_EQ(d.Lowest(), 28);
+    CHECK_EQ(d.Floor(), rsxrp::kStockFloor);
+    CHECK_EQ(RsxrPitch_BassStrings(d.det.data()), 0u);
+
+    // Back to a stock bass for the other tests.
+    RsxrExt_Store(d.song.data(), nullptr);
+    d.Setup(tuning);
+    RsxrPitch_SongFreed(d.song.data());
+}
+
+TEST(pitch8_a_reset_without_a_loaded_song_drops_the_extra_strings) {
+    MsizeScope msize(rsxrp::kDetSize);
+    TailedScope tailed;
+    rsxrtest::Restore restoreTuner(g_rsxr_native_tuner), restorePitch(g_rsxr_native_pitch);
+
+    g_rsxr_native_tuner = g_rsxr_native_pitch = 1;
+    SongDetector d(1);
+    std::vector<int16_t> seven(7, 0), six(6, 0);
+
+    d.Setup(seven);
+    RsxrPitch_SongFreed(d.song.data());
+    d.TunerVisit();
+    CHECK_EQ(d.Lowest(), 40);
+
+    d.Setup(seven);
+    d.Setup(six);  // a six-string song follows
+    d.TunerVisit();
+    CHECK_EQ(d.Lowest(), 40);
+
+    d.Setup(seven);
+    Put<int>(d.det, rsxr::kDetInstrument, rsxr::kKindBass);  // the detector changes to a bass
+    d.stockLowest = 28;
+    d.TunerVisit();
+    CHECK_EQ(d.Lowest(), 28);
+    CHECK_EQ(Get<uint32_t>(d.det, rsxrp::kDetCount), 4u);
+}
+
 TEST(pitch8_song_count_survives_the_set_tuning_and_ends_with_the_detector) {
     std::vector<uint8_t> det(rsxrp::kDetSize, 0xCD);
 
@@ -306,7 +477,7 @@ TEST(pitch8_song_count_survives_the_set_tuning_and_ends_with_the_detector) {
     RsxrPitch_DetReset(det.data());  // PR0: a new / reset detector has no song
     CHECK_EQ(RsxrPitch_SongCount(det.data()), 0u);
     CHECK_EQ(Get<uint32_t>(det, rsxrp::kDetCount), 6u);
-    Put<int>(det, rsxr::kDetInstrument, 2);  // bass never widens
+    Put<int>(det, rsxr::kDetInstrument, 2);
     RsxrPitch_SetSongCount(det.data(), 7);
     RsxrPitch_DetTuned(det.data(), &six);
     CHECK_EQ(Get<uint32_t>(det, rsxrp::kDetCount), 4u);
@@ -331,7 +502,7 @@ TEST(pitch8_lowest_slot_follows_the_lowest_sounding_string) {
     const int16_t tie[8] = {35, 45, 50, 55, 59, 64, 35, 0};
 
     CHECK_EQ(rsxrp::LowestSlot(six, 6), 0u);
-    CHECK_EQ(rsxrp::LowestSlot(seven, 6), 0u);  // slot 6 not counted
+    CHECK_EQ(rsxrp::LowestSlot(seven, 6), 0u);
     CHECK_EQ(rsxrp::LowestSlot(seven, 7), 6u);
     CHECK_EQ(rsxrp::LowestSlot(eightDrop, 8), 7u);
     CHECK_EQ(rsxrp::LowestSlot(tie, 7), 0u);

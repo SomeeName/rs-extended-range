@@ -1,4 +1,4 @@
-// The 7-string look's settings: [neck] string7_line (overlay and template) and their startup read.
+// The 7-string look's setting [neck] string7_line and its startup read.
 #include "platform/settings.h"
 #include "features/string7/string7.h"
 #include "features/strings/strings.h"
@@ -71,6 +71,5 @@ void RsxrString7_Configure() {
 
 void RsxrString7_LogConfig() {
     RsxrLog("config: [neck] string7_line=%d -> 7th string line %s", g_config.string7LineRaw,
-            g_config.string7Line ? "ON"
-                                 : "off (N1 / N21 request stock counts, N12 keeps string 6 out of the SNG mask)");
+            g_config.string7Line ? "ON" : "off (strings 6 and 7 hidden and kept out of the SNG section mask)");
 }

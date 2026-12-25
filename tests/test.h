@@ -34,15 +34,14 @@ struct Reg {
     }
 };
 
-// CHECKs evaluated so far: a test that ran none (and did not Skip) fails, so a setup that returns early or a loop
-// over an empty set cannot pass silently.
+// CHECKs evaluated so far. A test that ran none and did not Skip fails, so it cannot pass silently.
 inline int& Checks() {
     static int c = 0;
 
     return c;
 }
 
-// Set by Skip for the running test: the environment lacks a device or asset files. Counted and reported.
+// Set by Skip when the environment lacks a device or asset files. Counted and reported.
 inline bool& Skipped() {
     static bool s = false;
 
@@ -54,13 +53,11 @@ inline void Fail(const char* file, int line, const char* expr) {
     ++Failures();
 }
 
-// Types CHECK_EQ can print. Any other type prints only the expression.
 template <class U>
 constexpr bool kPrintable = std::is_arithmetic_v<U> || std::is_enum_v<U> || std::is_pointer_v<U> ||
                             std::is_null_pointer_v<U> || std::is_same_v<U, std::string>;
 
-// Writes a printable form of one side of a failed CHECK_EQ into out. Returns false for a type it cannot print. A C
-// string prints at most 60 characters, so a pointer into a buffer without a terminator cannot read past it.
+// Prints one side of a failed CHECK_EQ, or returns false for an unknown type. C strings stop at 60 characters.
 template <class T>
 bool Describe(char* out, size_t size, const T& v) {
     using U = std::decay_t<T>;
@@ -97,7 +94,6 @@ bool Describe(char* out, size_t size, const T& v) {
     }
 }
 
-// A failed CHECK_EQ: prints both values when their types can be printed, otherwise only the expression.
 template <class A, class B>
 void FailEq(const char* file, int line, const char* expr, const A& a, const B& b) {
     char left[128], right[128];
@@ -111,7 +107,6 @@ void FailEq(const char* file, int line, const char* expr, const A& a, const B& b
     ++Failures();
 }
 
-// A failed CHECK_NEAR: prints both values and the allowed difference.
 inline void FailNear(const char* file, int line, const char* expr, double a, double b, double eps) {
     std::printf("  FAIL %s:%d: %s (left %.9g, right %.9g, difference %.9g, allowed %.9g)\n", file, line, expr, a, b,
                 std::fabs(a - b), eps);
@@ -138,8 +133,7 @@ inline bool Ready(bool ready, const char* why) {
     return ready;
 }
 
-// A resource a test cannot run without (VirtualAlloc, CreateThread, a locked level's bits): stops the run with a
-// message instead of crashing on the null pointer later, and tells /analyze the result is non-null.
+// A resource a test cannot run without. Stops the run instead of crashing later and tells /analyze it is non-null.
 template <class T>
 _Ret_notnull_ T* Must(T* p, const char* what) {
     if (!p) {
@@ -155,8 +149,8 @@ _Ret_notnull_ T* Must(T* p, const char* what) {
     static void name();                                                                                                \
     static rsxrtest::Reg reg_##name(#name, name);                                                                      \
     static void name()
-// A test whose inline asm uses EBX, which AddressSanitizer needs as its frame pointer (C5073): not instrumented
-// in the -Asan build (build.ps1); a plain TEST everywhere else.
+// A test whose inline asm uses EBX, which ASan needs as its frame pointer (C5073). The -Asan build skips instrumenting
+// it.
 #ifdef __SANITIZE_ADDRESS__
 #define RSXR_NO_ASAN __declspec(no_sanitize_address)
 #else

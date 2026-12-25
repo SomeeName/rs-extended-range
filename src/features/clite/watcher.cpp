@@ -1,4 +1,4 @@
-// C-lite rebuild timing: the log-only watcher thread (holder change -> load state 3) and the clock helpers.
+// C-lite rebuild timing, a log-only watcher thread and clock helpers.
 #include "features/clite/clite_internal.h"
 #include "model/instrument.h"
 #include "platform/log.h"
@@ -8,8 +8,8 @@
 namespace rsxrclite::internal {
 using namespace rsxrclite;
 volatile long g_lines = 0;
-volatile LONG64 g_selQpc = 0;          // QPC of the last GKT rebuild request (watcher: "since selection")
-volatile long g_rebuilds[2] = {0, 0};  // per player: GKT rebuilds finished (EnsureForPlayer -> 1)
+volatile LONG64 g_selQpc = 0;          // QPC of the last GKT rebuild request
+volatile long g_rebuilds[2] = {0, 0};  // per player, finished GKT rebuilds
 LARGE_INTEGER g_freq{};
 
 double MsSince(LONG64 t0) {
@@ -48,7 +48,7 @@ Snap Read(uintptr_t mgr, unsigned slot) {
             s.type = UncheckedRead<int>(prof + kProfileType);
         }
 
-        if (s.guitar) {  // the built InstrumentInfo's count (info +0Bh), when available
+        if (s.guitar) {
             const uintptr_t info = UncheckedRead<uintptr_t>(s.guitar + kGuitarInfo);
 
             if (info) {
@@ -71,7 +71,6 @@ DWORD WINAPI Watcher(void*) {
     bool slowLogged[2] = {true, true};
     long seenRebuilds[2] = {0, 0};
 
-    // Log only: once the clite log lines are used up there is nothing left to report.
     while (g_lines < kLogCap) {
         Sleep(5);
         const uintptr_t mgr = g_rsxr_clite_mgr;
@@ -79,16 +78,15 @@ DWORD WINAPI Watcher(void*) {
             continue;
         }
 
-        // A GKT rebuild usually reuses the old guitar's addresses (rc-final3 run1: guitar 1BA645E0 for every build),
-        // so a finished rebuild is a new guitar for the readiness log even when holder and guitar compare equal.
+        // A rebuild usually reuses the old guitar's address, so a finished rebuild counts as a new guitar here.
         for (unsigned i = 0; i < 2; ++i) {
             const long rebuilds = g_rebuilds[i];
             const bool rebuilt = rebuilds != seenRebuilds[i];
 
             seenRebuilds[i] = rebuilds;
             const Snap s = Read(mgr, i);
-            // The identity of a rebuild is the guitar object (Rnd_Guitar address), not the holder or the profile: a
-            // holder (and its profile) can stay while the guitar behind it is built anew.
+            // A rebuild is identified by the guitar object. The holder and profile can stay while the guitar
+            // is rebuilt.
             const bool holderNew = s.holder != last[i].holder;
             const bool guitarNew = (s.guitar && s.guitar != last[i].guitar) || (rebuilt && s.guitar);
 
@@ -97,7 +95,7 @@ DWORD WINAPI Watcher(void*) {
             }
 
             if (s.holder && !readyLogged[i] && !slowLogged[i] && s.state != 3 && MsSince(born[i]) > 10000.0) {
-                slowLogged[i] = true;  // diagnostic: a guitar that does not finish loading holds the song in state 1
+                slowLogged[i] = true;  // a guitar that never finishes loading holds the song in state 1
 
                 if (RsxrLog_Upto(&g_lines, kLogCap)) {
                     RsxrLog("clite: slot %u guitar %08X NOT ready 10 s after it appeared (state %d, count "

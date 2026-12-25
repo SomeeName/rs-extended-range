@@ -10,6 +10,7 @@
 #include "features/tuner/tuner.h"
 #include "hook_rules.h"
 #include "model/instrument.h"
+#include "session_fixture.h"
 #include "test.h"
 #include "testutil.h"
 #include <windows.h>
@@ -21,37 +22,9 @@ extern "C" void __cdecl Rsxr_Mid_TS8SEL(RsxrMid::Context& c);
 namespace {
 using rsxrtest::Put;
 
-struct Objects {
-    uint8_t session[0x278]{}, action[0x3B0]{}, guitar[0x38]{}, owner[0x38]{};
-    uint8_t strings[rsxrgs::kGsSize]{}, info[rsxrgs::kInfoSize]{};
-
-    Objects() {
-        Put(session, rsxrtu::kGuitar, guitar);
-        Put(action, rsxr::kSessionGuitar, guitar);
-        Put(guitar, rsxr::kGuitarStrings, strings);
-        Put(guitar, rsxr::kGuitarInfo, info);
-        Put(strings, 0, owner);
-        Put(owner, rsxr::kGuitarInfo, info);
-        Put(strings, rsxrgs::kInfo, info);
-        Put(strings, rsxrgs::kGuitar, guitar);
-        Put(strings, rsxrgs::kMarkerOff, rsxrgs::kMarker);
-        Put(strings, rsxrgs::kMagicOff, rsxrgs::kMagic);
-        Put(info, rsxrgs::kInfoMagicOff, rsxrgs::kInfoMagic);
-        info[rsxrgs::kInfoActive] = 7;
-        info[rsxrgs::kInfoLoaded] = 7;
-
-        for (int s = 0; s < 8; ++s) {
-            Put(strings, rsxrgs::kMain + 4 * s, guitar);
-        }
-    }
-};
-
-struct Switches {
-    rsxrtest::Restore<uintptr_t> tuner{g_rsxr_native_tuner}, strings{g_rsxr_native_strings},
-        fretgrid{g_rsxr_native_fretgrid}, colours{g_rsxr_native_colours}, row{g_rsxr_fg_row};
-
-    Switches() { g_rsxr_fg_row = rsxrfg::kRowNative; }  // the deferred FretGrid layout is written (fix/fretgrid)
-};
+using rsxrtest::Objects;
+using rsxrtest::Session;
+using rsxrtest::Switches;
 }  // namespace
 
 TEST(tuner8_copy_dispatch_follows_native_owner_and_valid_count) {
@@ -131,7 +104,7 @@ TEST(tuner8_sites_are_on_by_default_and_require_native_strings) {
 }
 
 TEST(tuner8_removed_ini_switch_is_ignored) {
-    // 1.0: [neck] native_tuner is gone; an old ini that still has it loads and only logs it.
+    // [neck] native_tuner is gone. An old ini that still has it loads and only logs it.
     wchar_t dir[MAX_PATH]{}, path[MAX_PATH]{};
 
     GetTempPathW(MAX_PATH, dir);
@@ -212,7 +185,7 @@ TEST(tuner8_session_storage_survives_runtime_isolation) {
     CHECK_EQ(*reinterpret_cast<uint32_t*>(session + rsxrtu::kStockLetters), 0x1000u);
     CHECK_EQ(*reinterpret_cast<uint32_t*>(session + rsxrtu::kStockPicks), 0x2000u);
     CHECK_EQ(RsxrTuner8_FreeSessionSize(session), rsxrtu::kSessionSize);
-    RsxrTuner8_InitSession(session);  // TU8ALLOC remains installed after isolation.
+    RsxrTuner8_InitSession(session);
     CHECK(RsxrTuner8_HasSession(session));
     CHECK(!RsxrTuner8_Apply(session, offs, 7, extra));
     CHECK_EQ(RsxrTuner8_FreeSessionSize(session), rsxrtu::kSessionSize);
@@ -248,7 +221,7 @@ TEST(tuner8_order_is_lowest_string_first) {
         CHECK_EQ(o[i], eight[i]);
     }
 
-    // Steps: identity for six (stock cur+1 / cur-1 inside 0..n-1), the order for seven / eight.
+    // Steps are the identity for six strings and the order for seven and eight.
     rsxrtu::Order(6, o);
 
     for (int c = 0; c < 6; ++c) {
@@ -286,31 +259,6 @@ TEST(tuner8_targets_and_labels) {
 }
 
 namespace {
-struct Session {
-    uint8_t b[rsxrtu::kSessionSize]{};
-
-    Session() {
-        g_rsxr_native_tuner = 1;
-
-        for (int s = 0; s < 6; ++s) {
-            reinterpret_cast<int32_t*>(b + rsxrtu::kStockOpen)[s] = 40 + 5 * s;
-            reinterpret_cast<uint32_t*>(b + rsxrtu::kStockLetters)[2 * s] = 0x1000 + s;
-            reinterpret_cast<uint32_t*>(b + rsxrtu::kStockLetters)[2 * s + 1] = 0x2000 + s;
-            reinterpret_cast<uint32_t*>(b + rsxrtu::kStockPicks)[s] = 0x3000 + s;
-            reinterpret_cast<int32_t*>(b + rsxrtu::kStockLast)[s] = s;
-        }
-
-        RsxrTuner8_InitSession(b);
-    }
-
-    ~Session() { RsxrTuner8_FreeSessionSize(b); }
-
-    template <class T>
-    T& at(uint32_t off) {
-        return *reinterpret_cast<T*>(b + off);
-    }
-};
-
 int g_restarts = 0, g_selected = -1;
 
 void __fastcall EnterCheck(uintptr_t submode, uintptr_t, uint8_t* session) {
@@ -331,7 +279,7 @@ TEST(tuner8_apply_makes_a_native_session_and_moves_the_entities) {
     Session s;
     const int offs[6] = {0, 0, 0, 0, 0, 0}, extra[2] = {0, 0};
 
-    CHECK(!RsxrTuner8_Apply(s.b, offs, 6, extra));  // six strings: the game's code
+    CHECK(!RsxrTuner8_Apply(s.b, offs, 6, extra));  // six strings use the game's code
     CHECK(!RsxrTuner8_IsNative(s.b));
     CHECK(RsxrTuner8_Apply(s.b, offs, 7, extra));
     CHECK(RsxrTuner8_IsNative(s.b));
@@ -349,7 +297,7 @@ TEST(tuner8_apply_makes_a_native_session_and_moves_the_entities) {
     CHECK_EQ(s.at<int32_t>(rsxrtu::kOpen + 4 * 6), 35);
     CHECK_EQ(s.at<int32_t>(rsxrtu::kLastPick + 4 * 6), -2);
     CHECK_EQ(s.at<uint32_t>(rsxrtu::kPicks + 4 * 6), 0u);
-    // Re-applied: 8 strings, then 6 (a native session stays native, its count and order follow).
+    // Re-applied with 8 strings, then 6. A native session stays native, its count and order follow.
     const int extra8[2] = {-1, 2};
 
     CHECK(RsxrTuner8_Apply(s.b, offs, 8, extra8));
@@ -357,7 +305,7 @@ TEST(tuner8_apply_makes_a_native_session_and_moves_the_entities) {
     CHECK_EQ(s.at<uint8_t>(rsxrtu::kOrder), 7);
     CHECK_EQ(s.at<int32_t>(rsxrtu::kOpen + 4 * 6), 34);
     CHECK_EQ(s.at<int32_t>(rsxrtu::kOpen + 4 * 7), 32);
-    CHECK_EQ(s.at<uint32_t>(rsxrtu::kLetters), 0x1000u);  // entities stay in the tail
+    CHECK_EQ(s.at<uint32_t>(rsxrtu::kLetters), 0x1000u);
     CHECK(RsxrTuner8_Apply(s.b, offs, 6, extra));
     CHECK_EQ(s.at<uint8_t>(rsxrtu::kCount), 6);
     CHECK_EQ(s.at<uint8_t>(rsxrtu::kOrder), 0);
@@ -369,10 +317,9 @@ TEST(tuner8_apply_makes_a_native_session_and_moves_the_entities) {
 }
 
 TEST(tuner8_goes_native_for_a_seven_built_guitar_whatever_the_target) {
-    // fix/menutuner (a): pure rule.
     CHECK(!rsxrtu::GoesNative(6, false, 6));
-    CHECK(!rsxrtu::GoesNative(6, false, 0));  // no guitar bound yet
-    CHECK(!rsxrtu::GoesNative(4, false, 4));  // bass
+    CHECK(!rsxrtu::GoesNative(6, false, 0));
+    CHECK(!rsxrtu::GoesNative(4, false, 4));
     CHECK(rsxrtu::GoesNative(6, false, 7));
     CHECK(rsxrtu::GoesNative(6, false, 8));
     CHECK(rsxrtu::GoesNative(7, false, 6));
@@ -380,10 +327,10 @@ TEST(tuner8_goes_native_for_a_seven_built_guitar_whatever_the_target) {
 }
 
 TEST(tuner8_extended_bass_starts_on_the_low_b) {
-    // A 5/6-string bass goes native, its order starts on the low B (string 4) and ends on the G / high C.
+    // A 5- or 6-string bass goes native. Its order starts on the low B (string 4) and ends on the G or high C.
     CHECK(rsxrtu::GoesNative(6, false, 5, true));
     CHECK(rsxrtu::GoesNative(6, false, 6, true));
-    CHECK(!rsxrtu::GoesNative(4, false, 4, true));  // a four-string bass keeps the stock tuner
+    CHECK(!rsxrtu::GoesNative(4, false, 4, true));
 
     uint8_t o[8];
 
@@ -405,7 +352,7 @@ TEST(tuner8_extended_bass_starts_on_the_low_b) {
 
     CHECK_EQ(rsxrtu::Step(o, 6, 3, 1), 5);
     CHECK_EQ(rsxrtu::Step(o, 6, 0, -1), 4);
-    rsxrtu::Order(4, o, true);  // four strings: the stock order
+    rsxrtu::Order(4, o, true);
 
     for (int i = 0; i < 4; ++i) {
         CHECK_EQ(o[i], i);
@@ -413,25 +360,25 @@ TEST(tuner8_extended_bass_starts_on_the_low_b) {
 }
 
 TEST(tuner8_six_string_target_on_a_seven_built_guitar_is_a_native_session) {
-    // The owner's crash (tests/owner-crash1): main-menu tuner, 6-string tuning, guitar built with 7 -> the stock
-    // UI_PlayerTuner_SetupPicks 0x5B1E50 wrote +144h[6]. Now TS makes the session native (six strings, 8-slot tail).
+    // The owner's crash. Main-menu tuner, 6-string tuning and a guitar built with 7 made the stock
+    // UI_PlayerTuner_SetupPicks 0x5B1E50 write +0x144[6]. Now TS makes the session native with an 8-slot tail.
     Switches save;
     Session s;
     Objects o;
 
     g_rsxr_native_strings = 1;
-    std::memcpy(s.b + 0x2C, o.session + 0x2C, 4);  // the session's guitar = o.guitar (native GuitarStrings)
+    std::memcpy(s.b + 0x2C, o.session + 0x2C, 4);  // the session's guitar is o.guitar
     const int offs[6] = {0, 0, 0, 0, 0, 0}, extra[2] = {0, 0};
 
     o.info[0xB] = 6;
     CHECK_EQ(RsxrTuner8_GuitarCount(s.b), 6u);
-    CHECK(!RsxrTuner8_Apply(s.b, offs, 6, extra));  // 6 on 6: the game's code, as before
+    CHECK(!RsxrTuner8_Apply(s.b, offs, 6, extra));  // 6 on 6 runs the game's code
     CHECK(!RsxrTuner8_IsNative(s.b));
     o.info[0xB] = 7;
     CHECK_EQ(RsxrTuner8_GuitarCount(s.b), 7u);
     CHECK(RsxrTuner8_Apply(s.b, offs, 6, extra));
     CHECK(RsxrTuner8_IsNative(s.b));
-    CHECK_EQ(s.at<uint8_t>(rsxrtu::kCount), 6);  // six pegs / strings tuned
+    CHECK_EQ(s.at<uint8_t>(rsxrtu::kCount), 6);
     CHECK_EQ(s.at<uint8_t>(rsxrtu::kOrder), 0);
 
     for (int k = 0; k < 6; ++k) {
@@ -439,7 +386,7 @@ TEST(tuner8_six_string_target_on_a_seven_built_guitar_is_a_native_session) {
         CHECK_EQ(s.at<uint32_t>(rsxrtu::kStockPicks + 4 * k), 0u);
     }
 
-    CHECK_EQ(s.at<uint32_t>(rsxrtu::kPicks + 4 * 6), 0u);  // slot 6 exists in the tail (the crash slot)
+    CHECK_EQ(s.at<uint32_t>(rsxrtu::kPicks + 4 * 6), 0u);  // slot 6, the crash slot, exists in the tail
 }
 
 TEST(tuner8_ensure_native_converts_only_stock_sessions_on_seven_built_guitars) {
@@ -448,22 +395,24 @@ TEST(tuner8_ensure_native_converts_only_stock_sessions_on_seven_built_guitars) {
 
     g_rsxr_native_strings = 1;
 
-    {  // guitar built with 6 (and bass, and no guitar): stays stock
+    {  // guitar built with 6, bass, or no guitar stays stock
         Session s;
 
         std::memcpy(s.b + 0x2C, o.session + 0x2C, 4);
         o.info[0xB] = 6;
         CHECK(!RsxrTuner8_EnsureNative(s.b, "test"));
         CHECK(!RsxrTuner8_IsNative(s.b));
+        o.info[rsxr::kInfoKind] = rsxr::kKindBass;
         o.info[0xB] = 4;
         CHECK(!RsxrTuner8_EnsureNative(s.b, "test"));
         CHECK(!RsxrTuner8_IsNative(s.b));
+        o.info[rsxr::kInfoKind] = 1;
         std::memset(s.b + 0x2C, 0, 4);
         CHECK(!RsxrTuner8_EnsureNative(s.b, "test"));
         CHECK_EQ(RsxrTuner8_GuitarCount(s.b), 0u);
     }
 
-    {  // guitar built with 7: native, six strings, the session's own offsets (+50h)
+    {  // guitar built with 7 goes native with the session's own offsets (+0x50)
         Session s;
 
         std::memcpy(s.b + 0x2C, o.session + 0x2C, 4);
@@ -482,10 +431,10 @@ TEST(tuner8_ensure_native_converts_only_stock_sessions_on_seven_built_guitars) {
         }
 
         CHECK_EQ(s.at<int32_t>(rsxrtu::kOpen), 38);
-        CHECK(RsxrTuner8_EnsureNative(s.b, "test"));  // idempotent
+        CHECK(RsxrTuner8_EnsureNative(s.b, "test"));
     }
 
-    {  // the guitar has no native GuitarStrings: cannot be made native (logged), stays stock
+    {  // without native GuitarStrings it stays stock
         Session s;
         Objects bad;
 
@@ -496,7 +445,7 @@ TEST(tuner8_ensure_native_converts_only_stock_sessions_on_seven_built_guitars) {
         CHECK(!RsxrTuner8_IsNative(s.b));
     }
 
-    {  // an unregistered (stock-sized) session: never touched
+    {  // an unregistered stock-sized session is never touched
         uint8_t stock[rsxrtu::kSessionSize]{};
 
         std::memcpy(stock + 0x2C, o.session + 0x2C, 4);
@@ -676,7 +625,7 @@ TEST(tuner8_mid_hooks_follow_the_order_and_leave_stock_sessions_alone) {
     c.jump = 0x1234;
     Rsxr_Mid_TS8F1(c);
     Rsxr_Mid_TS8F2(c);
-    Rsxr_Mid_TS8F3(c);  // stock session: replay only
+    Rsxr_Mid_TS8F3(c);  // stock session, replay only
     CHECK_EQ(c.jump, 0x1234u);
     CHECK_EQ(c.edi, 0u);
     CHECK_EQ(s.at<int32_t>(rsxrtu::kCur), 0);
@@ -694,18 +643,31 @@ TEST(tuner8_mid_hooks_follow_the_order_and_leave_stock_sessions_alone) {
     CHECK_EQ(c.jump, 0x1234u);
     Rsxr_Mid_TS8F3(c);
     CHECK_EQ(c.edi, 6u);
-    c.edi = 5;
-    s.at<uint8_t>(0x22D) = 1;  // reverse pass: the stock 5 stays
+    c.edi = 2;
+    s.at<uint8_t>(rsxrtu::kReversePass) = 1;  // the reverse pass starts on the last string of the order
     Rsxr_Mid_TS8F3(c);
     CHECK_EQ(c.edi, 5u);
-    // Reset: the tail takes the standard tuning, zero peaks.
+
+    for (int strings : {5, 6}) {  // a 5-string bass ends on its G, a 6-string bass on the high C
+        Session bass;
+
+        CHECK(RsxrTuner8_Apply(bass.b, offs, strings, extra, strings));
+        bass.at<uint8_t>(rsxrtu::kReversePass) = 1;
+        c.esi = uint32_t(uintptr_t(bass.b));
+        c.edi = 2;
+        Rsxr_Mid_TS8F3(c);
+        CHECK_EQ(c.edi, strings == 5 ? 3u : 5u);
+    }
+
+    c.esi = uint32_t(uintptr_t(s.b));
+    // Reset gives the tail the standard tuning and zero peaks.
     s.at<int32_t>(rsxrtu::kOpen + 4 * 6) = 99;
     s.at<float>(rsxrtu::kPeaks) = 1.0f;
     Rsxr_Mid_TS8RS(c);
     CHECK_EQ(s.at<int32_t>(rsxrtu::kOpen + 4 * 6), 35);
     CHECK_EQ(s.at<int32_t>(rsxrtu::kOpen), 40);
     CHECK(s.at<float>(rsxrtu::kPeaks) == 0.0f);
-    // Wrong instrument: the target of the string at [ebp+8].
+    // Wrong instrument uses the target of the string at [ebp+8].
     uint32_t frame[4]{0, 0, 6, 0};
 
     c.ebp = uint32_t(uintptr_t(frame));
@@ -714,7 +676,7 @@ TEST(tuner8_mid_hooks_follow_the_order_and_leave_stock_sessions_alone) {
     CHECK_EQ(c.ecx, 6u);
     CHECK_EQ(c.edx, 35u);
     CHECK_EQ(c.jump, 0x5B2D8Fu);
-    // Tuned sound: the note of string 6 itself (EDI is clamped to 5 by then).
+    // Tuned sound uses the note of string 6 itself. EDI is clamped to 5 by then.
     uint32_t stack[2]{0, uint32_t(uintptr_t(s.b))};
 
     c.esp = uint32_t(uintptr_t(stack));
@@ -722,7 +684,7 @@ TEST(tuner8_mid_hooks_follow_the_order_and_leave_stock_sessions_alone) {
     Rsxr_Mid_TS8SN1(c);
     uint32_t local[16]{};
 
-    local[16 - 9] = uint32_t(uintptr_t(s.b));  // [ebp-24h]
+    local[16 - 9] = uint32_t(uintptr_t(s.b));  // [ebp-0x24]
     c.ebp = uint32_t(uintptr_t(local + 16));
     c.jump = 0;
     c.eax = 0;
@@ -757,7 +719,7 @@ TEST(tuner8_shared_tuner_sites_stay_and_the_b_phase_is_gone) {
     g_rsxr_native_fretgrid = 1;
     g_rsxr_native_colours = 1;
 
-    // 1.0: the six-slot B-phase tuner sites were removed with their stubs.
+    // The six-slot B-phase tuner sites were removed in 1.0.
     for (const char* id :
          {"T1", "TA", "TR", "M1", "M2", "L1", "L2", "TLC", "TLI", "TLO1", "TLO2", "TF", "PK", "PE", "TD"}) {
         CHECK(Rsxr_FindHook(id) == nullptr);

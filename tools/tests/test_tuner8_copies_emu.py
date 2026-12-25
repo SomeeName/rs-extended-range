@@ -109,6 +109,28 @@ def test_mode2_entry_accepts_the_extra_strings(n):
     assert cur(m) == n - 1 and any(c[0] == 0x5B0490 for c in calls)
 
 
+# Sessions of the extended basses, real and with Emulated Bass, where only the four guitar strings are tuned.
+BASSES = [(5, 5), (6, 6), (5, 4), (6, 4)]
+BASS_OPEN = [28, 33, 38, 43, 23, 48, 35, 30]
+
+
+def bass_machine(n, tuned, fields, reverse=0):
+    m = h.Machine(True)
+    m.session(n, fields, h.arrays_for(BASS_OPEN, OFFS), stock_count=n, bass=True, tuned=tuned)
+    m.uc.mem_write(h.SESSION + 0x22D, bytes([reverse]))
+    return m, list(h.order(tuned, True)[:tuned])
+
+
+@pytest.mark.parametrize("n,tuned", BASSES)
+def test_mode2_menu_start_on_a_bass(n, tuned):
+    for reverse in (0, 1):
+        m, order = bass_machine(n, tuned, {0x18: 0}, reverse)
+        calls = m.run("TS8M2E", {"eax": 0}, stack=[h.SESSION, 0])
+        assert cur(m) == order[-1 if reverse else 0]
+        sel = [c for c in calls if c[0] == 0x5B0490]
+        assert sel and all(c[1][5] == cur(m) for c in sel)
+
+
 # --- modes: the advance after a tuned string ------------------------------------------------------
 TUNED = {0x85E2E0: 1, 0x5B4360: 1, 0x5B0C20: 1}
 
@@ -148,6 +170,20 @@ def test_precision_modes_walk_the_order(fid, n, reverse):
         else:
             assert cur(m) == c
             assert (0x5AFAE0 if fid == "TS8MD2" else 0x5AFCF0) in [x[0] for x in calls]  # end of the pass
+
+
+@pytest.mark.parametrize("fid", ["TS8MD0", "TS8MD1", "TS8MD2", "TS8MD3"])
+@pytest.mark.parametrize("n,tuned", BASSES)
+def test_modes_walk_the_strings_of_a_bass(fid, n, tuned):
+    check = fid in ("TS8MD0", "TS8MD1")
+    for reverse in (0,) if check else (0, 1):
+        order = list(h.order(tuned, True)[:tuned])
+        order = order[::-1] if reverse else order
+        for c, following in zip(order, order[1:] + [None]):
+            m, _ = bass_machine(n, tuned, {0x74: c, 0x110: 1, 0x1C: 0, 0x18: 0 if check else 2}, reverse)
+            calls = m.run(fid, {"eax": h.SESSION}, [] if check else [h.SESSION], TUNED)
+            assert cur(m) == (c if following is None else following)
+            assert (0x5B0490 in [x[0] for x in calls]) == (following is not None)
 
 
 @pytest.mark.parametrize("fid", ["TS8MD0", "TS8MD1"])

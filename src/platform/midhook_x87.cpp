@@ -1,14 +1,13 @@
-// The x87 extended-precision maths of RsxrMid::Context (midhook.h): the ST0 accessors on a full-mode FXSAVE image.
+// x87 extended-precision math of RsxrMid::Context, the ST0 accessors on a full-mode FXSAVE image.
 #include "platform/midhook.h"
 #include <cstring>
 
-// ---- x87 stack of the FXSAVE image (Context::fpu, full mode) ----
-// Image layout (Intel SDM vol. 1, FXSAVE): FSW at +2 (TOP in bits 11-13, C1 bit 9), the abridged tag byte at +4 (bit
-// i = physical register i valid), ST(i) in stack order at +32 + 16 * i (80 bits each).
+// FXSAVE image layout (Intel SDM vol. 1). FSW at +2 with TOP in bits 11-13 and C1 in bit 9, the abridged tag byte at
+// +4 with bit i set for a valid physical register i, and ST(i) in stack order at +32 + 16 * i, 80 bits each.
 namespace {
 constexpr size_t kFsw = 2, kTag = 4, kSt = 32, kStride = 16;
 
-// The FXSAVE image of a full-mode context; nullptr in light mode (0) and sse mode (a tagged SseResult pointer).
+// The FXSAVE image of a full-mode context, nullptr in light and SSE mode.
 const uint8_t* Image(uint32_t fpu) {
     return fpu && !(fpu & 1) ? reinterpret_cast<const uint8_t*>(uintptr_t(fpu)) : nullptr;
 }
@@ -31,7 +30,7 @@ unsigned LeadingZeros(uint64_t v) {
     return n;
 }
 
-// Exact double -> 80-bit extended (as `fld qword`: a signalling NaN comes back quiet). Integer only.
+// Exact double to 80-bit extended, like `fld qword`. A signaling NaN comes back quiet. Integer math only.
 void ToExtended(double value, uint8_t* extended) {
     uint64_t bits;
 
@@ -47,7 +46,7 @@ void ToExtended(double value, uint8_t* extended) {
     } else if (exponent) {
         biased = exponent - 1023 + 16383;
         mantissa = 1ull << 63 | fraction << 11;
-    } else if (fraction) {  // denormal: normalised, extended has the range
+    } else if (fraction) {  // denormal, normalized since extended has the range
         const unsigned shift = LeadingZeros(fraction << 11);
 
         biased = 16383 - 1022 - shift;
@@ -60,7 +59,7 @@ void ToExtended(double value, uint8_t* extended) {
     std::memcpy(extended + 8, &top, 2);
 }
 
-// 80-bit extended -> double, rounded to nearest even (as `fstp qword` with the FNINIT control word). Integer only.
+// 80-bit extended to double, rounded to nearest even like `fstp qword` with the FNINIT control word. Integer only.
 double FromExtended(const uint8_t* extended) {
     uint64_t mantissa;
     uint16_t top;
@@ -71,15 +70,15 @@ double FromExtended(const uint8_t* extended) {
     const int biased = top & 0x7fff;
     uint64_t bits = sign;
 
-    if (biased == 0x7fff) {  // infinity, or a NaN: quiet, top 51 payload bits kept
+    if (biased == 0x7fff) {  // infinity, or a quiet NaN with the top 51 payload bits kept
         bits |= infinity | (mantissa << 1 ? 1ull << 51 | (mantissa >> 11 & ((1ull << 52) - 1)) : 0);
     } else if (biased && !(mantissa >> 63)) {
-        bits = 0xfff8000000000000ull;  // unnormal: the x87 refuses it (invalid) and stores the default NaN
+        bits = 0xfff8000000000000ull;  // unnormal. The x87 stores the default NaN for it
     } else if (mantissa) {
         const unsigned lz = LeadingZeros(mantissa);
         int exponent = (biased ? biased : 1) - 16383 - int(lz);  // of the leading one
         const uint64_t m = mantissa << lz;
-        // 53 bits of a normal result; a denormal one keeps fewer (shift up to 64 + 1 rounds to zero).
+        // A normal result keeps 53 bits, a denormal one fewer.
         const int shift = exponent >= -1022 ? 11 : 11 + (-1022 - exponent);
         uint64_t fraction = 0;
         uint64_t rest = m, half = 1ull << 63;
@@ -89,7 +88,7 @@ double FromExtended(const uint8_t* extended) {
             rest = m & ((1ull << shift) - 1);
             half = 1ull << (shift - 1);
         } else if (shift > 64) {
-            rest = 1, half = 2;  // below half the smallest denormal: zero (rest != 0 never ties)
+            rest = 1, half = 2;  // below half the smallest denormal, rounds to zero
         }
 
         if (rest > half || (rest == half && (fraction & 1))) {
@@ -104,7 +103,7 @@ double FromExtended(const uint8_t* extended) {
 
             bits |= exponent > 1023 ? infinity : uint64_t(exponent + 1023) << 52 | (fraction & ((1ull << 52) - 1));
         } else {
-            bits |= fraction;  // a carry into bit 52 is the smallest normal, as encoded
+            bits |= fraction;  // a carry into bit 52 gives the smallest normal
         }
     }
 
@@ -153,11 +152,11 @@ bool RsxrMid::Context::SetSt0(double value) {
 bool RsxrMid::Context::PushSt0(double value) {
     auto* image = const_cast<uint8_t*>(Image(fpu));
     if (!image || Valid(image, 7)) {
-        return false;  // no image, or ST7 is in use: `fld` would overflow the stack
+        return false;  // no image, or ST7 is in use and `fld` would overflow
     }
 
     for (size_t i = kSt + 7 * kStride; i-- > kSt;) {
-        image[i + kStride] = image[i];  // ST(i) -> ST(i + 1)
+        image[i + kStride] = image[i];
     }
 
     const unsigned top = (Top(image) + 7) & 7;
@@ -172,8 +171,7 @@ bool RsxrMid::Context::PushSt0(double value) {
 }
 
 namespace {
-// The magnitude of a supported 80-bit value as an ordered key (exponent, mantissa): zeros, denormals, normals and
-// infinity. false for a NaN or an unnormal (the x87 compares those unordered).
+// The magnitude of an 80-bit value as an ordered key. False for a NaN or an unnormal, which the x87 compares unordered.
 bool Magnitude(const uint8_t* extended, uint16_t& exponent, uint64_t& mantissa, bool& negative) {
     uint16_t top;
 
@@ -183,7 +181,7 @@ bool Magnitude(const uint8_t* extended, uint16_t& exponent, uint64_t& mantissa, 
     negative = (top >> 15) != 0;
 
     if (exponent == 0x7fff) {
-        return mantissa == 1ull << 63;  // infinity; a NaN or a pseudo-infinity / pseudo-NaN (no integer bit) is not
+        return mantissa == 1ull << 63;  // infinity. A NaN, pseudo-infinity or pseudo-NaN is not
     }
 
     if (exponent && !(mantissa >> 63)) {

@@ -1,16 +1,16 @@
-// The native FretGrid's logic (fretgrid.h): the native-grid registry, the stock -> native grid migration and the
-// extra cells 6/7. Values in, values out; the game glue is hooks.cpp.
+// Native FretGrid logic without game access. The native-grid registry, grid migration and extra cells 6/7.
 #include "features/fretgrid/fretgrid.h"
 #include "model/instrument.h"
 #include <cstring>
 
 namespace rsxrfg {
 namespace {
-// Native-layout grids (game thread only). Registration cannot allocate or throw into FGCT. Creation age cannot
-// prove a grid dead: never evict an entry. Exhaustion disables migration, just like any other failed registration,
-// so a native block can never be copied or sized-freed as stock. Recycled addresses reuse their existing entry.
+// Native-layout grids, game thread only. Registration cannot allocate or throw into FGCT. Only the end of its guitar
+// removes a grid, since age cannot prove it dead. Exhaustion disables migration, so a native block is never treated as
+// stock.
 struct RegEntry {
     uintptr_t addr;
+    const uint8_t* guitar;
 };
 
 RegEntry g_reg[kRegistryCapacity] = {};
@@ -25,7 +25,7 @@ void ResetRegistry() noexcept {
     g_regFault = g_regInject = false;
 }
 
-bool MarkNative(const uint8_t* grid) noexcept {
+bool MarkNative(const uint8_t* grid, const uint8_t* guitar) noexcept {
     if (!grid) {
         return true;
     }
@@ -54,9 +54,21 @@ bool MarkNative(const uint8_t* grid) noexcept {
         return false;
     }
 
-    *slot = RegEntry{a};
+    *slot = RegEntry{a, guitar};
 
     return true;
+}
+
+void ForgetGuitar(const uint8_t* guitar) noexcept {
+    if (!guitar) {
+        return;
+    }
+
+    for (auto& e : g_reg) {
+        if (e.guitar == guitar) {
+            e = RegEntry{};
+        }
+    }
 }
 
 bool IsNative(const uint8_t* grid) noexcept {

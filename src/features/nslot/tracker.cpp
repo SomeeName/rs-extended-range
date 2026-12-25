@@ -16,8 +16,8 @@ int Child(const uint8_t* ev, int s) {
 }
 
 namespace {
-// The flag pair of one eval: 0 = neither +64h nor +84h set ("empty"), else the AND of field (when
-// +64h) and field + 20h (when +84h), starting from `al`.
+// The flag pair of one eval. Returns 0 ("empty") when neither +0x64 nor +0x84 is set. Otherwise it ANDs `al` with
+// field when +0x64 is set and with field + 0x20 when +0x84 is set.
 bool Empty(const uint8_t* e) {
     return !e[0x64] && !e[0x84];
 }

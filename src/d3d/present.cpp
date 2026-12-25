@@ -10,7 +10,7 @@ extern "C" HRESULT __stdcall Rsxr_PresentHook(IDirect3DDevice9* dev, const RECT*
                                               const RGNDATA* dirty);
 extern "C" HRESULT __stdcall Rsxr_ResetHook(IDirect3DDevice9* dev, D3DPRESENT_PARAMETERS* pp);
 
-// Hot-patchable thunks, as in d3d/swap_hook.cpp: a trampoline hooker reading these slots can hook them after us.
+// Hot-patchable thunks, so a trampoline hooker reading these slots can hook them after us.
 extern "C" __declspec(naked) void Rsxr_Thunk_Present() {
     __asm {
         mov edi, edi
@@ -39,17 +39,18 @@ using Present_t = HRESULT(__stdcall*)(IDirect3DDevice9*, const RECT*, const RECT
 using Reset_t = HRESULT(__stdcall*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
 
 rsxrd3d::VtHook g_hook;
-volatile bool g_dead;  // a callback faulted: no callback any more
+volatile bool g_dead;  // a callback faulted, no more callbacks
 RsxrPresentCallbacks g_cb;
 volatile LONG g_frames, g_faults;
 const RsxrSehReader g_mem{};
+// g_hook.dev points at this vtable holder until the first call through the vtable names the device.
+void* g_vtHolder;
 const rsxrd3d::VtSlotPair kSlots{
     "overlay",
     kSlotReset,
     {reinterpret_cast<uintptr_t>(&Rsxr_Thunk_Reset), reinterpret_cast<uintptr_t>(&Rsxr_Thunk_Present)}};
 static_assert(kSlotPresent == kSlotReset + 1, "VtSlotPair hooks two neighbouring slots");
 
-// d3d9's entry points of slots 16 (Reset) and 17 (Present).
 Reset_t OrigReset() {
     return reinterpret_cast<Reset_t>(g_hook.orig.lo);
 }
@@ -96,8 +97,8 @@ void CallBeforeReset(IDirect3DDevice9* dev) {
     }
 }
 
-// Issue #490: the game's own Reset failed with D3DERR_INVALIDCALL once and kept failing. Logs the parameters of the
-// first successful Reset and of the first failed ones, so the next occurrence shows whether they differ.
+// Issue #490. The game's own Reset failed with D3DERR_INVALIDCALL once and kept failing. Logs the parameters of the
+// first successful and first failed Resets, so the next case shows whether they differ.
 void LogReset(HRESULT hr, const D3DPRESENT_PARAMETERS* pp, const void* caller) {
     static volatile LONG s_ok = 0, s_failed = 0;
     volatile LONG* const count = SUCCEEDED(hr) ? &s_ok : &s_failed;
@@ -126,11 +127,25 @@ void CallAfterReset(IDirect3DDevice9* dev, HRESULT hr) {
         Fault("after-Reset");
     }
 }
+
+// The first Present or Reset through a vtable hooked by RsxrPresent_InstallOnVtable names the device.
+void Adopt(IDirect3DDevice9* dev) {
+    if (g_hook.dev != &g_vtHolder) {
+        return;
+    }
+
+    auto* const slot = reinterpret_cast<PVOID volatile*>(&g_hook.dev);
+
+    if (InterlockedCompareExchangePointer(slot, dev, &g_vtHolder) == &g_vtHolder) {
+        LogQuiet("overlay: device %p calls through vtable %p: adopted", static_cast<void*>(dev), g_vtHolder);
+    }
+}
 }  // namespace
 
 extern "C" HRESULT __stdcall Rsxr_PresentHook(IDirect3DDevice9* dev, const RECT* src, const RECT* dst, HWND wnd,
                                               const RGNDATA* dirty) {
     InterlockedIncrement(&g_frames);
+    Adopt(dev);
     if (dev == g_hook.dev && !g_dead && g_cb.onPresent) {
         CallPresent(dev);
     }
@@ -139,8 +154,8 @@ extern "C" HRESULT __stdcall Rsxr_PresentHook(IDirect3DDevice9* dev, const RECT*
 }
 
 extern "C" HRESULT __stdcall Rsxr_ResetHook(IDirect3DDevice9* dev, D3DPRESENT_PARAMETERS* pp) {
-    // beforeReset must run even after a fault elsewhere: our DEFAULT-pool objects would make the game's
-    // Reset fail. Its own fault only stops the callbacks.
+    // beforeReset must run even after a fault elsewhere, because our DEFAULT-pool objects would make Reset fail.
+    Adopt(dev);
     const bool ours = dev == g_hook.dev;
 
     if (ours && g_cb.beforeReset) {
@@ -184,6 +199,52 @@ bool RsxrPresent_InstallOn(void* device, const RsxrPresentCallbacks& cb) {
              reinterpret_cast<void*>(OrigReset()), modReset);
 
     return true;
+}
+
+bool RsxrPresent_InstallOnVtable(void** vtable, const RsxrPresentCallbacks& cb) {
+    if (!vtable || g_hook.installed) {
+        return false;
+    }
+
+    g_vtHolder = vtable;
+    if (g_hook.Begin(kSlots, &g_vtHolder) != rsxrd3d::VtInstall::New) {
+        return false;
+    }
+
+    char modPresent[MAX_PATH];
+
+    ModuleName(reinterpret_cast<void*>(g_hook.orig.hi), modPresent, sizeof modPresent);
+    g_cb = cb;
+    g_dead = false;
+    if (!g_hook.Finish(kSlots)) {
+        return false;
+    }
+
+    LogQuiet("overlay: vtable %p: Present slot %p (%s) -> hooked, waiting for its device", static_cast<void*>(vtable),
+             reinterpret_cast<void*>(OrigPresent()), modPresent);
+
+    return true;
+}
+
+bool RsxrPresent_Adopted() {
+    return g_hook.installed && g_hook.dev && g_hook.dev != &g_vtHolder;
+}
+
+void RsxrPresent_UninstallVtable() {
+    if (g_hook.dev != &g_vtHolder) {
+        return;  // a device called through it, so it stays
+    }
+
+    // Not VtHook::Uninstall, which clears the entry points that a call just inside the thunk still jumps through.
+    void** const vt = g_hook.vt;
+
+    if (vt) {
+        kSlots.Restore(vt, g_hook.orig);
+    }
+    g_hook.vt = nullptr;
+    g_hook.dev = nullptr;
+    g_hook.installed = false;
+    LogQuiet("overlay: vtable %p: no Present through it, slots restored", g_vtHolder);
 }
 
 void RsxrPresent_Recheck() {

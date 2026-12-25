@@ -4,40 +4,29 @@
 #include <cstdint>
 
 struct RsxrHookTable;
-// The native FretGrid hooks (group Fretgrid): the FGR<va> layout sites, FGRB, FGHK, FGCT.
+// The native FretGrid hooks (group Fretgrid): the FGR<va> layout sites, FGHK and FGCT.
 extern const RsxrHookTable kRsxrFretgridHooks;
 
-// Native capacity-8 Rnd_FretGrid (docs/ARCHITECTURE.md section 1), a member of the native 7-string unit (no ini
-// switch).
-//
-// Layout (every FretGrid of the process, guitar and bass alike):
-//   cells   +4          26 rows of 4 + 8 * 4Ch = 264h (stock 6 * 4Ch = 1CCh); row byte 0 = row valid, cell s at
-//                       row + 4 + s * 4Ch: +0 valid, +4 three local vec3, +28h three world vec3
-//   wires   +72A0h      26 rows of A0h + 8 * 30h = 220h (stock +2EC0h, 1C0h); the error records of strings 6/7
-//                       start empty
-//   tail    +5C40h..    unchanged (fretbars, spans, flags); owner size A9E0h (stock 72A0h), allocation and free
-// The edits are in-place byte patches (sites FGR<va>, tools/gen_fretgrid.py); no function is copied. The active
-// string counts (InstrumentInfo +0Bh) are untouched, so strings 6/7 are stored but not published.
-// FGRB (the build's "complete" exit 0x58FA25) fills the local points of cells 6/7 of a 6-string guitar:
-//   cell6 = 2 * cell0 - cell1, cell7 = 3 * cell0 - 2 * cell1 (the world points follow once ApplyOffset
-// runs over eight strings), valid only when cells 0 and 1 are valid.
-// Logic: fretgrid.cpp (the native-grid registry, MigrateGrid, FillExtraCells). Glue: hooks.cpp (the switch, the
-// deferred layout write, the grid replacement, the FGHK / FGCT mid-hooks), hooks_build.cpp (FGRB), registration.cpp
-// (kRsxrFretgridHooks; the FGR<va> rows come from sites.generated.inc, tools/gen_fretgrid.py).
+// Native capacity-8 Rnd_FretGrid, always on with the native 7-string unit.
+// Layout, for every FretGrid of the process:
+//   cells   +4          26 rows of 4 + 8 * 0x4C = 0x264 (stock 0x1CC). Row byte 0 = row valid. Cell s at
+//                       row + 4 + s * 0x4C: +0 valid, +4 three local vec3, +0x28 three world vec3
+//   wires   +0x72A0     26 rows of 0xA0 + 8 * 0x30 = 0x220 (stock +0x2EC0, 0x1C0). Strings 6/7 start empty
+//   tail    +0x5C40..   unchanged. Owner size 0xA9E0 (stock 0x72A0), allocation and free
+// The edits are in-place byte patches from tools/gen_fretgrid.py. They leave the string count at InstrumentInfo
+// +0xB alone.
+// The publication ports (PUBGB, features/publish) fill the local points of cells 6/7 with FillExtraCells.
 
 extern "C" {
-// The native FretGrid is on (set by startup before any site is patched; a deferred write failure clears it).
+// The native FretGrid is on. Set before any site is patched, cleared when the layout can't be written.
 __declspec(dllexport) extern uintptr_t g_rsxr_native_fretgrid;
-// The row stride of a FretGrid cell row: 1CCh stock, 264h native. Read by the R1 stub and the C++ readers.
+// The row stride of a FretGrid cell row, 0x1CC stock or 0x264 native. Read by the R1 stub and the C++ readers.
 __declspec(dllexport) extern uintptr_t g_rsxr_fg_row;
-// FGHK (mid-hook at the Rnd_Guitar per-frame update 0x592AC0, [esp+4] = guitar): see rsxrfg::OnGuitarUpdate.
+// FGHK - mid-hook at the Rnd_Guitar per-frame update 0x592AC0, [esp+4] = guitar.
 __declspec(dllexport) void __cdecl Rsxr_Mid_FGHK(RsxrMid::Context& c);
-// FGCT (mid-hook after the FretGrid ctor in the guitar ctor 0x59267B, eax = grid): registers native grids.
+// FGCT - mid-hook after the FretGrid ctor in the guitar ctor 0x59267B, eax = grid, esi = guitar. Registers native
+// grids.
 __declspec(dllexport) void __cdecl Rsxr_Mid_FGCT(RsxrMid::Context& c);
-// FGRB (mid-hook at the build's "complete" exit, [ebp+8] = grid, [ebp+0Ch] = guitar) -> RsxrFg_BuildExtra(grid,
-// guitar).
-__declspec(dllexport) void __cdecl Rsxr_Mid_FGRB(RsxrMid::Context& c);
-__declspec(dllexport) void __cdecl RsxrFg_BuildExtra(uint8_t* grid, uint8_t* guitar);
 }
 
 namespace rsxrfg {
@@ -54,14 +43,12 @@ static_assert(kCapacity != 8 || (kRowNative == 0x264 && kWireRowNative == 0x220 
 constexpr uint32_t kCellLocal = 4, kCellWorld = 0x28;
 constexpr uint32_t kCellLocalFloats = (kCellWorld - kCellLocal) / 4;  // the local transform floats before the world one
 
-// Sets the switch and the stride variable (startup, and tests).
+// Sets the switch and the stride variable at startup and in tests.
 void Configure(bool native);
-// Startup: the switch is on but the layout is not yet in the code: the stride variable stays stock until the
-// deferred sites are written (OnGuitarUpdate).
+// The switch is on but the layout is not written yet. The stride stays stock until OnGuitarUpdate writes the sites.
 void ConfigureDeferred(bool native);
-// Startup: the resolved FGR sites are written by this function (restores them on failure). Retry: the thread freeze
-// timed out and nothing was written; OnGuitarUpdate tries again kApplyRetryMs later, kApplyAttempts times in all
-// (lastAttempt set on the final one, which then fails for good).
+// Startup writes the resolved FGR sites and restores them on failure. Retry means the thread freeze timed out and
+// nothing was written. OnGuitarUpdate retries after kApplyRetryMs, kApplyAttempts times, and the last one is final.
 enum class ApplyResult { Applied, Failed, Retry };
 using ApplyFn = ApplyResult (*)(bool lastAttempt);
 constexpr unsigned kApplyAttempts = 5, kApplyRetryMs = 1000;
@@ -69,28 +56,27 @@ constexpr unsigned kApplyAttempts = 5, kApplyRetryMs = 1000;
 void SetDeferredApply(ApplyFn apply);
 // True while native_fretgrid is on and the deferred layout is still to be written (not failed).
 bool LayoutPending();
-// The migration, pure (tests): a native grid built from a stock-size one. `fresh` = a constructed native grid.
-// Header dword, cell rows, wire rows and the tail move to their native offsets; the cells / wire records of
-// strings 6 and 7 stay as constructed.
+// Pure migration for tests: builds native grid `fresh` from a stock-size one. Strings 6/7 stay as constructed.
 void MigrateGrid(const uint8_t* old, uint8_t* fresh);
-// Native-grid registry (pointer set; stock-size blocks cannot be sized, the game's allocator is not the CRT's):
-// a grid is native iff it was built after the layout was written (OnGridCreated, FGCT) or already migrated.
-// Fixed-capacity (kRegistryCapacity, no allocation or eviction). Exhaustion disables migration rather than risk
-// mistaking a live native grid for a stock-size one; updates must skip unregistered grids then. Nothing here can throw.
+// Native-grid registry. Stock-size blocks cannot be sized because the game's allocator is not the CRT's, so a grid
+// counts as native only if it was built after the layout write or migrated. An entry stays until ForgetGuitar drops the
+// grids of a destroyed guitar. Fixed capacity: exhaustion disables migration, and updates must then skip unregistered
+// grids. Nothing here can throw.
 constexpr unsigned kRegistryCapacity = 256;
 void ResetRegistry() noexcept;
-bool MarkNative(const uint8_t* grid) noexcept;      // false: not registered (fail-safe: migration is off)
+// `guitar` owns the grid. False: not registered (fail-safe: migration is off).
+bool MarkNative(const uint8_t* grid, const uint8_t* guitar) noexcept;
+void ForgetGuitar(const uint8_t* guitar) noexcept;  // the guitar was destroyed, and its grid with it
 bool IsNative(const uint8_t* grid) noexcept;        // registered native layout, even after a failure
 bool NeedsMigration(const uint8_t* grid) noexcept;  // non-null and not registered (false after a failure)
 unsigned RegistrySize() noexcept;
 bool RegistryFailed() noexcept;
 void DisableMigration() noexcept;
 void InjectRegistryFailure(bool on) noexcept;  // tests only
-void OnGridCreated(uint8_t* grid) noexcept;    // FGCT: registers once the layout is written
-// Every call (game thread, guitar update entry, before any FretGrid code of that frame): the first writes the
-// deferred FGR sites and switches the stride variable; each guitar whose FretGrid is not registered native (built
-// before the layout existed) gets a native one, once.
-// False: FGHK must return without running the update (native code cannot use a stock-size grid).
+// FGCT: registers once the layout is written.
+void OnGridCreated(const uint8_t* grid, const uint8_t* guitar) noexcept;
+// Runs at each guitar update on the game thread. The first call writes the deferred FGR sites and the stride.
+// Each guitar whose FretGrid is not registered native gets a native one, once. False means FGHK must skip the update.
 bool OnGuitarUpdate(uint8_t* guitar);
 // Tests: replace the game allocator/constructor boundary; null restores each game function.
 void SetGridAllocatorForTests(void* (*allocate)(uint32_t), void* (*construct)(void*), void (*free)(void*, uint32_t));
@@ -106,10 +92,10 @@ inline uint8_t* Cell(uint8_t* grid, uint32_t f, uint32_t s) {
     return grid + kCellsOff + f * kRowNative + 4 + s * kCell;
 }
 
-// Pure: cells 6/7 of the first `frets` rows from cells 0/1 (native layout). Returns the rows filled.
+// Pure: the local points of cells 6/7 of the first `frets` rows (native layout), cell6 = 2 * cell0 - cell1 and
+// cell7 = 3 * cell0 - 2 * cell1. Only rows whose cells 0 and 1 are valid. Returns the rows filled.
 int FillExtraCells(uint8_t* grid, uint32_t frets);
 }  // namespace rsxrfg
 
-// At startup, before any site is patched: the native FretGrid switch goes on (mandatory since 1.0) with the deferred
-// layout write (rsxrfg::ConfigureDeferred).
+// At startup, before any site is patched, turns the native FretGrid on with the deferred layout write.
 void RsxrFg_Configure();

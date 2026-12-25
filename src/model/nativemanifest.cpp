@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace rsxrnative {
@@ -11,12 +12,15 @@ constexpr int kMaxDepth = 64;
 constexpr int kMaxStrings = rsxr::kMaxFormatStrings;
 constexpr std::string_view kBom = "\xEF\xBB\xBF";
 constexpr std::string_view kMarker = "\"ExtendedRange\"";
+constexpr std::string_view kOurKeys = "\"Rsxr";  // the start of kSharedSection and of the older extra Tuning keys
+constexpr std::string_view kEntries = "Entries";
+constexpr size_t kPersistentIdLength = 32;  // hex digits, the key of an arrangement in the entry list
 
 struct Member {
-    size_t begin = 0;                 // the key's opening quote
-    size_t keyBegin = 0, keyEnd = 0;  // the key without its quotes
+    size_t begin = 0;
+    size_t keyBegin = 0, keyEnd = 0;
     size_t valueBegin = 0, valueEnd = 0;
-    int object = -1;  // index of the value's Object, -1 when the value is not an object
+    int object = -1;  // -1 when the value is not an object
 };
 
 struct Object {
@@ -30,7 +34,7 @@ struct Edit {
 
 struct Fail {};
 
-// The objects of a JSON text and their members, as spans of the text. Throws Fail on text it does not accept.
+// The objects of a JSON text and their members as spans. Throws Fail on text it does not accept.
 class Scanner {
 public:
     Scanner(const char* text, size_t size) : s_(text, size) {}
@@ -72,7 +76,6 @@ private:
         ++at_;
     }
 
-    // A string: at_ on its opening quote, left one past the closing quote.
     void String() {
         Expect('"');
 
@@ -107,7 +110,6 @@ private:
         Expect(']');
     }
 
-    // Returns the Object index of an object value, else -1.
     int Value(int depth) {
         if (depth > kMaxDepth) {
             throw Fail{};
@@ -129,7 +131,7 @@ private:
             return -1;
         }
 
-        const size_t begin = at_;  // a number or a literal: letters, digits, sign, point (never a quote or bracket)
+        const size_t begin = at_;  // a number or a literal, never a quote or bracket
 
         while (at_ < s_.size() && (IsAlnum(s_[at_]) || s_[at_] == '-' || s_[at_] == '+' || s_[at_] == '.')) {
             ++at_;
@@ -198,7 +200,7 @@ bool IsDigit(char c) {
     return c >= '0' && c <= '9';
 }
 
-// A tuning offset: a whole number of semitones from -24 to 24, written plainly (no fraction, exponent or leading zero).
+// Whole semitones from -24 to 24, with no fraction, exponent or leading zero.
 bool IsOffset(std::string_view v) {
     if (!v.empty() && v[0] == '-') {
         v.remove_prefix(1);
@@ -213,7 +215,7 @@ bool IsOffset(std::string_view v) {
 
 static_assert(kMaxStrings == 16, "StringIndex accepts the two-digit indices 10 to 15 only");
 
-// "stringI" with I in 0..kMaxStrings - 1 and no leading zero: I, else -1.
+// Returns I for "stringI" with no leading zero, else -1.
 int StringIndex(std::string_view key) {
     constexpr std::string_view prefix = "string";
 
@@ -241,9 +243,7 @@ void Put(std::string* s, const char* key, std::string_view value) {
     s->append(value.data(), value.size());
 }
 
-// The internal Tuning of a native arrangement; it is a bass when its ArrangementName is "Bass", as in a stock
-// manifest, and a guitar otherwise. *valid comes in as "may be valid" and goes out false when the
-// arrangement is not a valid native one; the result is then the harmless six-entry form.
+// A bass when ArrangementName is "Bass". *valid goes out false for an invalid native arrangement.
 std::string Tuning(const Scanner& sc, const Object& arrangement, const Object& marker, const Object& tuning,
                    bool* valid) {
     static const char* const kStock[6] = {"string0", "string1", "string2", "string3", "string4", "string5"};
@@ -297,14 +297,213 @@ std::string Tuning(const Scanner& sc, const Object& arrangement, const Object& m
     return out + "}";
 }
 
-bool Rewrite(const char* text, size_t size, std::string* out, ManifestStats* stats) {
+void AddSong(const Scanner& sc, const Object& arrangement, ManifestStats* stats) {
+    const Member* key = Find(sc, arrangement, "SongKey");
+    const std::string_view value = key ? sc.Text(key->valueBegin, key->valueEnd) : std::string_view();
+
+    if (value.size() > 2 && value.front() == '"') {
+        stats->extendedSongs.emplace_back(value.substr(1, value.size() - 2));
+    }
+}
+
+// Removes the member at `index` together with one of the commas next to it.
+Edit RemoveMember(const Object& o, size_t index) {
+    const Member& m = o.members[index];
+
+    if (index + 1 < o.members.size()) {
+        return {m.begin, o.members[index + 1].begin, {}};
+    }
+
+    return {index > 0 ? o.members[index - 1].valueEnd : m.begin, m.valueEnd, {}};
+}
+
+// Applies edits that are sorted by position and don't overlap.
+std::string Apply(std::string_view text, const std::vector<Edit>& edits) {
+    std::string result;
+    size_t at = 0;
+
+    for (const Edit& e : edits) {
+        result.append(text.substr(at, e.begin - at));
+        result += e.text;
+        at = e.end;
+    }
+
+    result.append(text.substr(at));
+
+    return result;
+}
+
+// Adds the edits that turn a marked arrangement into the internal form. False if the arrangement is invalid, the edits
+// then leave it with six strings.
+bool ConvertArrangement(const Scanner& sc, const Object& o, const Member& marker, std::vector<Edit>* edits) {
     static const Object kNone;
-    Scanner sc(text, size);
+    const Object& info = marker.object >= 0 ? sc.objects[static_cast<size_t>(marker.object)] : kNone;
+    size_t tunings = 0;
 
-    sc.Run();
+    edits->push_back(RemoveMember(o, static_cast<size_t>(&marker - o.members.data())));
 
+    for (const Member& m : o.members) {
+        tunings += sc.Text(m.keyBegin, m.keyEnd) == "Tuning";
+    }
+
+    bool valid = tunings == 1;
+
+    // Every Tuning member is rewritten, since the game's parser may keep the first or last repeated key.
+    for (const Member& m : o.members) {
+        if (sc.Text(m.keyBegin, m.keyEnd) != "Tuning") {
+            continue;
+        }
+
+        if (m.object < 0) {
+            valid = false;
+            continue;
+        }
+
+        bool one = tunings == 1;
+        std::string current = Tuning(sc, o, info, sc.objects[static_cast<size_t>(m.object)], &one);
+
+        valid = valid && one;
+        edits->push_back({m.valueBegin, m.valueEnd, std::move(current)});
+    }
+
+    return valid;
+}
+
+// The object value of the only member called `key`, else nullptr.
+const Object* OnlyObject(const Scanner& sc, const Object& o, std::string_view key) {
+    const Member* found = nullptr;
+
+    for (const Member& m : o.members) {
+        if (sc.Text(m.keyBegin, m.keyEnd) == key) {
+            if (found) {
+                return nullptr;
+            }
+
+            found = &m;
+        }
+    }
+
+    return found && found->object >= 0 ? &sc.objects[static_cast<size_t>(found->object)] : nullptr;
+}
+
+// The key of an entry in upper case, or an empty string if it is not a PersistentID.
+std::string EntryId(std::string_view key) {
+    std::string id;
+
+    if (key.size() != kPersistentIdLength) {
+        return id;
+    }
+
+    for (char c : key) {
+        if (c >= 'a' && c <= 'f') {
+            c = static_cast<char>(c - 'a' + 'A');
+        }
+
+        if (!IsDigit(c) && (c < 'A' || c > 'F')) {
+            return {};
+        }
+
+        id += c;
+    }
+
+    return id;
+}
+
+// Why the shared section can't be used, or nullptr if it is valid.
+const char* CheckShared(const Scanner& sc, const Object* section, const Object* entries) {
+    if (!section || section->members.empty()) {
+        return "the section is not one object with entries";
+    }
+
+    if (!entries) {
+        return "there is no single entry list";
+    }
+
+    std::unordered_set<std::string> ids;
+    std::vector<Edit> unused;
+
+    for (const Member& m : entries->members) {
+        ids.insert(EntryId(sc.Text(m.keyBegin, m.keyEnd)));
+    }
+
+    for (const Member& m : section->members) {
+        std::string id = EntryId(sc.Text(m.keyBegin, m.keyEnd));
+
+        if (id.empty()) {
+            return "an entry has no valid PersistentID";
+        }
+
+        if (!ids.insert(std::move(id)).second) {
+            return "a PersistentID is used twice";
+        }
+
+        const Object* entry = m.object >= 0 ? &sc.objects[static_cast<size_t>(m.object)] : nullptr;
+        const Object* attributes = entry ? OnlyObject(sc, *entry, "Attributes") : nullptr;
+
+        if (!attributes || !OnlyObject(sc, *attributes, "ExtendedRange")) {
+            return "an entry has no ExtendedRange marker";
+        }
+
+        unused.clear();
+
+        if (!ConvertArrangement(sc, *attributes, *Find(sc, *attributes, "ExtendedRange"), &unused)) {
+            return "an arrangement is invalid or needs a newer version of the mod";
+        }
+    }
+
+    return nullptr;
+}
+
+// Moves the entries of the shared section to the end of the entry list. An invalid section is emptied instead, so that
+// its arrangements are not converted. False if the text has no section.
+bool MergeShared(const Scanner& sc, std::string_view text, std::string* out, ManifestStats* stats) {
+    const size_t start = text.find_first_not_of(" \t\r\n", text.substr(0, kBom.size()) == kBom ? kBom.size() : 0);
+
+    if (text[start] != '{') {
+        return false;  // the first object is only the outermost one if the text starts with it
+    }
+
+    const Object& root = sc.objects[0];
+    const Member* member = Find(sc, root, kSharedSection);
+
+    if (!member) {
+        return false;
+    }
+
+    const Object* section = OnlyObject(sc, root, kSharedSection);
+    const Object* entries = OnlyObject(sc, root, kEntries);
     std::vector<Edit> edits;
-    ManifestStats found;
+
+    stats->sectionProblem = CheckShared(sc, section, entries);
+
+    if (stats->sectionProblem) {
+        for (const Member& m : root.members) {
+            if (sc.Text(m.keyBegin, m.keyEnd) == kSharedSection) {
+                edits.push_back({m.valueBegin, m.valueEnd, "null"});
+            }
+        }
+
+        *out = Apply(text, edits);
+
+        return true;
+    }
+
+    const size_t first = section->members.front().begin, last = section->members.back().valueEnd;
+    const bool empty = entries->members.empty();
+    const size_t at = empty ? Find(sc, root, kEntries)->valueBegin + 1 : entries->members.back().valueEnd;
+
+    edits.push_back({at, at, (empty ? "" : ", ") + std::string(sc.Text(first, last))});
+    edits.push_back(RemoveMember(root, static_cast<size_t>(member - root.members.data())));
+    std::sort(edits.begin(), edits.end(), [](const Edit& a, const Edit& b) { return a.begin < b.begin; });
+    *out = Apply(text, edits);
+    stats->shared = static_cast<int>(section->members.size());
+
+    return true;
+}
+
+// Converts the marked arrangements to the internal form. False if there are none.
+bool ConvertMarked(const Scanner& sc, std::string_view text, std::string* out, ManifestStats* found) {
+    std::vector<Edit> edits;
 
     for (const Object& o : sc.objects) {
         const Member* marker = Find(sc, o, "ExtendedRange");
@@ -313,58 +512,22 @@ bool Rewrite(const char* text, size_t size, std::string* out, ManifestStats* sta
             continue;
         }
 
-        // Remove the authoring marker.
-        const size_t index = static_cast<size_t>(marker - o.members.data());
+        const bool valid = ConvertArrangement(sc, o, *marker, &edits);
 
-        if (index + 1 < o.members.size()) {
-            edits.push_back({marker->begin, o.members[index + 1].begin, {}});
-        } else if (index > 0) {
-            edits.push_back({o.members[index - 1].valueEnd, marker->valueEnd, {}});
-        } else {
-            edits.push_back({marker->begin, marker->valueEnd, {}});
+        ++(valid ? found->rewritten : found->bad);
+
+        if (valid) {
+            AddSong(sc, o, found);
         }
-
-        // Every Tuning member is rewritten (the game's parser may keep the first or the last of a repeated key);
-        // the arrangement is valid only with exactly one, an object.
-        const Object& info = marker->object >= 0 ? sc.objects[static_cast<size_t>(marker->object)] : kNone;
-        size_t tunings = 0;
-
-        for (const Member& m : o.members) {
-            tunings += sc.Text(m.keyBegin, m.keyEnd) == "Tuning";
-        }
-
-        bool valid = tunings == 1;
-
-        for (const Member& m : o.members) {
-            if (sc.Text(m.keyBegin, m.keyEnd) != "Tuning") {
-                continue;
-            }
-
-            if (m.object < 0) {
-                valid = false;
-                continue;
-            }
-
-            bool one = tunings == 1;
-            std::string current = Tuning(sc, o, info, sc.objects[static_cast<size_t>(m.object)], &one);
-
-            valid = valid && one;
-            edits.push_back({m.valueBegin, m.valueEnd, std::move(current)});
-        }
-
-        ++(valid ? found.rewritten : found.bad);
     }
 
     if (edits.empty()) {
         return false;
     }
 
-    // Two edits overlap only when a marked object sits inside another one's marker or Tuning value: the spans of
-    // a JSON text nest, so the inner edit lies inside the outer one, which replaces it. Applied back to front, so
-    // earlier spans keep their positions.
+    // Spans nest, so an overlapping edit lies inside the outer one.
     std::sort(edits.begin(), edits.end(), [](const Edit& a, const Edit& b) { return a.begin < b.begin; });
 
-    std::string result(text, size);
     size_t kept = 0;
 
     for (size_t i = 1; i < edits.size(); ++i) {
@@ -373,17 +536,35 @@ bool Rewrite(const char* text, size_t size, std::string* out, ManifestStats* sta
         }
     }
 
-    for (size_t i = kept + 1; i-- > 0;) {
-        result.replace(edits[i].begin, edits[i].end - edits[i].begin, edits[i].text);
-    }
-
-    *out = std::move(result);
-
-    if (stats) {
-        *stats = found;
-    }
+    edits.resize(kept + 1);
+    *out = Apply(text, edits);
 
     return true;
+}
+
+bool Rewrite(const char* text, size_t size, std::string* out, ManifestStats* stats) {
+    const std::string_view all(text, size);
+    Scanner sc(text, size);
+    ManifestStats found;
+    std::string merged;
+    bool changed;
+
+    sc.Run();
+
+    if (MergeShared(sc, all, &merged, &found)) {
+        Scanner again(merged.data(), merged.size());
+
+        again.Run();
+        changed = ConvertMarked(again, merged, out, &found);
+    } else {
+        changed = ConvertMarked(sc, all, out, &found);
+    }
+
+    if (stats) {
+        *stats = std::move(found);
+    }
+
+    return changed;
 }
 }  // namespace
 
@@ -434,15 +615,24 @@ size_t JsonExtent(const char* text, size_t limit) {
 }
 
 bool RewriteManifest(const char* text, size_t size, std::string* out, ManifestStats* stats) {
-    if (!text || !out || size > kMaxManifestText ||
-        std::string_view(text, size).find(kMarker) == std::string_view::npos) {
+    if (!text || !out || size > kMaxManifestText) {
+        return false;
+    }
+
+    const std::string_view all(text, size);
+
+    if (all.find(kMarker) == std::string_view::npos && all.find(kOurKeys) == std::string_view::npos) {
         return false;
     }
 
     try {
         return Rewrite(text, size, out, stats);
     } catch (...) {
-        return false;  // not JSON this scanner accepts, or out of memory: the game parses the original
+        if (stats && all.find(kSharedSection) != std::string_view::npos) {
+            stats->sectionProblem = "the text is not valid";
+        }
+
+        return false;  // not accepted or out of memory, the game parses the original
     }
 }
 }  // namespace rsxrnative

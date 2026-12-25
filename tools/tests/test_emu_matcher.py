@@ -162,11 +162,31 @@ def test_matcher_port_equals_stock_for_six_or_fewer_targets(emus, seed):
     for case in range(10):
         slots, peaks, tol, hist = random_case(rng)
         level = rng.choice([-20.0, -20.0, -60.0]) if case else -20.0
+        bass, octave_flag = rng.random() < 0.5, rng.choice([0, 1])
         for emu in (stock, patched):
-            matcher_setup(emu, peaks, level=level)
+            matcher_setup(emu, peaks, level, bass, octave_flag)
         want = stock_match(stock, slots, tol, hist)
         got = port_match(patched, slots, tol, hist)
-        assert got == want, (seed, case, slots, peaks, tol, hist)
+        assert got == want, (seed, case, slots, peaks, tol, hist, bass, octave_flag)
+
+
+@pytest.mark.parametrize("flag", [0, 1])
+@pytest.mark.parametrize("bass", [False, True])
+def test_matcher_port_octave_rule_equals_stock(emus, bass, flag):
+    """The game passes an octave of which it hears one note only on a bass with the flag at matcher+54h set."""
+    stock, patched = emus
+    verdicts = {}
+    for low in (30, 40):
+        for targets in ([low, low + 12], [low + 12, low], [low, low + 11], [low, low + 12, low + 24]):
+            for heard in range(len(targets)):
+                for noise in (0.0, 2.0, 5.0):
+                    for emu in emus:
+                        matcher_setup(emu, [(targets[heard], 1.0), (70, noise)], bass=bass, octave_flag=flag)
+                    slots = targets + [-1] * (6 - len(targets))
+                    want = stock_match(stock, slots)
+                    assert port_match(patched, slots) == want, (targets, heard, noise)
+                    verdicts[tuple(targets), heard, noise] = want
+    assert verdicts[(30, 42), 0, 0.0] == int(bass and flag)
 
 
 @pytest.mark.parametrize(
@@ -452,3 +472,26 @@ def test_detect_request_passes_the_capacity_targets_end_to_end(emus):
     assert ptr == ebp - REQ_TARGETS
     assert list(struct.unpack(f"<{CAP}i", patched.read(ptr, 4 * CAP))) == [m if m == -1 else m + 12 for m in midi]
     assert sp == ebp - 0x38 - 12 * CAP - 8 - 8 - 4 - 4  # extra frame, EBX/EDI, two floats, argument, return
+
+
+@pytest.mark.parametrize("flag", [0, 1])
+@pytest.mark.parametrize("low", [23, 30])  # below E1 the port judges the chord, above it the stock body does
+@pytest.mark.parametrize("sound", [(1.0, 0.0), (0.0, 1.0), (1.0, 0.6), (0.6, 1.0)])
+def test_bass_octave_does_not_depend_on_the_low_b(emus, flag, low, sound):
+    """An octave whose lower note is on the low B (slot 4) gets the verdict of the same octave on the E and D strings.
+    On the four stock strings the order still counts, as in the unpatched game."""
+    stock, patched = emus
+    heard = [(note, level) for note, level in zip((low, low + 12), sound, strict=True) if level]
+    on_stock_strings = [low, -1, low + 12, -1, -1, -1]
+    on_low_b = [-1, low + 12, -1, -1, low, -1]
+    higher_first = [low + 12, -1, low, -1, -1, -1]
+
+    for e in emus:
+        matcher_setup(e, heard, bass=True, octave_flag=flag)
+
+    for tol in (0, 1):
+        assert md1_match(patched, on_low_b, tol) == md1_match(patched, on_stock_strings, tol)
+
+        if low >= 28:
+            assert md1_match(patched, on_stock_strings, tol) == stock_match(stock, on_stock_strings, tol)
+            assert md1_match(patched, higher_first, tol) == stock_match(stock, higher_first, tol)

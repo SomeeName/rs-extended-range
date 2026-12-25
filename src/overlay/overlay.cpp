@@ -3,11 +3,11 @@
 #include "backends/imgui_impl_win32.h"
 #include "d3d/present.h"
 #include "features/arrangements/arrangements.h"
-#include "features/colours/colours.h"
 #include "features/extras/extras.h"
 #include "imgui.h"
 #include "overlay/capture.h"
 #include "overlay/hotkey.h"
+#include "overlay/notice.h"
 #include "overlay/overlaycmd.h"
 #include "overlay/ui.h"
 #include "platform/config.h"
@@ -17,7 +17,6 @@
 #include <cstring>
 #include <cwchar>
 #include <d3d9.h>
-#include <iterator>
 #include <string>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -25,19 +24,21 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg
 namespace {
 wchar_t g_ini[MAX_PATH];
 bool g_enabled;
+bool g_noticeOnly;  // the menu never opens and nothing of the game is read
 int g_hotkey = VK_F9;
 volatile LONG g_visible;
-volatile LONG g_faulted;  // sticky: the callback guard disabled the overlay
+volatile LONG g_faulted;  // set once the callback guard disabled the overlay
 volatile LONG g_toggles;  // hotkey presses not yet handled by the render thread
 DWORD g_renderTid, g_wndTid;
 HWND g_hwnd;
 WNDPROC g_prevProc;
 bool g_wndTried;
-bool g_imgui;  // context + both backends initialised
+bool g_imgui;
 bool g_imguiFailed;
+bool g_deviceObjects;  // ImGui may hold D3D objects
 RsxrOverlayUi g_ui;
 
-// Window messages for ImGui when the window thread is not the render thread (replayed in Present).
+// Window messages for ImGui, replayed in Present when the window thread is not the render thread.
 struct Msg {
     UINT m;
     WPARAM w;
@@ -62,6 +63,10 @@ bool ForImGui(UINT m) {
 }
 
 void SetVisible(bool on, const char* by) {
+    if (on && g_noticeOnly) {
+        return;  // the overlay's tabs read game state that an unknown build does not have
+    }
+
     const LONG want = on ? 1 : 0;
 
     if (InterlockedExchange(&g_visible, want) == want) {
@@ -69,10 +74,8 @@ void SetVisible(bool on, const char* by) {
     }
 
     if (!on) {
-        RsxrOverlay_SetCapture(false, false);  // hidden: the game gets all input again
-        // Every caller runs on the render thread (OnPresent and what it calls), so ImGui may be touched here.
-        // Drop input queued while shown and release held keys/buttons: their up messages never reach ImGui
-        // while hidden, and nothing stale is replayed on the next show.
+        RsxrOverlay_SetCapture(false, false);
+        // Drop queued input and release held keys, whose up messages never reach ImGui while hidden.
         AcquireSRWLockExclusive(&g_msgLock);
         g_msgCount = 0;
         ReleaseSRWLockExclusive(&g_msgLock);
@@ -87,9 +90,8 @@ void SetVisible(bool on, const char* by) {
     RsxrLog("overlay: %s (%s)", on ? "shown" : "hidden", by);
 }
 
-// Window thread only: the hotkey's WM_KEYDOWN was swallowed, so swallow its WM_CHAR too. TranslateMessage posts that
-// WM_CHAR before the key's WM_KEYUP; a hotkey without one (an F key) is cleared at its key-up, so a later WM_CHAR
-// without a key-down (IME, Alt codes) gets through.
+// Window thread only. The hotkey's WM_KEYDOWN was swallowed, so its WM_CHAR is too. A hotkey without a WM_CHAR,
+// like an F key, is cleared at key-up so a later lone WM_CHAR from IME or Alt codes gets through.
 bool g_hotkeyChar;
 
 LRESULT PassToGame(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -125,9 +127,9 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
     if ((m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && int(w) == g_hotkey) {
         if (!(l & (1 << 30))) {
-            InterlockedIncrement(&g_toggles);  // not an auto-repeat
+            InterlockedIncrement(&g_toggles);
         }
-        return 0;  // the game never sees the hotkey
+        return 0;
     }
 
     if ((m == WM_KEYUP || m == WM_SYSKEYUP) && int(w) == g_hotkey) {
@@ -197,8 +199,7 @@ bool InitImGui(IDirect3DDevice9* dev) {
 
     io.IniFilename = nullptr;
     io.LogFilename = nullptr;
-    // Never touch the game's cursor shape (it would be set from the render thread); our own cursor
-    // is drawn while the game window is focused.
+    // Never set the game's cursor shape from the render thread. Our own cursor is drawn while the window is focused.
     io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
     ImGui::StyleColorsDark();
     const bool ok = g_hwnd && ImGui_ImplWin32_Init(g_hwnd) && ImGui_ImplDX9_Init(dev);
@@ -306,21 +307,34 @@ void ReplayMessages() {
     }
 }
 
-// Draws the frame onto the back buffer in its own scene, then puts back what the game had bound.
-void Draw(IDirect3DDevice9* dev) {
+// A Reset fails while these exist. ImGui creates them again when it draws.
+void ReleaseDeviceObjects() {
+    if (g_deviceObjects) {
+        ImGui_ImplDX9_InvalidateDeviceObjects();
+        g_deviceObjects = false;
+    }
+}
+
+void Draw(IDirect3DDevice9* dev, bool notice) {
+    g_deviceObjects = true;
     ApplyScale();
     ReplayMessages();
     ImGuiIO& io = ImGui::GetIO();
 
-    io.MouseDrawCursor = GetForegroundWindow() == g_hwnd;
+    io.MouseDrawCursor = g_visible && GetForegroundWindow() == g_hwnd;
     ImGui_ImplDX9_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
     bool open = true;
 
-    RsxrOverlayUi_Draw(g_ui, &open);
+    if (g_visible) {
+        RsxrOverlayUi_Draw(g_ui, &open);
+    }
     if (!open) {
         SetVisible(false, "close button");
+    }
+    if (notice) {
+        RsxrOverlayNotice_Draw(g_hotkey);
     }
     ImGui::EndFrame();
     ImGui::Render();
@@ -333,7 +347,7 @@ void Draw(IDirect3DDevice9* dev) {
 
     dev->GetViewport(&vp);
     dev->GetRenderTarget(0, &rt);
-    dev->GetDepthStencilSurface(&ds);  // ImGui needs no depth; a smaller one would make the draw invalid
+    dev->GetDepthStencilSurface(&ds);  // ImGui needs no depth, and a smaller surface would make the draw invalid
     const bool other = SUCCEEDED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) && back && back != rt;
 
     if (other) {
@@ -354,7 +368,7 @@ void Draw(IDirect3DDevice9* dev) {
     if (other && rt) {
         dev->SetRenderTarget(0, rt);
     }
-    dev->SetViewport(&vp);  // SetRenderTarget resets the viewport; the state block restored the rest
+    dev->SetViewport(&vp);  // SetRenderTarget resets the viewport, the state block restored the rest
     if (back) {
         back->Release();
     }
@@ -364,8 +378,7 @@ void Draw(IDirect3DDevice9* dev) {
     if (ds) {
         ds->Release();
     }
-    // The backend restores the game's state with a state block, which bypasses SetStreamSource.
-    // RSMods mirrors stream 0's stride from its SetStreamSource hook: tell it what is bound again.
+    // The state block bypasses SetStreamSource, so tell RSMods' SetStreamSource hook the stream 0 stride again.
     IDirect3DVertexBuffer9* vb = nullptr;
     UINT off = 0, stride = 0;
 
@@ -378,8 +391,9 @@ void Draw(IDirect3DDevice9* dev) {
 }
 
 void OnPresent(IDirect3DDevice9* dev) {
-    RsxrVariant_OnFrame();  // [test] force_colourblind: after the frame's draws, before the next update (the private
-                            // extras)
+    if (!g_noticeOnly) {
+        RsxrVariant_OnFrame();  // [test] force_colourblind, after this frame's draws
+    }
 
     if (!g_renderTid) {
         g_renderTid = GetCurrentThreadId();
@@ -393,8 +407,14 @@ void OnPresent(IDirect3DDevice9* dev) {
         HookWindow(dev);
     }
 
+    bool dismiss = false;
+
     for (LONG t = InterlockedExchange(&g_toggles, 0); t > 0; --t) {
-        SetVisible(!g_visible, "hotkey");
+        if (RsxrOverlayNotice_Visible() && !g_visible && !dismiss) {
+            dismiss = true;  // the first press only hides the notices
+        } else {
+            SetVisible(!g_visible, "hotkey");
+        }
     }
 
     RsxrCmd c;
@@ -403,9 +423,13 @@ void OnPresent(IDirect3DDevice9* dev) {
         RunCommand(c);
     }
 
-    if (!g_visible) {
+    const bool notice = RsxrOverlayNotice_Update(dismiss);
+
+    if (!g_visible && !notice) {
+        ReleaseDeviceObjects();  // d3d9 can drop our Reset hook for up to a second, so hold nothing while hidden
         return;
     }
+
     if (dev->TestCooperativeLevel() != D3D_OK) {
         return;  // lost: the game resets it first
     }
@@ -413,63 +437,24 @@ void OnPresent(IDirect3DDevice9* dev) {
         return;
     }
 
-    Draw(dev);
+    Draw(dev, notice);
 }
 
 void BeforeReset(IDirect3DDevice9*) {
-    if (g_imgui) {
-        ImGui_ImplDX9_InvalidateDeviceObjects();  // DEFAULT-pool buffers/textures: Reset needs them gone
-    }
+    ReleaseDeviceObjects();
 }
 
 void AfterReset(IDirect3DDevice9*, HRESULT hr) {
     RsxrLog("overlay: device Reset -> %08lX (ImGui objects are recreated at the next frame)", hr);
 }
 
-// RSMods.ini's key bindings when RSMods is the installed proxy next to rsxr.ini, else none.
-RsxrRsmodsKeys ReadRsmodsKeys(const wchar_t* iniPath) {
-    RsxrRsmodsKeys keys;
+// RSMods 2.0 also uses F9 for its settings window, so take the first free fallback key. RSMods is looked for next to
+// rsxr.ini.
+void AvoidRsmodsKeys(const wchar_t* iniPath) {
     std::wstring dir(iniPath);
 
     dir.resize(dir.find_last_of(L"\\/") + 1);  // npos + 1: no folder, no RSMods
-    const std::wstring rsmods = rsxrrsmods::IniIn(dir);
-
-    if (rsmods.empty()) {
-        return keys;
-    }
-
-    const auto narrow = [](const wchar_t* w) {
-        char a[256] = {};
-
-        WideCharToMultiByte(CP_UTF8, 0, w, -1, a, int(sizeof a), nullptr, nullptr);
-
-        return std::string(a);
-    };
-    static wchar_t buf[16384];  // startup worker only
-
-    for (const wchar_t* section : {L"Keybinds", L"Audio Keybindings"}) {
-        const DWORD n = GetPrivateProfileSectionW(section, buf, DWORD(std::size(buf)), rsmods.c_str());
-
-        for (const wchar_t* line = buf; n && *line; line += wcslen(line) + 1) {
-            const wchar_t* eq = wcschr(line, L'=');
-
-            if (eq) {
-                keys.binds.emplace_back(narrow(std::wstring(line, eq).c_str()), narrow(eq + 1));
-            }
-        }
-    }
-
-    wchar_t on[16] = {};
-
-    GetPrivateProfileStringW(L"Toggle Switches", L"SettingsMenuEnabled", L"", on, DWORD(std::size(on)), rsmods.c_str());
-    keys.menuOn = RsxrHotkey_IsOn(narrow(on));
-
-    return keys;
-}
-
-// RSMods 2.0 opens its settings window with F9 too: take the first free fallback key for this session.
-void AvoidRsmodsKeys(const wchar_t* iniPath) {
-    const RsxrHotkeyPick pick = RsxrHotkey_Pick(g_hotkey, ReadRsmodsKeys(iniPath));
+    const RsxrHotkeyPick pick = RsxrHotkey_Pick(g_hotkey, RsxrHotkey_ReadRsmods(dir));
     char want[16], use[16];
 
     if (pick.conflict.empty()) {
@@ -501,17 +486,48 @@ void RsxrOverlay_Configure(const wchar_t* iniPath) {
     if (RsxrSet_Bool("overlay.open")) {
         InterlockedExchange(&g_visible, 1);
     }
-    RsxrLog("config: [overlay] enabled=%d hotkey=%s%s open=%d scale=%.2f -> %s", int(g_enabled),
+    RsxrOverlayNotice_Configure(g_enabled && RsxrSet_Bool("overlay.notices"));
+    RsxrLog("config: [overlay] enabled=%d hotkey=%s%s open=%d notices=%d scale=%.2f -> %s", int(g_enabled),
             RsxrSet_Text("overlay.hotkey"), vk ? "" : " (INVALID, F9 used)", int(RsxrSet_Bool("overlay.open")),
-            double(RsxrSet_Float("overlay.scale")),
+            int(RsxrSet_Bool("overlay.notices")), double(RsxrSet_Float("overlay.scale")),
             g_enabled ? "in-game overlay (Present/Reset hooks once the device is found)" : "off (no hooks)");
+
     if (g_enabled) {
         AvoidRsmodsKeys(iniPath);
+    } else {
+        RsxrCmd_Refuse("[overlay] enabled=0");
+        RsxrArr_UseDeviceKeys();
     }
 }
 
 bool RsxrOverlay_Enabled() {
     return g_enabled;
+}
+
+bool RsxrOverlay_NoticesOn() {
+    return g_enabled && RsxrSet_Bool("overlay.notices");
+}
+
+void RsxrOverlay_SetNoticeOnly() {
+    g_noticeOnly = true;
+    InterlockedExchange(&g_visible, 0);  // [overlay] open=1 does not apply
+    RsxrOverlayNotice_SetAnywhere();
+    RsxrCmd_Refuse("notice-only mode");
+    char key[16];
+
+    RsxrLog("overlay: notice-only mode (no game state is read; %s hides the notices)",
+            RsxrHotkey_Name(g_hotkey, key, sizeof key));
+}
+
+bool RsxrOverlay_OnVtable(void** vtable) {
+    RsxrPresentCallbacks cb{};
+
+    cb.onPresent = OnPresent;
+    cb.beforeReset = BeforeReset;
+    cb.afterReset = AfterReset;
+    cb.onFault = OnFault;
+
+    return RsxrPresent_InstallOnVtable(vtable, cb);
 }
 
 void RsxrOverlay_OnDevice(void* device) {

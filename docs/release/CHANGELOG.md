@@ -4,6 +4,106 @@
 
 [README](../../README.md) · [Install](INSTALL.md) · [Settings](SETTINGS.md) · [Charting](CHARTING.md) · **Changelog**
 
+## 1.0.0-beta.10
+
+One song file can now work for everyone, with or without the mod. The menus show how many strings each arrangement has, the mod tells you when something is wrong, and there are a lot of fixes, mostly for the tuner, five- and six-string bass and running next to RSMods 2.0.
+
+To update, close the game and replace the mod files as described in [Install](INSTALL.md). Your settings stay.
+
+### Added
+
+#### One file for everyone
+
+- A song can now have its normal and its extended arrangements in the same file. Without the mod you see only the normal ones. With this version or later you see all of them.
+- Charts have to be exported again for this. Your old `_rsxr_p` files keep working.
+- If you switch to such a file, delete the older versions of the same song. Two copies of one song can clash.
+- Keep the original file. Repairing it in a song manager can remove the extended arrangements.
+
+#### In the menus
+
+- Extended arrangements show their string count, for example `Lead (8 str)` or `Bass (5 str)`. The other guitar and bass arrangements of the same song show theirs too. Songs without extended arrangements look the same as before. You can turn this off with `names=0` in `[tuner]`.
+- If the mod can't start, or some of its features are off, the main menu shows a short message that says what to do. It never shows during a song. You can turn it off with `notices=0` in `[overlay]`.
+- On a game version the mod doesn't support, you now get a message too. Before, the mod just did nothing.
+
+#### Logs and downloads
+
+- The log of the previous start is kept as `rsxr.previous.log`, so you can still send it after you started the game again.
+- The log tells you when your game's exe is not the one Steam installs. If something could not be patched, it also shows what is there instead and what else is loaded into the game.
+- GitHub now builds the release files from the public source code. [Install](INSTALL.md#check-your-download) shows how to check your download.
+- There is a separate symbols zip for developers who want to read crash reports. Players don't need it.
+
+### Improved
+
+- The mod checks each place in the game's code again right before it changes it. If another mod got there first, that change is left alone.
+- RSMods' Fast Load and our own fix for the endless loading screen no longer overwrite each other. If RSMods already handles it, our fix stays off.
+- If a headstock update fails, the mod keeps using the headstock from before. A five- or six-string bass got the game's own headstock in that case.
+- The converter for old charts, `rsxr-convert`, no longer stops at a file it can't read. It names the file and converts the rest.
+- Part of the converter is now built from source, because a few antivirus programs flag the ready-made version of it.
+
+### Fixed
+
+#### Crashes and hangs
+
+- The game could crash while a song was loading. This is a rare bug in the game itself and could happen with any song.
+- Running out of memory while a song loaded could make the game hang.
+- On a game version the mod doesn't support, the mod could in rare cases have crashed the game at the start.
+
+#### Tuner
+
+- After you opened the tuner from the pause menu, the game no longer listened for the low strings of a seven- or eight-string guitar until the end of the song.
+- The tuner now listens all the way down to the low B of a five- or six-string bass.
+- With Emulated Bass, the tuner asked for strings a guitar doesn't have on five- and six-string bass songs. It now asks for the four strings the game normally uses.
+- On a five-string bass, tuning in reverse order started on a string that doesn't exist.
+- The high C of a six-string bass was shown as a small `c`, and one label could say `E7` instead of C.
+- One tuner message could show the name of a six-string tuning for an extended one.
+
+#### Note detection
+
+- After an extended song, Guitarcade and other modes kept listening for the extra low strings. They now use the normal range again.
+- Octaves that use the low B of a five- or six-string bass were judged more strictly than other octaves.
+
+#### Song menu
+
+- On songs with more than five arrangements, scrolling the list could make the other arrangements of the next song impossible to select.
+- Page Up and Page Down didn't scroll long arrangement lists when the mod's menu was turned off.
+
+#### Colors and strings
+
+- The glow of the low B and high C on a bass used the wrong part of the string texture.
+- With a changed string spacing, some strings could lie below the fret numbers, and chord frames didn't fit. The floor, the fret numbers and the chord frames now move along. The default spacing was fine.
+- If you use RSMods' custom string colors and never changed the low E, the low B now gets the color that RSMods shows.
+- With newer RSMods test builds, the mod replaced the glow RSMods had already set for red strings.
+- In a very long session, the neck of a new guitar could stop updating.
+
+#### The mod's menu (F9)
+
+- With RSMods 2.0, one press of F9 could open both menus.
+- F9 now also opens the menu after a failed start when `notices=0` is set.
+- The colors of the 7th string were locked in the menu when RSMods only set the note colors, although the mod still used them.
+- The menu showed a code such as `VK 2D` for keys like Insert.
+
+#### Log
+
+- Lines were missing from `rsxr.log` when a folder name had, for example, Cyrillic, Polish or Japanese letters in it.
+- When the mod couldn't start, the log sometimes gave the wrong reason. On Learn & Play it could also look as if another program had changed the game.
+
+### For charters and tool authors
+
+- The [native format](NATIVE-FORMAT.md#shared-packages) page explains how to make one file for everyone.
+- The chart checker `native_chart.py` now reports impossible frets, fingers and slides on the extra strings. Before, you only noticed when the song didn't load.
+- The settings, install and charting guides were checked against the code, and wrong parts were corrected.
+
+### Behind the scenes
+
+- The comments in the source code were rewritten to be short and easy to read.
+- Unused code was removed.
+- A weekly check tells us when RSMods starts changing the same places in the game as this mod, so we can react before it causes trouble.
+
+### Known problems
+
+- The picture can freeze while the game keeps running. We have seen this only with newer RSMods test builds and don't know the cause yet. If it happens to you, please send us `rsxr.log` and `RSMods_debug.txt`.
+- If two players play the same five- or six-string bass song, one with a real bass and one with Emulated Bass, player 1 may be asked to tune when it isn't needed.
+
 ## 1.0.0-beta.9.2
 
 A hotfix for starting the mod next to RSMods 2.0 and its newer test builds.

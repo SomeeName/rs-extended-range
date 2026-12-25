@@ -100,7 +100,7 @@ ENDM
 
 ; Light thunk (RsxrMid::Mode::Light): the same Context and continuation without any floating-point save and with
 ; unrolled copies instead of REP MOVSD / STD. The callback must not touch x87/MMX/SSE state (midhook.h). The context
-; lies 44 bytes below the entry slots, as in the full thunk, so a callback may push up to eleven dwords below the
+; ends 44 bytes below the site's ESP (36 below the entry slots), as in the full thunk, so a callback may push up to eleven dwords below the
 ; site ESP (RsxrMid::Push) without overwriting it.
 RsxrMid_ThunkLight PROC EXPORT
         lea     esp, [esp-44]           ; keeps the flags (no SUB)

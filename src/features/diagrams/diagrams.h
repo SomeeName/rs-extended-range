@@ -5,15 +5,12 @@
 #include <vector>
 
 struct RsxrHookTable;
-// The chord-diagram data hooks ([chords] diagrams7, group Diagrams): DGB DGM DGS TP13 and the X_D* refs.
+// The chord-diagram data hooks DGB, DGM, DGS and TP13 ([chords] diagrams7, group Diagrams), and the X_D* refs, which
+// are in group Core.
 extern const RsxrHookTable kRsxrDiagramHooks;
 
-// Seven/eight-row chord diagrams ([chords] diagrams7, docs/ARCHITECTURE.md section 9): the stock diagram
-// serializers run, then the LowB / LowFs data keys are added; the three owner movies are swapped for recipes from
-// chord-diagrams\ that draw the extra rows.
-// Logic: diagrams.cpp (the keys of a shape), movie.cpp (the recipe movie swap). Glue: hooks.cpp (the data
-// callbacks, song bindings), hooks_movie.cpp (the FileOpener hook), hooks_mid.cpp (the mid-hooks),
-// registration.cpp (kRsxrDiagramHooks).
+// Seven- and eight-row chord diagrams, [chords] diagrams7. After the stock serializers run, the LowB and LowFs
+// keys are added, and the three owner movies are swapped for recipes from chord-diagrams\ that draw the extra rows.
 namespace rsxrdiagram {
 struct Shape {
     int count = 6;
@@ -21,8 +18,7 @@ struct Shape {
     int fingers[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
     int capo = 0;
     bool manifest = false;
-    // The LowB_Color / LowFs_Color values: the 7th and 8th strings' colours (rsxrcolour::ExtraDiagramColours), the
-    // settings' defaults until the hooks read the colour manager.
+    // The 7th and 8th strings' colors. Settings defaults until the hooks read the color manager.
     uint32_t colours[2] = {0xA0A0A0, 0xFF66CC};
 };
 
@@ -31,9 +27,8 @@ using Put = void (*)(void*, const char*, int);
 void Emit(const Shape& s, Put put, void* ctx);
 bool FromT8(const uint8_t* t8, Shape* out);
 bool MergeManifestT8(const uint8_t* t8, Shape* shape);
-// The Chord Book's Common Chords (the game's chord database, issue #622): the database has six-string shapes only, so
-// on a guitar built with more strings the extra rows are muted (a stock shape leaves them unplayed). Pads a six-column
-// shape to `strings` (7/8). False leaves the shape untouched: any other column count, a six-string guitar or a bass.
+// Common Chords in the Chord Book come from a six-string database, so on a guitar with more strings the extra rows
+// are muted. Pads a six-column shape to `strings`. False leaves the shape untouched in any other case.
 bool PadMuted(Shape* shape, unsigned strings);
 
 constexpr size_t kMovieLimit = 16 * 1024 * 1024;  // largest movie or recipe accepted
@@ -41,12 +36,10 @@ constexpr size_t kMovieLimit = 16 * 1024 * 1024;  // largest movie or recipe acc
 bool SwapMovie(const uint8_t* movie, size_t n, const uint8_t* recipe, size_t rn, uint16_t sprite,
                std::vector<uint8_t>* out);
 int MovieTarget(const char* name);
-// Swaps the IFile inside a Scaleform File wrapper returned by FileOpener::OpenFile. On failure the
-// wrapper is untouched and *why (optional) names the reason.
+// Swaps the IFile inside a Scaleform File wrapper from FileOpener::OpenFile. On failure *why names the reason.
 bool SwapWrapperFile(void* wrapper, const char* url, const char** why);
 // Patches the FileOpener vtable slot once it reads `expect`; false = not yet / failed.
 bool InstallOpenHook(uintptr_t* slot, uintptr_t expect);
-// Test seams.
 void* OpenHookForTest();
 void SetOpenForTest(void* fn);
 void SetRecipeForTest(int index, const std::vector<uint8_t>& recipe);
@@ -62,7 +55,7 @@ __declspec(dllexport) void __cdecl RsxrDiagram_Loaded(void** holder, const uint8
 __declspec(dllexport) void __cdecl RsxrDiagram_Bind(void* song, void* attributes);
 }
 void RsxrDiagram_Drop(void* song);
-int RsxrDiagram_Bindings();  // leak audit: songs with a bound dictionary (reference held until the song is freed)
+int RsxrDiagram_Bindings();  // songs with a bound dictionary, for the leak audit
 // [chords] diagrams7 and, with it on, the movie recipes ([debug] diagrams_trace). Read at startup.
 void RsxrDiagram_Configure(const wchar_t* ini);
 // Startup failed: the FileOpener hook (installed before the resolve) passes every movie through from now on.

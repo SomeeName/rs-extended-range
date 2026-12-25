@@ -5,7 +5,7 @@
 #include <intrin.h>
 #include <vector>
 
-// The NtProtectVirtualMemory syscall (protect_syscall.asm): the number it loads into EAX, then the WOW64 transition.
+// The NtProtectVirtualMemory syscall number for protect_syscall.asm.
 extern "C" DWORD g_rsxr_protect_ssn = 0;
 extern "C" LONG NTAPI Rsxr_SyscallProtect(HANDLE, PVOID*, PSIZE_T, ULONG, PULONG);
 
@@ -39,7 +39,6 @@ std::vector<uint8_t> ReadSystemNtdll() {
     return buf;
 }
 
-// File offset of an RVA in a raw PE file, or -1.
 long RvaToOffset(const std::vector<uint8_t>& img, DWORD rva) {
     const IMAGE_NT_HEADERS32* nt = RsxrPe_Nt(img.data());
     const IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
@@ -53,7 +52,7 @@ long RvaToOffset(const std::vector<uint8_t>& img, DWORD rva) {
     return -1;
 }
 
-// `mov eax, imm32` at the start of the export = the syscall number.
+// The syscall number is the `mov eax, imm32` at the start of the export.
 DWORD FindSyscallNumber(const std::vector<uint8_t>& img, const char* name) {
     if (img.size() < 0x400) {
         return 0;

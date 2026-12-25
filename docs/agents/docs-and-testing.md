@@ -29,8 +29,8 @@ Player docs (`README.md`, `docs/release/` except `CHART-TOOLS.md`) also follow t
 - Use one name per thing: seven-string, low B, CDLC enabler, plain PSARC, headstock builder.
 - Do not use internal addresses, CONFIRMED/HYPOTHESIS tags, or personal or workspace paths. Use "C-lite" only
   in developer docs.
-- `docs/release/SETTINGS.md` must list exactly the keys and defaults that
-  `scripts\package.ps1 -TemplateOnly` prints.
+- `docs/release/SETTINGS.md` must list the keys and defaults that `scripts\package.ps1 -TemplateOnly` prints. The
+  only other key in it is `[debug] grid_fail_count`, a test key.
 
 ## Docs site
 

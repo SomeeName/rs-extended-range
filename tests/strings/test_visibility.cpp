@@ -7,7 +7,7 @@
 #include "testutil.h"
 
 namespace {
-// An Entity: its visibility flag pointer sits at +4.
+// An Entity has its visibility flag pointer at +4.
 struct Entity {
     uint32_t head;
     uint32_t* visible;
@@ -17,7 +17,7 @@ struct Entity {
 TEST(strings_native_line_setting_hides_extras_without_changing_counts) {
     rsxrtest::Restore ports(g_rsxr_publish_ports), publish(g_rsxr_native_publish), native(g_rsxr_native_strings);
     rsxrtest::Restore setting(g_rsxr_string7_on), show(g_rsxr_fn_show), detach(g_rsxr_fn_detach);
-    // mov ecx,[esp+4]; mov [eax],ecx; ret (Entity_Show: EAX entity, cdecl show).
+    // Entity_Show (EAX entity, cdecl show) as bytes: mov ecx,[esp+4], mov [eax],ecx, ret.
     rsxrtest::Executable showCode{0x8B, 0x4C, 0x24, 0x04, 0x89, 0x08, 0xC3};
 
     g_rsxr_publish_ports = g_rsxr_native_publish = g_rsxr_native_strings = 1;
@@ -62,9 +62,7 @@ TEST(strings_native_line_setting_hides_extras_without_changing_counts) {
 
                 for (int s = stock; s < n; ++s) {
                     CHECK_EQ(visible[s], uint32_t(on));
-                    if (!on) {
-                        CHECK_EQ(ghostVisible[s], 0u);
-                    }
+                    CHECK_EQ(ghostVisible[s], 0u);  // nothing hits them, so the line setting must not show them
                 }
             }
 

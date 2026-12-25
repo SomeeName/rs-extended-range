@@ -1,5 +1,4 @@
-// The host interface (include/rsxr_api.h): the paths, the log sink and the start of RSXR. The dinput8 proxy
-// (dllmain.cpp) is the first host; docs/PORTING-RSMODS.md describes others.
+// The host interface (include/rsxr_api.h). The dinput8 proxy in dllmain.cpp is the first host.
 #include "dinput_wrap.h"
 #include "features/console/console.h"
 #include "features/extras/extras.h"
@@ -32,7 +31,7 @@ std::wstring FolderOf(HMODULE mod) {
     const DWORD n = GetModuleFileNameW(mod, path.data(), DWORD(path.size()));
 
     if (n == 0 || n >= path.size()) {
-        return std::wstring();  // failed or truncated: the ini and log fall back to relative names
+        return std::wstring();  // the ini and log then use relative names
     }
 
     path.resize(n);
@@ -115,7 +114,7 @@ extern "C" int __cdecl RsxrApi_Init(const RsxrHostConfig* cfg) {
         g_host.dir = c.module ? FolderOf(static_cast<HMODULE>(c.module)) : Rsxr_ModuleDir();
     }
 
-    g_host.ini = c.ini_path ? std::wstring(c.ini_path) : RsxrConfig_FindIni(g_host.dir);
+    g_host.ini = RsxrConfig_FindIni(c.ini_path, g_host.dir);
     g_host.sink = c.log_sink;
     g_host.sinkUser = c.log_user;
 
@@ -125,28 +124,29 @@ extern "C" int __cdecl RsxrApi_Init(const RsxrHostConfig* cfg) {
 
     const wchar_t* ini = g_host.ini.c_str();
 
-    // [debug] log_redact=0 keeps user, profile path and computer name in the log (our own debugging only).
-    // An invalid value keeps redaction on, because the log may be shared. The log is not open yet when the read
-    // reports it, so it is logged again below.
+    // log_redact=0 keeps user names and paths in the log. An invalid value keeps redaction on.
+    // The log is not open yet, so the value is logged again below.
     bool redactInvalid = false;
 
-    RsxrLog_Open(g_host.dir + L"rsxr.log",
-                 RsxrConfig_ReadInt(L"debug", L"log_redact", 1, ini, 1, 1, &redactInvalid) != 0);
+    RsxrLog_Open(g_host.dir + L"rsxr.log", RsxrConfig_ReadLogRedact(ini, &redactInvalid));
     if (redactInvalid) {
         RsxrLog("config: [debug] log_redact in rsxr.ini is not 0 or 1; keeping the log redacted until fixed");
     }
     if (IsLearnAndPlay()) {
-        Rsxr_UnhookNtProtectOnLoad(L"RS_ASIO.dll");  // before RS ASIO loads; see ntprotect_unhook.h
+        Rsxr_UnhookNtProtectOnLoad(L"RS_ASIO.dll");  // before RS ASIO loads
     }
 
     // Here, not on the worker: the hooks must be in place before the game creates its window.
     RsxrWindow_Install(ini);
-    RsxrConsole_Start(ini);  // own thread; [window] console_quickedit_off
+    RsxrConsole_Start(ini);
     const HANDLE t = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
 
-    if (t) {
-        CloseHandle(t);
+    if (!t) {
+        RsxrLog("startup: the startup thread could not be created (error %lu), nothing is patched", GetLastError());
+        return 0;
     }
+
+    CloseHandle(t);
 
     return 1;
 }

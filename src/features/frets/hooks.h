@@ -4,8 +4,7 @@
 #include "platform/midhook.h"
 #include <cstdint>
 
-// The Wrap frames of F1 (Rnd_FretBars_ApplyTransforms: no stack arguments, plain `ret`) and IN1
-// (Rnd_Inlays_ApplyTransforms: the inlay set, `ret 4`), for registration.cpp and hooks_wrap.cpp.
+// Wrap frames of F1 (no stack arguments, plain `ret`) and IN1 (the inlay set, `ret 4`).
 inline constexpr RsxrMid::Wrap kRsxrWrapF1{0, RsxrMid::Conv::Stdcall};
 inline constexpr RsxrMid::Wrap kRsxrWrapIN1{1, RsxrMid::Conv::Stdcall};
 
@@ -19,36 +18,32 @@ __declspec(dllexport) void __cdecl Rsxr_Mid_FRG3(RsxrMid::Context& c);
 __declspec(dllexport) void __cdecl Rsxr_Mid_FRG4(RsxrMid::Context& c);
 }
 
-// The fret bars' game glue shared by hooks.cpp and hooks_log.cpp (internal: other code includes
-// features/frets/frets.h).
+// Fret bar game glue shared by hooks.cpp and hooks_log.cpp. Other code includes frets.h.
 namespace rsxrfretglue {
-// The floor movement actually completed since the last stock transform (zero until ready).
+// The spacings the floor was moved out since the last stock transform, -1 until ready.
 int FloorMoved(const uint8_t* guitar);
-// Stock local bar-B locator and actual attach points, shared by the floor and SC1. Same result as FloorMove;
-// zero for stock instruments / frets off, -1 until the geometry is ready. Never reads the already moved world end.
+// The floor shift from the stock bar-B locator, the attach points and the string spacing, shared by the floor and SC1.
+// Returns the spacings moved out, 0 for stock or frets off, -1 until ready. `out` is the whole shift, zero for stock
+// and until ready. Never reads the already moved world end.
 int FloorOffset(uint8_t* guitar, uint8_t* grid, float out[3]);
 
 using rsxrmem::UncheckedField;
 
-// Fret bar f of a FretGrid (+5C40h, 38h each).
+// Fret bar f of a FretGrid, at +0x5C40 with 0x38 bytes each.
 uint8_t* Bar(uint8_t* grid, int f);
-// The guitar's fret bar count (info +0Dh), at most kMaxBars; 0 without an info.
+// Fret bar count from info +0x0D, at most kMaxBars, 0 without an info.
 int BarCount(uint8_t* guitar);
-// String 0/1 attach points (local, GuitarStrings stringObj[0/1] +8) and world positions (+14h; w0 / w1 may be null).
-// False while the guitar's strings are not loaded.
+// Local string 0/1 attach points at stringObj[0/1] +8 and world positions at +0x14. w0 and w1 may be null. False
+// while the strings are not loaded.
 bool Attach(uint8_t* guitar, const float** a0, const float** a1, const float** w0, const float** w1);
-// Lanes beyond the stock low string (7/8-string guitar: 1 / 2, extended bass: 1), the stock far string (bass 3, guitar
-// 5) and the lanes beyond it (a 6-string bass's high C: 1).
+// Lanes beyond the stock low string, the stock far string (5, bass 3) and lanes beyond it, 1 for a 6-string bass.
 int ExtraLanes(const uint8_t* guitar);
 int StockFar(const uint8_t* guitar);
 int FarLanes(const uint8_t* guitar);
-// The glow bars FRG2 has not scaled yet and the glow logs, per song (hooks_glow.cpp).
 void ResetGlow();
 
-// The log lines (hooks_log.cpp). None throws.
 void LogApply(const char* by, const uint8_t* guitar, const uint8_t* grid, int bars, int set, const rsxrfrets::Extend& x,
               const float* mid0, const float* new0);
-void LogRestore(const uint8_t* guitar, int set);
 void LogFail(const char* why, const uint8_t* guitar);
 // Bars 0, 1 and 12 of the guitar: root node, first NiMesh, transforms and bounds along the strings.
 void LogReadBack(const char* tag, uint8_t* guitar, uint8_t* grid);

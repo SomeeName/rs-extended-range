@@ -1,7 +1,11 @@
 #include "features/nslot/match.h"
+#include "features/pitch/pitch.h"
+#include "model/instrument.h"
+#include "platform/field.h"
 #include "platform/seh.h"
 #include <windows.h>
 #include <cstring>
+#include <utility>
 
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_fn_msort = 0, g_rsxr_fn_mins1 = 0, g_rsxr_fn_mins2 = 0,
                                            g_rsxr_fn_mcmp = 0, g_rsxr_matcher_table = 0;
@@ -10,18 +14,17 @@ extern "C" __declspec(dllexport) uintptr_t g_rsxr_match_misses = 2;
 namespace {
 volatile LONG g_stock6 = 0, g_portN = 0, g_portHits = 0;
 
-// The candidate vector element of the stock matcher (12 bytes): MIDI bin, summed strength, a byte
-// nobody reads.
+// The candidate vector element of the stock matcher (12 bytes): MIDI bin, summed strength and an unused byte.
 struct Cand {
     int32_t bin;
     float s;
     uint32_t pad;
 };
 
-// The stock sort sequence of 0x4E7B30 (0x4E802D..0x4E8078) over v[0..127): std::sort's introsort loop
-// 0x4E3EE0 (cdecl first, last, 0, depth 2*log2(127) = 12, comparator 0x4E1940 = descending strength),
-// then the insertion sorts 0x4E86B0 (EDI = first, [esp+4] = first + 16) and 0x4E45A0 (cdecl first + 16,
-// last). v[127] stays where it is, as in stock.
+// The stock sort sequence of 0x4E7B30 (0x4E802D..0x4E8078) over v[0..127). First std::sort's introsort loop
+// 0x4E3EE0 (cdecl first, last, 0, depth 2*log2(127) = 12, comparator 0x4E1940 = descending strength), then the
+// insertion sorts 0x4E86B0 (EDI = first, [esp+4] = first + 16) and 0x4E45A0 (cdecl first + 16, last). v[127] stays
+// where it is, as in stock.
 void GameSort(Cand* v, const rsxrmatch::Game& g) {
     const uintptr_t s = g.sort, i1 = g.ins1, i2 = g.ins2, c = g.cmp;
 
@@ -52,8 +55,8 @@ void GameSort(Cand* v, const rsxrmatch::Game& g) {
     }
 }
 
-// M * c > U exactly as stock evaluates it: FLD float M, FMUL double c (at the thread's x87 precision),
-// compare with float U (TEST AH,41h: not below, not equal, ordered).
+// M * c > U exactly as stock evaluates it. FLD float M, FMUL double c at the thread's x87 precision, then compare
+// with float U (TEST AH,41h means not below, not equal and ordered).
 bool ScaledGreater(float m, double c, float u) {
     unsigned short sw;
 
@@ -67,6 +70,14 @@ bool ScaledGreater(float m, double c, float u) {
     }
 
     return (sw & 0x4100) == 0;
+}
+
+// Whether the matcher's detector is set up for a bass.
+bool OnBass(const uint8_t* matcher) {
+    using rsxrmem::UncheckedRead;
+    const auto* det = UncheckedRead<const uint8_t*>(matcher, rsxr::kMatcherDetector);
+
+    return det && rsxr::IsBassKind(UncheckedRead<int32_t>(det, rsxr::kDetInstrument));
 }
 }  // namespace
 
@@ -93,6 +104,29 @@ bool OctaveDyad(const int32_t* in, int n) {
     }
 
     return octave && count == 2;
+}
+
+bool OrderExtraOctave(int32_t* in, int n) {
+    int first = -1, second = -1;
+
+    for (int i = 0; i < n; ++i) {
+        if (in[i] <= 0) {
+            continue;
+        }
+        if (second >= 0) {
+            return false;  // three notes
+        }
+
+        (first < 0 ? first : second) = i;
+    }
+
+    if (second < int(rsxr::kStockBassStrings) || in[first] != in[second] + 12) {
+        return false;
+    }
+
+    std::swap(in[first], in[second]);
+
+    return true;
 }
 
 bool LowChord(const int32_t* in, int n) {
@@ -163,8 +197,8 @@ int Dedupe(const int32_t* in, int n, int32_t* loc) {
     return active;
 }
 
-// Three or fewer targets: the lowest one (< 65) matches on its fundamental only (special row). Returns that
-// target, -1 if the lowest is 65 or higher, 0x80 with more than three targets.
+// With three or fewer targets the lowest one (< 65) matches on its fundamental only (special row). Returns that
+// target, -1 if the lowest is 65 or higher, and 0x80 with more than three targets.
 int32_t SpecialTarget(const int32_t* loc, int n, int active) {
     int32_t low = 0x80;
 
@@ -183,7 +217,7 @@ int32_t SpecialTarget(const int32_t* loc, int n, int active) {
     return low;
 }
 
-// The detector frame `hist` frames back: summed peak strength per MIDI bin.
+// The summed peak strength per MIDI bin of the detector frame `hist` frames back.
 void FrameBins(const uint8_t* m, int hist, float* bins) {
     const uint8_t* input = *reinterpret_cast<uint8_t* const*>(m);
     const uint8_t* h = *reinterpret_cast<uint8_t* const*>(input + 4);
@@ -240,8 +274,8 @@ struct Score {
     int fund = 0;
 };
 
-// Walks the sorted candidates (strongest first) until the strength runs out or every target is found;
-// cnt[i] counts the candidates on target i's row.
+// Walks the sorted candidates, strongest first, until the strength runs out or every target is found. cnt[i] counts
+// the candidates on target i's row.
 Score ScoreCandidates(const Cand* v, const int32_t* const* row, int n, int active, int32_t* cnt) {
     Score r;
 
@@ -282,7 +316,7 @@ Score ScoreCandidates(const Cand* v, const int32_t* const* row, int n, int activ
     return r;
 }
 
-// The float 0.2f widened to double: some targets missing pass when unmatched < 0.2 x matched strength.
+// The float 0.2f widened to double. With some targets missing, a chord passes when unmatched < 0.2 x matched.
 constexpr double kMissingRatio = 0.20000000298023224;
 
 // The stock acceptance rule per target count over the found targets and the matched / unmatched strength.
@@ -294,10 +328,10 @@ int Verdict(int active, int found, const Score& r, int tol, int misses) {
     if (active == 5) {
         return (found >= 5 - tol && less) || (found == 4 - tol && ScaledGreater(r.matched, kMissingRatio, r.unmatched));
     }
-    // Seven or eight targets (only the port sees them): stock has no case for them; its branch below
-    // would require every target. [chords] wide_misses (g.misses, default 2) lets up to that many
-    // targets be missing, with the five/six-target rule: all found and less unmatched than matched
-    // strength, or some missing (at most g.misses) and unmatched < 0.2 x matched.
+    // Only the port sees seven or eight targets. Stock has no case for them, and its branch below would require every
+    // target. [chords] wide_misses (g.misses, default 2) allows up to that many missing targets with the five/six
+    // target rule. Either all are found and unmatched is less than matched strength, or at most g.misses are
+    // missing and unmatched < 0.2 x matched.
     if (active >= 7 && misses > 0) {
         return (found >= active - tol && less) || (found < active - tol && found >= active - misses - tol &&
                                                    ScaledGreater(r.matched, kMissingRatio, r.unmatched));
@@ -377,8 +411,8 @@ int MatchN(const uint8_t* m, const int32_t* in, int n, int tol, int hist, const 
     GameSort(v, g);
     const Score r = ScoreCandidates(v, row, n, active, cnt);
     const int found = CountFound(cnt, n);
-    const uint8_t* det = *reinterpret_cast<uint8_t* const*>(m + 4);
-    if (det && *reinterpret_cast<const int32_t*>(det + 0x11EC) == 2 && OctaveDyad(in, n) && m[0x54] && found >= 1 &&
+
+    if (OnBass(m) && OctaveDyad(in, n) && m[0x54] && found >= 1 &&
         ScaledGreater(r.matched, 0.30000001192092896, r.unmatched)) {
         return 1;
     }
@@ -408,8 +442,8 @@ extern "C" int __cdecl RsxrNs_MatchPort(const uint8_t* matcher, const int32_t* i
 }
 
 namespace {
-// The port behind an SEH guard (a fault reads as "not matched"); kept out of RsxrNs_DetectChord so the
-// compaction path has no SEH frame (the emulator tests run it).
+// The port behind an SEH guard, where a fault counts as "not matched". It is kept out of RsxrNs_DetectChord so the
+// compaction path, which the emulator tests run, has no SEH frame.
 __declspec(noinline) int PortGuarded(const uint8_t* matcher, const int32_t* in8, int tol, int hist, bool low) {
     rsxrmatch::Game g = Bound();
 
@@ -427,6 +461,14 @@ __declspec(noinline) int PortGuarded(const uint8_t* matcher, const int32_t* in8,
 
 extern "C" int __cdecl RsxrNs_DetectChord(const uint8_t* matcher, const int32_t* in8, int tol, int hist,
                                           int32_t* out6) {
+    int32_t ordered[rsxrmatch::kMaxTargets];
+
+    std::memcpy(ordered, in8, sizeof ordered);
+
+    if (OnBass(matcher) && rsxrmatch::OrderExtraOctave(ordered, rsxrmatch::kMaxTargets)) {
+        in8 = ordered;
+    }
+
     const bool low = rsxrmatch::LowChord(in8, rsxrmatch::kMaxTargets);
 
     if (!low && rsxrmatch::Compact6(in8, rsxrmatch::kMaxTargets, out6)) {

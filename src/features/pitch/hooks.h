@@ -1,6 +1,5 @@
 #pragma once
-// The pitch feature's hook callbacks and site addresses, as registration.cpp declares them. The tests include this
-// header, so that a changed signature fails to compile instead of linking against the old one.
+// Hook callbacks of the pitch feature. The tests include this header, so a changed signature fails to compile.
 #include "platform/midhook.h"
 #include <cstdint>
 

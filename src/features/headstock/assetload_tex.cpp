@@ -111,9 +111,8 @@ bool RsxrAsset_ScaleDxt1(uint8_t* dds, size_t size, float k) {
         const bool four = c0 > c1;
 
         if (four && n0 == n1) {
-            idx = 0;  // one colour left: every texel = c0 (index 3 would be black in 3-colour mode)
-        } else if ((n0 > n1) !=
-                   four) {  // order flipped: swap the end points, remap 0 <-> 1 (and 2 <-> 3 in 4-colour mode)
+            idx = 0;                     // one color left, every texel = c0. Index 3 would be black in 3-color mode
+        } else if ((n0 > n1) != four) {  // order flipped, swap the end points and remap the indices
             std::swap(n0, n1);
             uint32_t out = 0;
 
@@ -152,19 +151,14 @@ bool RsxrAsset_IsWoodColour(const std::string& name) {
 }
 
 namespace {
-// ---- textures of the 7-string model (loader thread) ----
-// The nidds stream handler 0x4A81D0 (cdecl name, NiFile*, ctx): reads the DDS through the game's DDS
-// reader (0x9E8610 / 0x9E9720), then under the NiTexture list lock finds or creates the
-// NiSourceTexture registered under `name` in the renderer's texture palette (+100h -> +90h, vtbl+8
-// find / +0Ch add) and gives it the pixel data. Its stream has to be a NiFile: the reader calls
-// NiFile virtuals past the end of NiMemStream's 7-slot vtable (a NiMemStream faulted in game at
-// "stem" of the "NiSystem" string that follows that vtable). So, as Res_ParseFileJob_Load
-// 0x4A7BB9..0x4A7C02 does: the game's NiFile adapter (Res_NiFileAdapter_Ctor 0x49FF90, ESI = 0x1C
-// adapter, EDI = IFile*; destroyed by 0x4A0030), over an IFile - here our own in-memory one with the
-// interface the resource manager's memory IFile (vtable 0x11A33F8) has.
+// Textures of the model, loader thread. The nidds stream handler 0x4A81D0, cdecl(name, NiFile*, ctx), reads the DDS
+// through the game's reader and, under the NiTexture list lock, finds or creates the NiSourceTexture registered under
+// `name` and gives it the pixel data. Its stream must be a NiFile, because the reader calls NiFile virtuals past the
+// end of NiMemStream's 7-slot vtable, which faulted in game. So, like Res_ParseFileJob_Load 0x4A7BB9..0x4A7C02, we use
+// the game's NiFile adapter (ctor 0x49FF90, dtor 0x4A0030) over our own in-memory IFile.
 using MemFile = rsxr::MemoryFile;
 
-// Borrowed bytes and a stack object: neither release nor destruction frees storage.
+// Borrowed bytes and a stack object, so nothing is freed.
 void __fastcall MfDtor(MemFile*, void*, uint32_t) {}
 
 long __fastcall MfRelease(MemFile* f, void*) {
@@ -173,8 +167,7 @@ long __fastcall MfRelease(MemFile* f, void*) {
 
 const auto kMemFileVt = rsxr::MemoryFileVtable<true, true>(MfDtor, MfRelease);
 
-// Catches every exception, not only the Rsxr_FaultFilter set, so that any fault marks the DDS handler dead; narrowing
-// it would change that, so it needs its own decision.
+// Catches every exception, so any fault marks the DDS handler dead. Narrowing it would need its own decision.
 int DdsFilter(EXCEPTION_POINTERS* ep) {
     g_head.ddsFaultCode = ep && ep->ExceptionRecord ? ep->ExceptionRecord->ExceptionCode : 0;
     g_head.ddsFaultAt = ep && ep->ExceptionRecord ? uintptr_t(ep->ExceptionRecord->ExceptionAddress) : 0;
@@ -183,7 +176,7 @@ int DdsFilter(EXCEPTION_POINTERS* ep) {
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
-__declspec(noinline) void AdapterCtor(uint8_t* adapter, MemFile* file) {  // 0x49FF90: ESI = adapter, EDI = IFile
+__declspec(noinline) void AdapterCtor(uint8_t* adapter, MemFile* file) {  // 0x49FF90, ESI = adapter, EDI = IFile
     __asm {
         push ebx
         push esi
@@ -197,7 +190,7 @@ __declspec(noinline) void AdapterCtor(uint8_t* adapter, MemFile* file) {  // 0x4
     }
 }
 
-__declspec(noinline) void AdapterDtor(uint8_t* adapter) {  // 0x4A0030: ECX = adapter
+__declspec(noinline) void AdapterDtor(uint8_t* adapter) {  // 0x4A0030, ECX = adapter
     __asm {
         push ebx
         push esi
@@ -221,8 +214,7 @@ bool ReadFileBytes(const std::wstring& path, std::vector<uint8_t>& out) {
     }
 
     LARGE_INTEGER sz{};
-    // The same limit as kRsxrHeadstockMaxFile, written out because tools/tests/test_asset_reader_failure.py compiles
-    // this function on its own.
+    // The same limit as kRsxrHeadstockMaxFile, written out because test_asset_reader_failure.py compiles this alone.
     bool ok = GetFileSizeEx(h, &sz) && sz.QuadPart > 0 && sz.QuadPart < (64ll << 20);
 
     try {
@@ -280,10 +272,9 @@ std::vector<std::string> StockDdsNames(const void* stockBuf, uint32_t stockSize)
     return RsxrAsset_DdsNames(static_cast<const uint8_t*>(stockBuf), stockBuf ? stockSize : 0);
 }
 
-// Every texture the model names that the stock model does not name and that lies next to the model
-// file is registered under "<stock folder>/<name>" before the model is loaded, so the model's
-// NiSourceTextures resolve to it like the stock ones resolve to the package's textures. Names the
-// stock model shares (the String shader's lookup textures) stay the game's.
+// Every texture the model names that the stock model doesn't, and that lies next to the model file, is registered
+// under "<stock folder>/<name>" before the model loads, so it resolves like the stock textures. Shared names stay the
+// game's.
 int RegisterTextures(const char* name, const std::wstring& path, const std::vector<uint8_t>& model,
                      const void* stockBuf, uint32_t stockSize, std::vector<std::string>* done) {
     const std::vector<std::string> stock = StockDdsNames(stockBuf, stockSize);
@@ -348,7 +339,7 @@ int RegisterTextures(const char* name, const std::wstring& path, const std::vect
                         g_head.ddsFaultCode, reinterpret_cast<void*>(g_head.ddsFaultAt));
             }
         }
-        // The resource is kept (never released), like the merged model's.
+        // The resource is never released, like the merged model's.
     }
 
     return n;

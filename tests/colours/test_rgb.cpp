@@ -53,5 +53,5 @@ TEST(recolor_keeps_black_and_white_and_maps_the_anchor) {
     CHECK_EQ(Rsxr_Recolor(0, 0x90, 0xC8), 0);
     CHECK_EQ(Rsxr_Recolor(255, 0x90, 0xC8), 255);
     CHECK_EQ(Rsxr_Recolor(0x90, 0x90, 0xC8), 0xC8);
-    CHECK_EQ(Rsxr_Recolor(0x48, 0x90, 0xC8), 0x64);  // half the anchor -> half the colour
+    CHECK_EQ(Rsxr_Recolor(0x48, 0x90, 0xC8), 0x64);  // half the anchor gives half the color
 }

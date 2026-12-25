@@ -1,5 +1,4 @@
-// The native next-note grid's game glue (nextgrid.h): the string-6 neck targets NG9 spawns (Rsxr_NeckRow6N) through
-// the game's Rnd_NeckTarget_Spawn and time-set iterator, and the once-per-song "neck:" log line.
+// Game glue of the native next-note grid: NG9's string-6 neck targets and the once-per-song "neck:" log line.
 #include "features/nextgrid/nextgrid.h"
 #include "model/switches.h"
 #include "platform/field.h"
@@ -49,9 +48,8 @@ int Row6(uint8_t* g, void* self, uint32_t dtBits, uint32_t tBits, uint32_t fretC
         return -1;  // nothing in row 6, or the game functions are not bound
     }
 
-    // Prune (0x7AA1B0): with 3+ distinct times, it = begin + 3 through the game's own iterator; if it != end,
-    // clear every cell whose time is later than it's time (strictly; unordered compares keep the cell, like
-    // fcomp + jne).
+    // Prune 0x7AA1B0. With 3+ distinct times, it = begin + 3. If it != end, clear every cell whose time is strictly
+    // later than it's time. Unordered compares keep the cell, like fcomp + jne.
     if (UncheckedField<uint32_t>(g, kSetSize) >= 3) {
         uint8_t* it = Advance3(UncheckedField<uint8_t*>(g, kSetBegin));
 
@@ -78,7 +76,7 @@ int Row6(uint8_t* g, void* self, uint32_t dtBits, uint32_t tBits, uint32_t fretC
 
         spawn(p, self, dtBits, tBits, 6, f);
         if (first < 0 && f >= 1) {
-            first = static_cast<int>(f);  // fret 0: Spawn returns at once (no target)
+            first = static_cast<int>(f);  // fret 0 spawns no target
         }
     }
 

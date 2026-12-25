@@ -14,8 +14,9 @@ import pytest
 from unicorn.x86_const import UC_X86_REG_EBX, UC_X86_REG_EDI
 
 from game_requirements import requires_emu
-from emu_harness import DATA
+from emu_harness import ALL_REGS, DATA, site_va
 from midhook_oracle import FLAG_PATTERNS, Case, Helper, Machine, Spec
+from midhook_stock import stock_differences
 
 pytestmark = requires_emu
 
@@ -25,6 +26,7 @@ FILTER_BASE = 100  # rsxrtn::kFilterBase
 FILTER_COUNT = 7  # rsxrtn::FilterCount()
 SELECTED_AT = 0xA8  # rsxrtn::kFilterSelectedAt
 RELEASE = 0x61  # TFLM: 0x4ED67C - resume 0x4ED61B
+EBX_IN = 0x55AA5500
 STATE, SONG, ATTRS, JSON, MENU = D + 0x100, D + 0x200, D + 0x300, D + 0x400, D + 0x500
 
 
@@ -46,7 +48,7 @@ IDS = (0, 1, 8, FILTER_BASE - 1, FILTER_BASE, FILTER_BASE + FILTER_COUNT - 1, FI
 def tflm_case(on: int, fid: int, match: int) -> Case:
     return Case(
         f"on{on}-id{fid}-m{match}",
-        regs={UC_X86_REG_EDI: JSON, UC_X86_REG_EBX: 0x55AA5500},
+        regs={UC_X86_REG_EDI: JSON, UC_X86_REG_EBX: EBX_IN},
         ebp={8: STATE, 0xC: SONG},
         mem={STATE + SELECTED_AT: dword(fid), SONG: dword(ATTRS)},
         words={"g_rsxr_tn_on": on},
@@ -69,8 +71,14 @@ def test_tfll_hands_the_menu_over_when_names_are_on(on):
 @pytest.mark.parametrize("fid", IDS)
 @pytest.mark.parametrize("match", (0, 1))
 def test_tflm_answers_only_for_extended_ids(on, fid, match):
-    out = Machine(TFLM).run("new", tflm_case(on, fid, match), FLAG_PATTERNS[0], 0)
+    machine, case = Machine(TFLM), tflm_case(on, fid, match)
+    out = machine.run("new", case, FLAG_PATTERNS[0], 0)
+    resume = site_va("TFLM") + TFLM.length
     if on and ours(fid):
         assert list(out["calls"]) == [("Rsxr_TnFilterMatch", (JSON, ATTRS, fid), ())]
+        assert out["eip"] == resume + RELEASE
+        assert out["regs"][ALL_REGS.index(UC_X86_REG_EBX)] == EBX_IN | match  # the answer in BL
     else:
         assert list(out["calls"]) == []
+        assert out["eip"] == resume
+        assert not stock_differences(machine, case)

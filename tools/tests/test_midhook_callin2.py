@@ -11,7 +11,7 @@ import struct
 import pytest
 from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_EDI, UC_X86_REG_EDX, UC_X86_REG_ESI
 
-from callin_oracle import FLAG_PATTERNS, Case, Machine, Spec, check, diff, flags_dead, matrix
+from callin_oracle import FLAG_PATTERNS, Case, Spec, check, diff, flags_dead, machine_of, matrix
 from emu_harness import CALLINS, DATA, DLL, SNAPSHOT, Emu
 from game_requirements import requires_emu, requires_exe
 
@@ -157,7 +157,7 @@ def test_every_native_case_differs_from_stock(name):
     """The cases marked not-stock run the native path (the eight-entry tables, a C helper): they differ from the stock
     bytes."""
     spec, cases = SPECS[name]
-    machine = MACHINES.setdefault(name, Machine(spec))
+    machine = machine_of(MACHINES, spec)
     native = [c for c in cases if not c.stock]
     assert native, f"{name} has no not-stock case"
     for case in native:

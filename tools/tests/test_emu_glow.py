@@ -23,9 +23,8 @@ from unicorn.x86_const import (
     UC_X86_REG_FPSW,
 )
 
-from emu_common import DLL
 from callin_oracle import build_callin
-from emu_harness import ALL_REGS, DATA, RET_MAGIC, SNAPSHOT, STACK, Emu, site_va
+from emu_harness import ALL_REGS, DATA, RET_MAGIC, STACK, Emu, site_va
 from game_requirements import requires_emu
 
 pytestmark = requires_emu
@@ -45,17 +44,19 @@ def floats(emu: Emu, va: int) -> tuple[float, ...]:
     return struct.unpack("<3f", emu.read(va, 12))
 
 
-def setup(emu: Emu, mode: int, string: int, enabled, native: int, fix: int) -> int:
-    """A colour manager whose state-3 (glow) and state-1 (Enabled) pointers for (mode, string) are set."""
+def setup(emu: Emu, mode: int, string: int, enabled, native: int, fix: int, glow_rgb=STALE) -> int:
+    """A colour manager whose state-3 (glow), state-1 (Enabled) and state-2 (Disabled) pointers for (mode, string) are
+    set. The Disabled color is STALE, which RSMods up to 2.0 leaves in the glow."""
     emu.read(MGR, 1)
     emu.uc.mem_write(MGR, bytes(0x1BD0))
     emu.uc.mem_write(MGR + 0x348, struct.pack("<I", mode))
     emu.uc.mem_write(REND, bytes(8))
-    emu.uc.mem_write(RGB, struct.pack("<3f", *STALE) + struct.pack("<3f", *enabled))
-    stride, glow, ena = (0xE0, 0xE30, 0xDF0) if native else (0xA8, 0x398, 0x368)
+    emu.uc.mem_write(RGB, struct.pack("<9f", *glow_rgb, *enabled, *STALE))
+    stride, glow, ena, dis = (0xE0, 0xE30, 0xDF0, 0xE10) if native else (0xA8, 0x398, 0x368, 0x380)
     index = mode * stride + string
     emu.uc.mem_write(MGR + glow + index * 4, struct.pack("<I", RGB))
     emu.uc.mem_write(MGR + ena + index * 4, struct.pack("<I", RGB + 12))
+    emu.uc.mem_write(MGR + dis + index * 4, struct.pack("<I", RGB + 24))
     emu.uc.mem_write(emu.exports["g_rsxr_glow_fix"], struct.pack("<I", fix))
     emu.uc.mem_write(emu.exports["g_rsxr_native_colours"], struct.pack("<I", native))
     return mode * 0xA8 + string  # the copy and the stock code both index with the stock stride
@@ -85,7 +86,7 @@ def run_stock_path(emu: Emu, mode: int, string: int, enabled, fix: int):
 
 
 @pytest.mark.parametrize("mode", [0, 1])
-@pytest.mark.parametrize("string", [0, 5])
+@pytest.mark.parametrize("string", range(6))
 @pytest.mark.parametrize("enabled,fix", [(RED, 0), (GREEN, 1), (GREEN, 0)])
 def test_glw_is_stock_when_off_or_not_pure_red(emus, mode, string, enabled, fix):
     stock, patched = emus
@@ -93,7 +94,7 @@ def test_glw_is_stock_when_off_or_not_pure_red(emus, mode, string, enabled, fix)
 
 
 @pytest.mark.parametrize("mode", [0, 1])
-@pytest.mark.parametrize("string", [0, 5])
+@pytest.mark.parametrize("string", range(6))
 def test_glw_gives_pure_red_its_wrapped_glow(emus, mode, string):
     stock, patched = emus
     _, others_stock, rgb_stock = run_stock_path(stock, mode, string, RED, 1)
@@ -103,8 +104,8 @@ def test_glw_gives_pure_red_its_wrapped_glow(emus, mode, string):
     assert others == others_stock
 
 
-def call_glow_colour(emu: Emu, mode: int, string: int, enabled, native: int, fix: int):
-    eax = setup(emu, mode, string, enabled, native, fix)
+def call_glow_colour(emu: Emu, mode: int, string: int, enabled, native: int, fix: int, glow_rgb=STALE):
+    eax = setup(emu, mode, string, enabled, native, fix, glow_rgb)
     esp = STACK + 0x80000
     emu.uc.mem_write(esp, struct.pack("<I", RET_MAGIC))
     regs = machine(eax, string, esp)
@@ -122,12 +123,26 @@ def call_glow_colour(emu: Emu, mode: int, string: int, enabled, native: int, fix
 
 @pytest.mark.parametrize("native", [0, 1])
 @pytest.mark.parametrize("mode", [0, 1])
-def test_gsgl_copy_call_corrects_only_pure_red_with_the_switch(emus, native, mode):
+@pytest.mark.parametrize("string", range(6))
+def test_gsgl_copy_call_corrects_only_pure_red_with_the_switch(emus, native, mode, string):
     _, patched = emus
-    assert call_glow_colour(patched, mode, 0, RED, native, 0) == (RGB, pytest.approx(STALE, abs=1e-6))
-    assert call_glow_colour(patched, mode, 0, GREEN, native, 1) == (RGB, pytest.approx(STALE, abs=1e-6))
-    pointer, rgb = call_glow_colour(patched, mode, 0, RED, native, 1)
+    assert call_glow_colour(patched, mode, string, RED, native, 0) == (RGB, pytest.approx(STALE, abs=1e-6))
+    assert call_glow_colour(patched, mode, string, GREEN, native, 1) == (RGB, pytest.approx(STALE, abs=1e-6))
+    pointer, rgb = call_glow_colour(patched, mode, string, RED, native, 1)
     assert pointer != RGB and rgb == pytest.approx(FIXED, abs=1e-6)
+    right = (1.0, 0.02, 0.1)  # newer RSMods versions get the glow right
+    assert call_glow_colour(patched, mode, string, RED, native, 1, right) == (RGB, pytest.approx(right, abs=1e-6))
+
+
+@pytest.mark.parametrize("fix", [0, 1])
+@pytest.mark.parametrize("mode", [0, 1])
+@pytest.mark.parametrize("string", [6, 7])
+def test_gsgl_copy_call_reads_the_extra_strings_own_glow(emus, mode, string, fix):
+    """From the native colour table, else from g_rsxr_ns_rgb[mode][string - 6][2]. RSMods never sets these colours."""
+    _, patched = emus
+    assert call_glow_colour(patched, mode, string, RED, 1, fix) == (RGB, pytest.approx(STALE, abs=1e-6))
+    own = patched.exports["g_rsxr_ns_rgb"] + ((mode * 2 + string - 6) * 3 + 2) * 12
+    assert call_glow_colour(patched, mode, string, RED, 0, fix)[0] == own
 
 
 def test_glw_site_is_the_rgb_copy():

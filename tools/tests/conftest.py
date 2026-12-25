@@ -75,7 +75,7 @@ def emus(request):
 
 @pytest.fixture(params=[1, 0], ids=["diag", "nodiag"])
 def diag(request, emus):
-    """rsxr.ini [debug] diagnostics: 1 = R2/R1 call the D1/D4 loggers, 0 = they do not."""
+    """rsxr.ini [debug] diagnostics: 1 = R2 calls the D1 logger, 0 = it does not."""
     _, patched = emus
     if request.param and not HAVE_DIAG:
         pytest.skip("needs the diagnostics loggers (private extras)")

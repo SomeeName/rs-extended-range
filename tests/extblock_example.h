@@ -1,9 +1,8 @@
 #pragma once
 #include <cstdint>
 
-// The extension block from docs/architecture/extension-block.md "Example" (rsxr-chart tests/test_extblock.py
-// EXAMPLE_HEX): 7 strings, two templates (string 6 fret 2 finger 1; none), one ChordNotes record (string 6 mask
-// SUSTAIN). The unit tests and the fuzz seeds share it.
+// The extension block from the "Example" in docs/architecture/extension-block.md, with 7 strings, two templates and
+// one ChordNotes record. The unit tests and the fuzz seeds share it.
 namespace rsxrtest {
 inline constexpr uint8_t kExtblockExample[] = {
     'R', 'S', 'X', 'R', 1, 0, 16, 0, 0x4E, 0,    0,    0,    3,    0,    0,    0,   'S', 'T', 'R', 'S',

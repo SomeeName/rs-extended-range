@@ -17,15 +17,46 @@ optional.
 ## Requirements
 
 - Rocksmith 2014 Remastered on Steam, the **September 2022 build** or **Learn & Play**. The same files work on both.
-  On any other build the mod does nothing, and `rsxr.log` says `unsupported game build ... nothing patched`.
+  On any other build the mod changes nothing in the game. It shows a short message on screen, and `rsxr.log` says
+  `unsupported game build ... nothing patched`.
 - A CDLC enabler for that build.
 - A seven- or eight-string guitar, or a five- or six-string bass, that already works with Rocksmith.
-- Charts made for RS Extended Range. They are plain (unencrypted) PSARC packages named `*_rsxr_p.psarc`. See the
+- Charts made for RS Extended Range. Most are named `*_rsxr_p.psarc` and need the mod. Shared packages have a normal
+  name (`*_p.psarc`), and players without the mod can play their normal arrangements. See the
   [charting guide](CHARTING.md).
 
-The mod loads these charts by itself (`[psarc] plain=1`, the default), so a normal CDLC enabler is enough. The
+The mod loads both kinds by itself (`[psarc] plain=1`, the default), so a normal CDLC enabler is enough. The
 plain-PSARC build from
 [RSCDLCEnabler-TooManyCoresFix pull #1](https://github.com/Lovrom8/RSCDLCEnabler-TooManyCoresFix/pull/1) works too.
+
+## Check your download
+
+The release files are built by GitHub from the public source code, not on someone's PC. GitHub signs a record of
+which workflow and commit built them. This check is optional.
+
+- With the [GitHub CLI](https://cli.github.com/), check the zip you downloaded. Run `gh auth login` once before the
+  first check, because the command needs a GitHub account:
+
+    ```powershell
+    gh attestation verify rsxr-<version>.zip -R SomeeName/rs-extended-range
+    ```
+
+    It says `Verification succeeded!` when the file was built by this repository. The same command works for the
+    extracted `bin\Release\dinput8.dll`.
+- Without it, compare the SHA-256 hash with the line for the zip in `SHA256SUMS.txt` from the same release:
+
+    ```powershell
+    Get-FileHash rsxr-<version>.zip -Algorithm SHA256
+    ```
+
+    The hash must be the same (capital or small letters do not matter). If either check fails, do not install the
+    files.
+
+A few small antivirus engines flag `dinput8.dll` or `tools\rsxr-convert.exe`. The mod changes the game's code in
+memory, and the converter is a Python program packed into one file. Both look like what some malware does, so these
+engines warn about them without finding anything harmful. The release files are built on GitHub from the public
+source code, and the check above shows that. If your antivirus flags them, please report it to its vendor as a false
+positive.
 
 ## 1. Close the game and back up
 
@@ -61,8 +92,8 @@ movies in memory. If a movie doesn't match a recipe, the mod leaves it unchanged
 
 The extended headstock models are made from the game's own files, so the release can't include them. The mod
 builds them the first time the game loads a guitar (once per hand) or a five- or six-string bass, which can take a
-moment. They go into `rsxr\headstock` in the game folder and are reused later. If the build fails, you get the stock
-headstock.
+moment. They go into `rsxr\headstock` in the game folder and are reused later. If the build fails, the mod
+uses the models from an earlier build, or the stock headstock if there are none.
 
 Extended instruments always use the mod's headstock. For RSMods' Remove Headstock, see [RSMods](#rsmods).
 
@@ -125,7 +156,8 @@ Convert charts made for an earlier version first with the
 The log `rsxr.log` and the settings file `rsxr.ini` are next to `dinput8.dll`. The log shows what the mod patched at
 startup and how many strings each song uses. It replaces your Windows user name, user folder and computer name with
 `<user>`, `%USERPROFILE%` and `<pc>`, but read it before you post it anyway. A key missing from `rsxr.ini` uses its
-default. [SETTINGS](SETTINGS.md) lists every key and when a change takes effect.
+default. [SETTINGS](SETTINGS.md) lists every key and when a change takes effect. The log of the start before is
+kept as `rsxr.previous.log`, so a failed start's log is still there after one more start.
 
 ## Update
 
@@ -168,8 +200,8 @@ RSMods 2.0 also uses F9. When it does, the overlay moves to F6, or to F7, F8 or 
 which. Set `[overlay] hotkey` to pick a key yourself.
 
 With RSMods' Extended Range on, the 7th string and a bass's low B take RSMods' low string color
-(`[color] rsmods_extended_range`, on by default). With RSMods 2.0's Separate Note Colors set to Custom, they take its
-first note color instead. The 8th string always uses the mod's own color. The mod reads RSMods' colors when the game
+(`[color] rsmods_extended_range`, on by default). With RSMods 2.0's Separate Note Colors set to Custom, their notes
+take its first note color instead, while the string line keeps the string color. The 8th string always uses the mod's own color. The mod reads RSMods' colors when the game
 starts.
 
 With RSMods' Remove Headstock on, the mod's headstock is hidden along with the stock one.
@@ -225,7 +257,8 @@ tuner thresholds in low tunings haven't had a final check with a real guitar yet
 2. Delete `dinput8.dll`, `rsxr.ini`, the four `rsxr_headstock*.bin` files, `rsxr_headstock.LICENSE.md` and the
    `chord-diagrams` folder from the game folder.
 3. Restore the files you backed up in [step 1](#1-close-the-game-and-back-up).
-4. Move extended charts out of `dlc`. Without the mod, the game doesn't support their extra strings.
+4. Move `*_rsxr_p.psarc` charts out of `dlc`, because the game can't load them without the mod. Shared packages can
+   stay. The game then shows only their normal arrangements.
 5. If you like, delete `rsxr.log` and the `rsxr` folder.
 
 Keep or remove the CDLC enabler, RSMods and RS_ASIO with their own instructions.

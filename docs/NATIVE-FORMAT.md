@@ -64,9 +64,59 @@ rewrites it before the parser reads it. It removes the marker and turns `Tuning`
 The [internal extension block](architecture/extension-block.md) describes these keys. The parser reads the
 rewritten copy. The game's own buffer stays untouched.
 
+The hook also remembers the `SongKey` of every extended arrangement for the
+[arrangement labels](architecture/08-tuner-and-tuning-names.md#string-count-in-arrangement-labels).
+
 CONFIRMED (source). The internal keys are 11 characters plus a terminator. `nativemanifest.cpp` appends them to a
 `std::string`, and `model/manifest.h` passes null-terminated keys to the game lookup. Neither path uses a fixed
 key length or rewrites a key in place.
+
+### Shared packages
+
+The writer rules are in the [public specification](release/NATIVE-FORMAT.md#shared-packages). A shared package is a
+regular `PSAR` package whose header file has the extended arrangements in `RsxrEntries` instead of `Entries`.
+
+CONFIRMED (static analysis, both game builds). The reader of the header file (`0x42AF10`) asks only for `InsertRoot`
+and `Entries`, so the game never sees the other member. `JM1` moves its entries to the end of `Entries` and then
+rewrites the text as usual. This doesn't depend on the magic of the package, so the section works the same in a `PSXR`
+package.
+
+CONFIRMED in the game (2026-12-21, September 2022 and Learn & Play). Without the mod, two test packages showed only
+their stock arrangements. With the mod they showed all of them, and an eight-string lead and a five-string bass played
+normally. Header files with more than one song are only covered by unit tests.
+
+The mod checks the whole section before it moves anything. It ignores the section in these cases:
+
+- `RsxrEntries` or `Entries` is not a single object, or `RsxrEntries` is empty.
+- An ID is not 32 hexadecimal digits, or it is used twice. Upper and lower case count as the same ID.
+- An entry has no `ExtendedRange` marker, an unknown `Version` or an invalid `Tuning`.
+
+The log then says why, and the song shows only its stock arrangements. An invalid entry in the normal list is made
+six-string instead, because the game has it either way. The mod can't see that an ID is also used in another package.
+That case is the same as two normal packages with the same ID.
+
+A mod version without this feature ignores the section, because it passes the member on and the game doesn't ask for it.
+
+The mod doesn't depend on the names of the hidden files. CONFIRMED (static analysis, September 2022 addresses): the game
+adds every file of a mounted package to an index (`0x49DA60`) that uses the file name with its extension and ignores the
+folder. To resolve `ManifestUrn` or `SongAsset`, `0x49C220` translates the type of the URN to an extension with a fixed
+table, and `0x49C930` looks up the name in that index. Three rows of the table matter here, `json-db` for `.json`
+(`0x12EE678`), `musicgame-song` for `.sng` (`0x12EE660`) and `physx-terrain` for `.tpx` (`0x12EE648`). The JSON loader
+is registered only for `json`, `hson` and `hsan`, so a manifest has to stay a `.json` file. Charts have no loader of
+their own and can use `.tpx`. The extension needs three letters, because `0x568000` cuts four characters from the
+chart's file name. Learn & Play has the same three rows and the same functions. Small parts of some of these functions
+differ there and were not compared.
+
+A hidden chart can be encrypted or plain in an encrypted package. CONFIRMED from the source: the hooks at `0x558C1A` and
+`0x558CD4` look at the flags in the header of each SNG and not at the package, and XI1 looks for `SNXR` in the inflated
+body. This needs `[psarc] plain`, which is on by default, or an enabler with plain support. It was not tested in
+the game yet.
+
+HYPOTHESIS: the aggregate graph is only a fallback for names that aren't in the index. The packages list the files
+there anyway. The new names were not tested in the game yet, because the tests above used the first layout.
+
+The xblock plays no part in the song list or in loading (HYPOTHESIS from static analysis), and the tested packages have
+no entity for the extended arrangements.
 
 ### Text length
 
@@ -86,7 +136,8 @@ An arrangement can be marked but not valid. That covers any of these:
 - more than one `Tuning`
 
 Such an arrangement gets a six-entry `Tuning` built from what is there, so the stock readers never see a seventh
-`stringI` key. The song-list reader `0x56D0B0` overruns on `string6`. The log names the arrangement.
+`stringI` key. The song-list reader `0x56D0B0` overruns on `string6`. The log line for
+the manifest text then ends with `INVALID native arrangement(s) made six-string`.
 
 ### Escaped names
 

@@ -1,6 +1,4 @@
-// Context::St0 / SetSt0 / PushSt0 / FpuDepth: the saved x87 stack of a full-mode mid-hook (ARCHITECTURE.md section 14,
-// "x87 ST0"). Each test runs a real entry (RsxrMid_Build / RsxrMid_BuildLight) over a `nop x5; ret` site, called from a
-// small machine-code driver that sets up the x87 stack and records it around the call.
+// The x87 accessors of a full-mode mid-hook, run on a real entry from a driver that sets up the x87 stack.
 #include "executable.h"
 #include "platform/midhook.h"
 #include "test.h"
@@ -56,7 +54,7 @@ void __cdecl Replace(RsxrMid::Context& c) {
     g_seen.set = c.SetSt0(g_value);
 }
 
-// Light mode: integer only (no double arguments or results, which would use the game's x87 / SSE registers).
+// Light mode is integer only. Doubles would use the game's x87 or SSE registers.
 void __cdecl LightProbe(RsxrMid::Context& c) {
     g_seen.fpu = c.fpu;
     g_seen.depth = c.FpuDepth();
@@ -73,7 +71,6 @@ void __cdecl Push(RsxrMid::Context& c) {
     g_seen.depth = c.FpuDepth();
 }
 
-// What the driver records: x87 images and status words before / after the hook, and the values popped after it.
 #pragma warning(push)
 #pragma warning(disable : 4324)  // padded to the alignas: fxsave needs 16-byte aligned images
 
@@ -85,9 +82,7 @@ struct alignas(16) Record {
 
 #pragma warning(pop)
 
-// A `nop x5; ret` site with a mid-hook entry, and a driver: fxsave saved; fninit; loads; fnstsw/fxsave before; call
-// the entry; fnstsw/fxsave after; `pops` x fstp qword out[i]; fxrstor saved; ret. A load is a double from in[i]
-// (fld qword) or an x87 constant opcode pair (fld1 D9 E8, fldpi D9 EB).
+// A `nop x5; ret` site with a mid-hook entry, and a driver that loads the x87 stack and records it around the call.
 class Site {
 public:
     explicit Site(RsxrMid::Callback callback, bool light = false) {
@@ -101,7 +96,6 @@ public:
 
     bool Ok() const { return ok_; }
 
-    // loads: a double (pushed from in[]) per entry, or 1 / pi for the constants. Returns the record.
     const Record& Run(const std::vector<double>& loads, int pops, const std::vector<uint16_t>& constants = {}) {
         std::vector<uint8_t> code;
 
@@ -212,14 +206,14 @@ TEST(midhook_st0_writes_the_bits_fld_would) {
         return;
     }
 
-    // SetSt0's 80-bit image equals what the hardware loads for the same double (the driver's fld of in[1]).
+    // SetSt0's 80-bit image must equal what fld loads for the same double.
     for (const uint64_t bits : {0x3ff8000000000000ull, 0x0000000000000001ull, 0x8000000000000000ull,
                                 0x7ff0000000000001ull /* signalling NaN: quieted, as fld does */}) {
         g_seen = {};
         g_value = FromBits(bits);
         const Record& r = site.Run({g_value, 7.0}, 2);
 
-        CHECK(std::memcmp(r.after + 32, r.before + 48, 10) == 0);  // new ST0 == the fld of the same value (old ST1)
+        CHECK(std::memcmp(r.after + 32, r.before + 48, 10) == 0);  // new ST0 equals the fld of the same value
     }
 }
 
@@ -236,7 +230,7 @@ TEST(midhook_st0_rounds_an_extended_value) {
     site.Run({}, 1, {kFldPi});                            // 64-bit pi, not a double
     CHECK_EQ(Bits(g_seen.st0), Bits(3.141592653589793));  // round to nearest
 
-    // Rounding cases: an extended mantissa with the 11 dropped bits at, below and above half.
+    // An extended mantissa with the 11 dropped bits at, below and above half.
     struct Case {
         uint64_t mantissa;
         uint64_t expected;
@@ -280,7 +274,7 @@ TEST(midhook_st0_on_an_empty_stack_changes_nothing) {
     CHECK(!g_seen.has);
     CHECK(!g_seen.set);
     CHECK_EQ(g_seen.depth, 0u);
-    CHECK(g_seen.st0 != g_seen.st0);  // NaN
+    CHECK(g_seen.st0 != g_seen.st0);
     CHECK_EQ(r.after[4], 0u);
     CHECK_EQ(Top(r.swAfter), 0u);
 }
@@ -319,7 +313,7 @@ TEST(midhook_push_st0_refuses_a_full_stack) {
 
     g_seen = {};
     g_value = 5.0;
-    g_pushes = 9;  // the first succeeds (7 -> 8 values), the others fail and change nothing
+    g_pushes = 9;  // the first push succeeds, the others fail and change nothing
     const Record& r = site.Run({1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0}, 8);
 
     CHECK(!g_seen.pushed);
@@ -345,22 +339,22 @@ TEST(midhook_light_mode_has_no_fpu_image) {
     const Record& r = site.Run({4.0}, 1);
 
     CHECK_EQ(g_seen.fpu, 0u);
-    CHECK(!g_seen.has);  // so SetSt0 / PushSt0 fail without touching anything
+    CHECK(!g_seen.has);  // so SetSt0 and PushSt0 fail
     CHECK_EQ(g_seen.depth, 0u);
     CHECK_EQ(r.out[0], 4.0);  // the game's ST0 is untouched
     CHECK_EQ(Top(r.swAfter), Top(r.swBefore));
 }
 
-// PushSt0 on a hand-built image: TOP 0 wraps to 7 (an empty stack and one with physical register 0 in use).
+// PushSt0 on a hand-built image. TOP 0 wraps to 7, with the stack empty and with register 0 in use.
 TEST(midhook_push_st0_wraps_top_and_starts_an_empty_stack) {
     for (const uint8_t tags : {uint8_t(0x00), uint8_t(0x01)}) {
         alignas(16) uint8_t image[512]{};
         RsxrMid::Context c{};
 
         c.fpu = uint32_t(uintptr_t(image));
-        image[2] = 0x7f, image[3] = 0x02;  // FSW: TOP 0, C1 set, exception bits set
+        image[2] = 0x7f, image[3] = 0x02;  // FSW with TOP 0, C1 set and exception bits set
         image[4] = tags;
-        image[32 + 9] = 0x3f, image[32 + 8] = 0xff, image[32 + 7] = 0x80;  // old ST0 = 1.0
+        image[32 + 9] = 0x3f, image[32 + 8] = 0xff, image[32 + 7] = 0x80;  // old ST0 is 1.0
         CHECK_EQ(c.HasSt0(), tags != 0);
         CHECK(c.PushSt0(-2.5));
         CHECK_EQ(Top(uint16_t(image[2] | image[3] << 8)), 7u);

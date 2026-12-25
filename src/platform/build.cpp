@@ -9,7 +9,7 @@ RsxrBuild g_build = RsxrBuild::Unknown;
 uintptr_t g_delta = 0;
 const RsxrAddrPair* g_map = nullptr;
 int g_mapCount = 0;
-// The bounds of the RSXR_GAME_VAR section (the linker sorts .rsxrgv$a, $m, $z; it may pad between objects with zeros).
+// Bounds of the RSXR_GAME_VAR section. The linker sorts .rsxrgv$a, $m, $z and may pad between objects with zeros.
 __declspec(allocate(".rsxrgv$a")) RsxrGameVar g_varsBegin{0};
 __declspec(allocate(".rsxrgv$z")) RsxrGameVar g_varsEnd{0};
 }  // namespace
@@ -54,6 +54,17 @@ const char* RsxrBuild_Name(RsxrBuild build) {
             return "Learn & Play";
         default:
             return "unknown";
+    }
+}
+
+const RsxrSha256* RsxrBuild_KnownExeSha256(RsxrBuild build) {
+    switch (build) {
+        case RsxrBuild::September2022:
+            return &kRsxrExeSha256Sept2022;
+        case RsxrBuild::LearnAndPlay:
+            return &kRsxrExeSha256LearnAndPlay;
+        default:
+            return nullptr;
     }
 }
 

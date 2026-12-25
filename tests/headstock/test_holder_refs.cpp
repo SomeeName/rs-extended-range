@@ -50,14 +50,14 @@ TEST(headstock_releases_every_owned_holder_once_and_destroys_last_references) {
     CHECK_EQ(last.destroyed, 1u);
 }
 
-// alloc_stats' bindalt is a live count: every bind ends in ReleaseParams (rebind, new frame, slot removal), so
-// repeated song loads leave it where it started (it grew by one per load while nothing decremented it).
+// alloc_stats' bindalt is a live count. Every bind ends in ReleaseParams, so repeated song loads leave it where it
+// started. It used to grow by one per load.
 TEST(headstock_bind_count_goes_back_down_when_the_holders_are_released) {
 #if RSXR_PRIVATE  // the allocation counters are private extras
     const long live = RsxrAlloc_Live(kAkAssetBinds);
     const long total = RsxrAlloc_Total(kAkAssetBinds);
 #endif
-    rsxrasset::Head head{};  // no guitar: BindAlt binds no segment but still marks the head bound
+    rsxrasset::Head head{};  // no guitar, so BindAlt binds no segment but still marks the head bound
 
     for (int load = 0; load < 10; ++load) {
         rsxrasset::BindAlt(head);

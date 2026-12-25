@@ -1,5 +1,4 @@
-// The fret bars' overlay status row. They have no ini keys since 1.0 ([neck] fret_extend / fret_halflen were removed:
-// the bars always span the extra strings, with the default half length).
+// The fret bars' overlay status row. They have no ini keys since 1.0 and always span the extra strings.
 #include "features/frets/frets.h"
 #include "platform/uilayout.h"
 #include <cstdio>
@@ -10,7 +9,7 @@ bool LiveFrets(char* buf, size_t n) {
     RsxrFretsStats fr{};
 
     RsxrFrets_Stats(&fr);
-    std::snprintf(buf, n, "%d guitar(s) applied, L = %.3f", fr.applied, double(g_rsxr_fret_halflen));
+    std::snprintf(buf, n, "%d guitar(s) applied", fr.applied);
 
     return g_rsxr_frets_on != 0;
 }

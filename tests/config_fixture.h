@@ -6,8 +6,7 @@
 #include "platform/settings.h"
 #include "settings_removed.h"
 
-// Every feature's startup read at once, as Rsxr_Startup runs them (RsxrSet_ReadIni), with the fields under their
-// feature-struct names, for the config tests.
+// Every feature's startup read at once, as Rsxr_Startup runs them, with the fields under their feature-struct names.
 struct RsxrTestConfig : RsxrColourConfig, RsxrString7Config, RsxrTunerConfig {
     bool found = false;   // the ini file exists
     int removedKeys = 0;  // keys of kRsxrRemovedKeys present in the file

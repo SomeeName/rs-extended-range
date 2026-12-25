@@ -5,6 +5,7 @@ from __future__ import annotations
 import struct
 
 import cmp_stub_bytes as c
+import pytest
 
 IMAGE = range(0x5E000000, 0x5E100000)
 
@@ -42,3 +43,35 @@ def test_function_ends_at_ret_after_the_last_branch_target():
     code = _fn(0x5E001000, 0x5E002000, 0x5E010000) + b"\xcc\xcc\x90\x90"
     assert c.normalize(code, 0x5E001000, IMAGE)[-1] == "ret"
     assert len(c.normalize(code, 0x5E001000, IMAGE)) == 6
+
+
+class _Image:
+    """What compare_functions reads of a pefile.PE: one exported function at the start of .text."""
+
+    class OPTIONAL_HEADER:
+        ImageBase = IMAGE.start
+        SizeOfImage = len(IMAGE)
+
+    def __init__(self, code: bytes):
+        self.code = code
+
+    def get_data(self, rva: int, size: int) -> bytes:
+        return self.code[:size]
+
+
+BAD = b"\x0f\x04"  # no x86 instruction
+
+
+@pytest.mark.parametrize(
+    "old,new,problems",
+    [
+        (b"\x90\xc3", b"\x90\xc3", 0),
+        (b"\x90\xc3" + BAD, b"\x90\xc3" + BAD, 0),  # behind the function's end
+        (b"\x90" + BAD + b"\x33\xc0\xc3", b"\x90" + BAD + b"\x33\xdb\xc3", 1),
+        (b"\x90" + BAD + b"\xc3", b"\x90\xc3", 1),
+    ],
+)
+def test_a_byte_that_cannot_be_decoded_is_a_problem(monkeypatch, old, new, problems):
+    monkeypatch.setattr(c, "exported_functions", lambda pe: {"f": (0, len(pe.code))})
+    count, found = c.compare_functions(_Image(old), _Image(new))
+    assert (count, len(found)) == (1, problems), found

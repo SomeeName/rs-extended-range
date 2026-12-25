@@ -14,7 +14,6 @@ inline uint32_t Addr(const void* p) {
 struct Node {
     uintptr_t* table = methods;
     uint32_t padding = 0;
-    double number = 26;
     uintptr_t methods[26]{};
     uint32_t stringValue[3]{}, gameString[6]{};
     std::string text;
@@ -28,7 +27,6 @@ struct Node {
         methods[0x14 / 4] = reinterpret_cast<uintptr_t>(&Find);
         methods[0x18 / 4] = reinterpret_cast<uintptr_t>(&Find);
         methods[0x34 / 4] = reinterpret_cast<uintptr_t>(&Unwrap);
-        methods[0x50 / 4] = reinterpret_cast<uintptr_t>(&Number);
         methods[0x5C / 4] = reinterpret_cast<uintptr_t>(&Canonical);
         methods[0x60 / 4] = reinterpret_cast<uintptr_t>(&String);
         stringValue[2] = Addr(gameString);
@@ -47,8 +45,6 @@ struct Node {
     }
 
     static uint32_t __fastcall Unwrap(Node*, void*) { return 0; }
-
-    static uint32_t __fastcall Number(Node* self, void*) { return Addr(self); }
 
     static uint32_t __fastcall Canonical(Node* self, void*) { return self->canonical ? Addr(self) : 0; }
 

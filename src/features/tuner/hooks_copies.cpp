@@ -15,9 +15,8 @@
 #include <cstring>
 #include <iterator>
 
-// The native tuner session's code copies: three GuitarStrings readers (TU8H / TU8C / TU8A, tools/gen_tuner8.py) and
-// the UI_PlayerTuner methods (TS8*, tools/gen_tuner8s.py), built from the live code at startup, and the entry
-// dispatch that picks the copy or the stock code (trampoline) per call.
+// Code copies for the native session. Three GuitarStrings readers and the UI_PlayerTuner methods are copied from
+// the live code at startup. The entry dispatch picks the copy or the stock code on each call.
 
 namespace {
 using rsxrtuner::g_state;
@@ -34,7 +33,7 @@ struct Tu8Spec {
     const char* id;
     uintptr_t va;
     unsigned stockLen, hash, entry, sess;
-    const RsxrCodePiece* pieces;  // the copy from the live stock function and our bytes (platform/fncopy.h)
+    const RsxrCodePiece* pieces;  // copied stock code plus our bytes
     unsigned nPieces;
     const unsigned char* ours;
     unsigned nOurs, len;
@@ -47,7 +46,7 @@ constexpr uintptr_t kTu8Sym = 0x70000000;
 #include "features/tuner/tuner8s.generated.h"
 static_assert(kTu8SpecCount == rsxrtuner::kSessionCopies, "state.h sizes the copy tables from tuner8s_ids");
 
-constexpr uintptr_t kTu8CopyBase = 0x40;  // kTu8Sym + 40h + index: the copy of spec `index`
+constexpr uintptr_t kTu8CopyBase = 0x40;  // kTu8Sym + 0x40 + index is the copy of spec index
 
 uintptr_t SymAddress(uintptr_t t) {
     if (t - kTu8Sym >= kTu8CopyBase && t - kTu8Sym < kTu8CopyBase + kTu8SpecCount) {
@@ -184,8 +183,8 @@ extern "C" uintptr_t __cdecl RsxrTuner8_SessTarget(uint32_t index, const uint32_
 
     const uint8_t* session = reinterpret_cast<const uint8_t*>(uintptr_t(s));
 
-    // A stock session on a guitar built with 7/8 strings (a 6-string target, or one TS never made
-    // native) runs the native copy too; the stock method would index its six-slot arrays with string 6.
+    // A stock session on a 7 or 8 string guitar runs the copy too. The stock method would index its six-slot arrays
+    // with string 6.
     if (g_state.sessCopy[index] && !RsxrTuner8_IsNative(session) && RsxrTuner8_HasSession(session)) {
         RsxrTuner8_EnsureNative(const_cast<uint8_t*>(session), kTu8Specs[index].id);
     }
@@ -194,18 +193,17 @@ extern "C" uintptr_t __cdecl RsxrTuner8_SessTarget(uint32_t index, const uint32_
     }
 
     if (index == 0) {
-        rsxrtuner::SetLabels(session);  // TS8SEL: the precision tuner's labels of this session's strings
+        rsxrtuner::SetLabels(session);  // precision tuner labels for this session
     }
 
-    // C-lite: the guitar already has the extra strings (built with them at song selection); the tuner
-    // marks nothing.
+    // C-lite: the guitar was built with the extra strings at song selection, so the tuner marks nothing.
     return g_state.sessCopy[index];
 }
 
 // ---- startup ----
 namespace {
-// Copies the code of every session spec (pass 1: the copies call each other, so all exist before any is relocated).
-// The stock function of each copy in the running build and its Learn & Play overlay (nullptr on September 2022).
+// Pass 1 copies every session spec. All copies must exist before any is relocated, because they call each other.
+// g_stock and g_lp hold each copy's stock function and its Learn & Play overlay, nullptr on September 2022.
 uintptr_t g_stock[kTu8SpecCount];
 const RsxrCodeLp* g_lp[kTu8SpecCount];
 
@@ -239,8 +237,7 @@ bool AllocSessionCopies() {
     return true;
 }
 
-// Pass 2: the relocations of copy k and, for a copy with an entry site, its trampoline (the stock entry bytes + jmp
-// back).
+// Pass 2 relocates copy k and builds its trampoline, the stock entry bytes plus a jmp back.
 bool LinkSessionCopy(int k) {
     const Tu8Spec& s = kTu8Specs[k];
     auto* p = reinterpret_cast<unsigned char*>(g_state.sessCopy[k]);
@@ -282,8 +279,7 @@ bool LinkSessionCopy(int k) {
     return true;
 }
 
-// A failed build: frees every session copy (each trampoline lives in its copy's block) and zeroes the pointers, so
-// no half-built copy stays reachable.
+// Frees every session copy after a failed build and zeroes the pointers. Each trampoline lives in its copy's block.
 void ReleaseSessionCopies() {
     for (int k = 0; k < kTu8SpecCount; ++k) {
         if (g_state.sessCopy[k]) {
@@ -329,6 +325,10 @@ bool RsxrTuner8_BuildCopies() {
 
         for (int s = 0; s < 6; ++s) {
             g_rsxr_tu8_labels[s] = stock[s];
+
+            if (s >= rsxrtuner::kFirstLabel) {
+                g_state.stockLabels[s - rsxrtuner::kFirstLabel] = stock[s];
+            }
         }
     } __except (Rsxr_FaultFilter(GetExceptionCode())) {
         ReleaseSessionCopies();

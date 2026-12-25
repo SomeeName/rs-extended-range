@@ -1,10 +1,8 @@
-// R2 - note head lane z (0x79E726): `add edx,[ebp+1Ch]; fld dword [ebx+edx+44h]`, EBX = string * 4Ch. A diagnostic
-// probe only, written with [debug] diagnostics=1 (the row's Diag()). For strings 0 and 6 it hands D1
-// (Rsxr_DiagNoteHead) string [ebp+14h], fret [ebp+18h], open [ebp+10h], the row, the floor z [ebp-30h], the lane z and
-// |z - floor| (as the game computes it at 0x79E749). Every string then runs the stock replay: string 6 reads the native
-// FretGrid's cell (features/fretgrid), which the build fills.
+// R2 hooks the note head lane z at 0x79E726 `add edx,[ebp+0x1C]; fld dword [ebx+edx+0x44]`, EBX = string * 0x4C.
+// A diagnostic probe, written only with [debug] diagnostics=1. For strings 0 and 6 it hands D1 the string, fret,
+// open flag, row, floor z, lane z and |z - floor|. Every string then runs the stock replay.
 //
-// Sse mode (per note and frame). The logger is integer only and queues its lines; D2, D3 and D5 log them.
+// Sse mode, per note and frame. The logger is integer only and queues its lines.
 #include "features/extras/extras.h"
 #include "platform/midhook.h"
 #include <cstdint>
@@ -25,7 +23,7 @@ uint32_t Bits(float value) {
     return bits;
 }
 
-// |a - b| as float bits (the sign cleared: fabs without CRT / x87).
+// |a - b| as float bits, without CRT or x87.
 uint32_t AbsDifference(float a, float b) {
     return Bits(a - b) & 0x7fffffffu;
 }

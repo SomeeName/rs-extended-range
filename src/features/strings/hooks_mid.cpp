@@ -1,22 +1,19 @@
-// Mid-hook callbacks of the native GuitarStrings (hooks.h): the free sizes of the GuitarStrings and InstrumentInfo
-// (guitar release) and the two section-dimming loops at song start / end. They replaced hand-written naked stubs
-// (docs/ARCHITECTURE.md, "Mid-hook conversion"); equivalence against the frozen stubs:
-// tools/tests/test_midhook_cold.py. Callbacks must not throw.
+// Mid-hook callbacks of the native GuitarStrings. The free sizes at guitar release and the two section-dimming loops
+// at song start and end. tools/tests/test_midhook_cold.py checks them against the old naked stubs. Must not throw.
 #include "features/strings/hooks.h"
 
 using RsxrMid::Dword;
 using RsxrMid::Push;
 
 extern "C" {
-// The link variables of the sites (hooks.h; GRM1 / GRM2: hooks_entries.cpp), bound by Rsxr_Startup.
-__declspec(dllexport) uintptr_t g_rsxr_target_GSA1 = 0, g_rsxr_resume_GRM3 = 0, g_rsxr_resume_GSZ1 = 0,
-                                g_rsxr_resume_GIZ1 = 0, g_rsxr_resume_GSSS = 0, g_rsxr_target_GSSS = 0,
-                                g_rsxr_target_GSSE = 0;
+// Link variables of the sites, bound by Rsxr_Startup.
+__declspec(dllexport) uintptr_t g_rsxr_target_GSA1 = 0, g_rsxr_resume_GRM3 = 0, g_rsxr_resume_GRM4 = 0,
+                                g_rsxr_resume_GSZ1 = 0, g_rsxr_resume_GIZ1 = 0, g_rsxr_resume_GSSS = 0,
+                                g_rsxr_target_GSSS = 0, g_rsxr_target_GSSE = 0;
 }
 
-// ---- native GuitarStrings / InstrumentInfo free sizes (guitar release 0x592770) ----
-// GSZ1 0x59280A `push 40h; push 3; push esi` (ESI = GuitarStrings): the native size 0B0h for a native
-// GuitarStrings, whose marker and magic are cleared so a recycled block never looks native; else 40h.
+// GSZ1 0x59280A `push 0x40; push 3; push esi` at guitar release 0x592770, ESI = GuitarStrings. A native one is
+// freed with size 0xB0 and its marker and magic cleared, so a recycled block never looks native.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GSZ1(RsxrMid::Context& c) {
     uint32_t size = rsxrgs::kStockGsSize;
     uint8_t* const gs = reinterpret_cast<uint8_t*>(c.esi);
@@ -33,8 +30,8 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GSZ1(RsxrMid::Context& c)
     c.jump = uint32_t(g_rsxr_resume_GSZ1);
 }
 
-// GIZ1 0x592824 `push 38h; push 3; push esi` (ESI = InstrumentInfo): RsxrGs_InfoFreeSize unregisters a
-// native one and returns its size. The stub left that result in EAX.
+// GIZ1 0x592824 `push 0x38; push 3; push esi`, ESI = InstrumentInfo. RsxrGs_InfoFreeSize unregisters a native one
+// and returns its size in EAX.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GIZ1(RsxrMid::Context& c) {
     c.eax = RsxrGs_InfoFreeSize(reinterpret_cast<uint8_t*>(c.esi));
     Push(c, c.eax);
@@ -43,12 +40,10 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GIZ1(RsxrMid::Context& c)
     c.jump = uint32_t(g_rsxr_resume_GIZ1);
 }
 
-// ---- GuitarStrings loops with a conditional branch ----
-// GSSS 0x7DFDBB in Play_Session_OnSongStart 0x7DFB50: `xor al,al; cmp [edx+0Bh],al; jbe 0x7DFDD4` (ECX =
-// GuitarStrings, EDX = its info, EBX = session). A native GuitarStrings of this info with its load complete
-// (+0A3h) sets the section dimming flag +70h on its loaded strings (7th too, so it dims with the others
-// whenever it is shown) and joins at 0x7DFDD4; the stub's loop left EAX = the count, ESI = the last string
-// and the flags of its closing `cmp edi,eax`, which the callback reproduces. Anything else: the stock span.
+// GSSS 0x7DFDBB in Play_Session_OnSongStart 0x7DFB50 `xor al,al; cmp [edx+0x0B],al; jbe 0x7DFDD4`, with ECX =
+// GuitarStrings, EDX = info, EBX = session. A loaded native GuitarStrings of this info sets the dimming flag +0x70 on
+// all loaded strings and joins at 0x7DFDD4 with EAX = count, ESI = last string and the flags of `cmp edi,eax`.
+// Anything else runs the stock span.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GSSS(RsxrMid::Context& c) {
     const uint8_t* const gs = reinterpret_cast<const uint8_t*>(c.ecx);
     if (!rsxrgs::IsNative(gs) || Dword(c.ecx + rsxrgs::kInfo) != c.edx || gs[rsxrgs::kTailComplete] == 0) {
@@ -67,9 +62,9 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GSSS(RsxrMid::Context& c)
     c.jump = uint32_t(g_rsxr_target_GSSS);
 }
 
-// GSSE 0x7E005E in Play_Session_OnSongEnd_ClearStringDimming 0x7E0040: `cmp [edx+0Bh],bl; jbe 0x7E0074`
-// (ECX = GuitarStrings, EDX = info, BL = 0). A native GuitarStrings clears +70h (to BL) on all 8 strings it
-// has; the stub's loop left EAX = the capacity, EDI = the last slot's pointer and the flags of `cmp eax,8`.
+// GSSE 0x7E005E in Play_Session_OnSongEnd_ClearStringDimming 0x7E0040 `cmp [edx+0x0B],bl; jbe 0x7E0074`, ECX =
+// GuitarStrings, EDX = info, BL = 0. A native one clears +0x70 on all 8 strings and leaves EAX = capacity, EDI = the
+// last slot and the flags of `cmp eax,8`.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GSSE(RsxrMid::Context& c) {
     if (!rsxrgs::IsNative(reinterpret_cast<const uint8_t*>(c.ecx))) {
         return;
@@ -87,19 +82,15 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GSSE(RsxrMid::Context& c)
     c.jump = uint32_t(g_rsxr_target_GSSE);
 }
 
-// ---- the guitar ctor 0x5925F0: allocations and the GuitarStrings ctor (call sites; stubs frozen at b72bc52,
-// tools/tests/test_midhook_wrap_sites.py) ----
-// GSA1 - the call of the allocator 0x8F9D40 at 0x592644 after `push 40h` (cdecl (size, 0); the caller's `add esp,8`
-// follows): Before placement, the size argument becomes the native 0B0h and the allocator runs on it.
+// GSA1 is the call of the allocator 0x8F9D40 at 0x592644 in the guitar ctor 0x5925F0, after `push 0x40`, cdecl(size,
+// 0). Before placement sets the size to the native 0xB0.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GSA1(RsxrMid::Context& c) {
     *RsxrMid::Ptr<uint32_t>(c.esp + 4) = rsxrgs::kGsSize;
 }
 
-// ---- renderer mesh collection, Rnd_StringRenderer_Setup 0x541880 (once per guitar setup) ----
-// GRM3 0x541EE5 `mov edx,[ebp+10h]; fld dword [edx+1199D9Ch]` (the guitar V row of mesh s, EDX = 4*s): strings 6/7
-// (EDX 18h / 1Ch) load g_rsxr_ns_v instead (the stock table has six rows); the others replay the stock bytes. The old
-// stub compared EDX with 18h and left those flags (Compare32). On a full x87 stack (never at this site) the replay
-// runs.
+// GRM3 0x541EE5 `mov edx,[ebp+0x10]; fld dword [edx+0x1199D9C]` in Rnd_StringRenderer_Setup 0x541880 loads the
+// guitar V row of mesh s, EDX = 4*s. Strings 6/7 load g_rsxr_ns_v instead, since the stock table has six rows. The
+// others replay the stock bytes. The flags are those of `cmp edx,0x18`.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GRM3(RsxrMid::Context& c) {
     const uint32_t row = Dword(c.ebp + 0x10);
 
@@ -110,4 +101,18 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GRM3(RsxrMid::Context& c)
 
     c.edx = row;
     c.jump = uint32_t(g_rsxr_resume_GRM3);
+}
+
+// GRM4 0x541EDA `mov ecx,[ebp+0x10]; fld dword [ecx+0x1199D8C]`, the same load for a bass, ECX = 4*s. The stock table
+// has four rows and the guitar's follows it, so the low B and the high C would get guitar rows 0 and 1. They load the
+// rows of the E and the G instead, like their string objects.
+extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_GRM4(RsxrMid::Context& c) {
+    const uint32_t row = Dword(c.ebp + 0x10), s = row / 4;
+
+    if (s < rsxr::kStockBassStrings || s >= rsxr::kPlayableBassStrings || !c.PushSt0(rsxrgs::BassStringRow(s))) {
+        return;
+    }
+
+    c.ecx = row;
+    c.jump = uint32_t(g_rsxr_resume_GRM4);
 }

@@ -49,7 +49,6 @@ TEST(expect_mismatch_fails_everything) {
     auto t = Text();
 
     t[16] = 0xFB;  // as if another mod had patched the site
-    // pattern covers only the bytes before the site, so it still matches once
     const RsxrSite j2{"J2", "8B 75 0C 74 36", 5, "83 FA 05 77 57", RsxrKind::Jmp, 5, 4, 1, 5};
     const RsxrSite sites[] = {j2, kCall};
     const auto r = Rsxr_ResolveAll(sites, 2, t.data(), t.size(), 0x401000);
@@ -70,8 +69,8 @@ TEST(ref_site_value_is_the_dword_at_the_site) {
     CHECK_EQ(r.sites[0].target, uintptr_t(0x01360B00));
 }
 
-// Catches: a locate step that compares the live bytes, which the psarc resolve must not do (the enabler may have
-// written its sites), or that reports the reasons differently from the full resolve.
+// A locate step must not compare the live bytes, because the enabler may have written its sites. It must report the
+// reasons like the full resolve.
 TEST(locate_site_skips_the_live_bytes_compare) {
     auto t = Text();
     const RsxrSite j2{"J2", "8B 75 0C 74 36", 5, "83 FA 05 77 57", RsxrKind::Jmp, 5, 4, 1, 5};
@@ -91,7 +90,7 @@ TEST(locate_site_skips_the_live_bytes_compare) {
     CHECK(why == "0 matches (need 1)");
 }
 
-TEST(wildcard_in_expect_fails) {  // expect is the rollback data: a wildcard would restore 0x00
+TEST(wildcard_in_expect_fails) {  // expect is the rollback data, so a wildcard would restore 0x00
     const auto t = Text();
     const RsxrSite w{"W", "8B 75 0C 74 36 83 FA 05 77 57", 5, "83 ?? 05 77 57", RsxrKind::Jmp, 5, -1, 0, 0};
     const auto r = Rsxr_ResolveAll(&w, 1, t.data(), t.size(), 0x401000);
@@ -126,6 +125,8 @@ TEST(two_matches_fail) {
     const auto r = Rsxr_ResolveAll(&dup, 1, t.data(), t.size(), 0);
 
     CHECK(!r.ok);
+    CHECK_EQ(r.errors.size(), size_t(1));
+    CHECK(r.errors[0].find("2 matches (need 1)") != std::string::npos);
 }
 
 TEST(resolve_settles_on_the_same_few_failures) {
@@ -133,16 +134,16 @@ TEST(resolve_settles_on_the_same_few_failures) {
     RsxrResolveResult r{false, {}, {}, {}, {&sites[3]}};
     RsxrResolveWatch first;
 
-    CHECK(Rsxr_ResolveSettled(r, first, 40));  // a few failures on the first attempt: not unpacking, no retry
+    CHECK(Rsxr_ResolveSettled(r, first, 40));  // a few failures on the first attempt mean no unpacking and no retry
     r.failed = {&sites[1], &sites[2], &sites[3]};
 
     RsxrResolveWatch unpacking;
 
-    CHECK(!Rsxr_ResolveSettled(r, unpacking, 40));  // more than 1 in 20 failing: .text may still be unpacking
-    CHECK(!Rsxr_ResolveSettled(r, unpacking, 40));  // still many: keep waiting even when nothing changed
+    CHECK(!Rsxr_ResolveSettled(r, unpacking, 40));  // more than 1 in 20 failing means .text may still be unpacking
+    CHECK(!Rsxr_ResolveSettled(r, unpacking, 40));
     r.failed = {&sites[3]};
-    CHECK(!Rsxr_ResolveSettled(r, unpacking, 40));  // shrank to a few: unpacking may just be finishing
-    CHECK(Rsxr_ResolveSettled(r, unpacking, 40));   // did not shrink: done
+    CHECK(!Rsxr_ResolveSettled(r, unpacking, 40));  // shrank to a few, so unpacking may just be finishing
+    CHECK(Rsxr_ResolveSettled(r, unpacking, 40));
     r.ok = true;
     r.failed.clear();
 
@@ -152,19 +153,19 @@ TEST(resolve_settles_on_the_same_few_failures) {
 }
 
 TEST(resolve_does_not_count_sites_that_resolved_before) {
-    // Another mod (RSMods) hooks sites while RSXR waits: a site that resolved in an earlier attempt and fails now
-    // is not a new failure and must not extend the wait.
+    // Another mod such as RSMods may hook sites while RSXR waits. A site that resolved earlier and fails now is not a
+    // new failure and must not extend the wait.
     RsxrSite sites[40] = {};
     RsxrResolveResult r{false, {}, {}, {}, {&sites[1], &sites[2], &sites[3]}};
     RsxrResolveWatch watch;
 
     r.resolved = {RsxrResolved{&sites[5], 0, 0, {}}, RsxrResolved{&sites[6], 0, 0, {}}};
-    CHECK(!Rsxr_ResolveSettled(r, watch, 40));  // many failures: wait
+    CHECK(!Rsxr_ResolveSettled(r, watch, 40));
     r.failed = {&sites[3]};
     r.resolved = {RsxrResolved{&sites[1], 0, 0, {}}, RsxrResolved{&sites[2], 0, 0, {}},
                   RsxrResolved{&sites[5], 0, 0, {}}, RsxrResolved{&sites[6], 0, 0, {}}};
-    CHECK(!Rsxr_ResolveSettled(r, watch, 40));     // shrank: one more look
-    r.failed = {&sites[3], &sites[5], &sites[6]};  // 5 and 6 resolved before: hooked by someone else meanwhile
+    CHECK(!Rsxr_ResolveSettled(r, watch, 40));
+    r.failed = {&sites[3], &sites[5], &sites[6]};  // 5 and 6 resolved before, so someone else hooked them meanwhile
     r.resolved = {RsxrResolved{&sites[1], 0, 0, {}}, RsxrResolved{&sites[2], 0, 0, {}}};
     CHECK(Rsxr_ResolveSettled(r, watch, 40));
 }

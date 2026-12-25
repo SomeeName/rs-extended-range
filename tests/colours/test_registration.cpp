@@ -16,7 +16,7 @@ TEST(colour_hooks_are_the_cm_ports_and_the_cb_getters) {
         }
 
         ++cm;
-        CHECK(Rsxr_FeatureOf(*h) == RsxrFeature::Colours);  // the feature's own table names the group
+        CHECK(Rsxr_FeatureOf(*h) == RsxrFeature::Colours);
         g_rsxr_native_colours = 0;
         CHECK(!Rsxr_ShouldPatch(*h, true, true, true, true));
         g_rsxr_native_colours = 1;

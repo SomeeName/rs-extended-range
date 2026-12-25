@@ -2,7 +2,7 @@
 
 Stock and patched emulators (emu_harness.Emu: the patched one has every site written, the PP_* ones
 included). Encrypted inputs must take the stock path with the stock register state; plain inputs (PSARC
-archiveFlags bit 4 clear, SNG flags 1) take the plain path of the plain-PSARC enabler build (PR #1).
+archiveFlags value 4 clear, SNG flags 1) take the plain path of the plain-PSARC enabler build (PR #1).
 Nothing is decrypted: the SNG decrypt the stub falls through to is replaced by a marker function.
 """
 

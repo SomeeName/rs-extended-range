@@ -9,8 +9,7 @@ namespace {
 constexpr size_t kLimit = 64u << 20;
 constexpr unsigned kMaxArtifacts = 64;
 
-// An artifact is written next to the DLL's headstock folder under its own name: a plain basename, rsxr_*.nif or
-// rsxrhs_*.dds, lower-case letters, digits and '_' only (no path, no other file types).
+// An artifact name is a plain base name, rsxr_*.nif or rsxrhs_*.dds, with lower-case letters, digits and '_' only.
 bool SafeName(const std::string& n) {
     const auto ends = [&](const char* e) {
         const size_t l = std::strlen(e);
@@ -354,7 +353,7 @@ bool CheckTemplates(const Bytes& guitar, const Bytes& peg, const Bytes& package,
 
     try {
         Reader r(package);
-        const Bytes* const templates[] = {&guitar, &peg};  // no copies of the (up to 64 MiB) templates
+        const Bytes* const templates[] = {&guitar, &peg};
 
         r.Header(templates);
         return true;

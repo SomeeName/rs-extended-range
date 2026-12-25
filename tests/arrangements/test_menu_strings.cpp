@@ -1,11 +1,11 @@
-// rsxrmenu::ReadString (the game's string at an address) and RecordCount, on fake 32-bit structs.
+// rsxrmenu::ReadString and RecordCount on fake 32-bit structs.
 #include "features/arrangements/menu.h"
 #include "test.h"
 #include <windows.h>
 #include <cstring>
 
 namespace {
-// The game string: +0 data (or the inline buffer itself), +10h end, +14h capacity end.
+// The game string has data at +0 or the inline buffer itself, the end at +0x10 and the capacity end at +0x14.
 struct FakeString {
     alignas(4) uint32_t s[rsxrmenu::kStringSize / 4];
 };
@@ -68,7 +68,7 @@ TEST(menu_readstring_size_limit_is_below_n) {
 
     SetHeap(f, kText, 6);
 
-    // n == size + 1 leaves room for the terminating zero; n == size does not.
+    // n == size + 1 leaves room for the terminating zero, n == size does not.
     std::memset(out, 'x', sizeof out);
     rsxrmenu::ReadString(Addr(&f), out, 7);
     CHECK(std::strcmp(out, "abcdef") == 0);
@@ -77,7 +77,7 @@ TEST(menu_readstring_size_limit_is_below_n) {
 
     std::memset(out, 'x', sizeof out);
     rsxrmenu::ReadString(Addr(&f), out, 6);
-    CHECK_EQ(out[0], 0);  // too long: ""
+    CHECK_EQ(out[0], 0);  // too long, empty result
     CHECK_EQ(out[1], 'x');
 
     rsxrmenu::ReadString(Addr(&f), out, 3);

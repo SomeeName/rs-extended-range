@@ -15,10 +15,8 @@ import private_features
 ROOT = Path(__file__).resolve().parents[1]
 RX = re.compile(r"\b7\b|\bkSlots\b|\bkNative\b|\[6\]|(?:==|!=|<=|>=|<|>)\s*6\b|\b0x7[Ff]\b")
 NEEDS = {
-    "mode.cpp": "seven-only side-store activation / string-6 fallback; publish job",
     "tuner.cpp": "legacy tuner/session/string-6 mirror; native_tuner job",
     "tuner.h": "legacy tuner contract; native_tuner job",
-    "headstock.cpp": "seventh peg activation/load; eighth assets and peg lifecycle separate",
     "frets.cpp": "seventh-string span extrapolation; publish/native fretgrid job",
     "frets/hooks.cpp": "seventh-string span extrapolation; publish/native fretgrid job",
     "frets/hooks_log.cpp": "seventh-string span extrapolation; publish/native fretgrid job",
@@ -50,7 +48,7 @@ def classify(path, line):
     key = path.name if path.name in NEEDS else f"{path.parent.name}/{path.name}"
     if key in NEEDS:
         return "NEEDS CHANGE", NEEDS[key]
-    if key in ("string7/hooks_stubs.cpp", "chords/hooks_stubs.cpp"):  # the former hooks/stubs.cpp
+    if key == "chords/hooks_stubs.cpp":
         if re.search(r"add dword ptr \[esp\], 7\b", code):
             return "OK for 8", "seven bytes skipped at a branch join; not a string count"
         if re.search(r"mov.*[,]\s*7\b", code):

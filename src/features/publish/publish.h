@@ -3,54 +3,33 @@
 #include <cstddef>
 #include <cstdint>
 
-// Native publication (docs/ARCHITECTURE.md sections 3 and 4): the half of the native 7-string unit that makes the
-// stock code follow a guitar built with 7/8 strings (C-lite builds it). The public header: the only one code outside
-// src/features/publish/ includes.
-//
-// Requested with C-lite (native PegSet and tuner) and with all five native layouts present (strings, fretgrid,
-// nextgrid, pitch, colours), the feature
-//  - runs three preparation functions as relocated copies that read InstrumentInfo +0Bh (PUBCL PUBTO PUBWU;
-//    hooks.cpp builds them, hooks_entries.cpp dispatches, hooks_callin.cpp holds the calls
-//    written into them),
-//  - makes the FretGrid / GuitarStrings code follow the count: bounds, the build of cells 6/7 with its bounded wait,
-//    cell positions, attach points, finger span, edge string (PUBG*, PUBEDGE, R1; hooks_grid.cpp,
-//    hooks_gridsites.cpp),
-//  - reads the eight-entry tuning tail in three pitch readers (PUBNL PUBAN PUBAC, PUBZ*; hooks_pitch.cpp,
-//    hooks_entries.cpp),
-//  - widens the song's detector at song setup (S4, hooks_song.cpp).
-// Logic: publish.cpp (prerequisites, classification), grid.cpp (ranks, finger span, cells, the wait table), song.cpp
-// (count, lowest open note). registration.cpp holds the hook table (group Publish). Native tests: tests/publish/.
+// Native publication makes the stock code follow a guitar that C-lite built with 7 or 8 strings (docs/ARCHITECTURE.md
+// sections 3 and 4). It ports three preparation functions, the FretGrid and GuitarStrings code, three pitch readers
+// and the song's detector width. This is the only header used outside this folder.
 
 struct RsxrHookTable;
 struct RsxrInt16Vec;
 
 extern "C" {
-// g_rsxr_publish_ports and g_rsxr_native_publish are declared in model/switches.h.
-// [debug] publish_trace=1: GridBuild logs its not-ready reason (rate limited 1/s, 100 lines).
+// [debug] publish_trace=1 makes GridBuild log why it is not ready, at most once a second.
 __declspec(dllexport) extern uintptr_t g_rsxr_publish_trace;
-// 1 while the guitar's GridBuild timed out (a 7/8-built guitar whose neck has no cells 6/7): the song's
-// detector is not widened. Cleared when its grid builds or that guitar is destroyed.
+// 1 after the guitar's GridBuild timed out, so the detector is not widened. Cleared when its grid builds.
 __declspec(dllexport) int __cdecl RsxrPublish_NeckFailed(const void* guitar);
 void __cdecl RsxrPublish_GridForget(const void* guitar);
 __declspec(dllexport) void __cdecl RsxrPublish_GridForgetAll();
-// The TU8A copy of StringAction (features/tuner) contains the PUBEDGE site: its edge string over the native count.
+// The TU8A copy of StringAction contains the PUBEDGE site, which keeps its edge string over the native count.
 __declspec(dllexport) unsigned __cdecl RsxrPublish_EdgeCopy(uint8_t* info, unsigned first);
-// S4 (features/pitch/hooks_mode.cpp), game thread. Native 7-string mode only (g_rsxr_native_publish). A 7/8-entry
-// guitar tuning on a guitar that was built with that many strings: detector +13D8h = count and +11F8h = the lowest open
-// MIDI over all strings; the count survives the SetTuning that S4 runs after it (RsxrPitch_SongCount). Any other song
-// (6 strings, bass, a guitar built with another count, detector without the native tail) is left at the stock width and
-// logged.
+// S4, on the game thread in native 7-string mode. For a 7 or 8 entry tuning on a guitar built with that many strings
+// it sets detector +0x13D8 to the count and +0x11F8 to the lowest open MIDI. The count survives S4's later SetTuning.
+// Other songs keep the stock width and are logged.
 __declspec(dllexport) void __cdecl RsxrSong_WidenDetector(void* session, void* detector, const RsxrInt16Vec* tuning);
 }
 
-// Startup (hooks.cpp): [debug] publish_trace, read before any site is patched.
 void RsxrPublish_ReadIni(const wchar_t* ini);
-// [debug] grid_fail_count (test only, hooks_grid.cpp); RsxrPublish_ReadIni calls it.
 void RsxrPublish_ReadGridFailCount(const wchar_t* ini);
-// Startup: `requested` is the C-lite mode (native PegSet and tuner); checks the prerequisites and builds the ports.
+// Startup. `requested` is the C-lite mode. Checks the prerequisites and builds the ports.
 void RsxrPublish_Start(bool requested);
 
-// The PUB* sites and R1 (group Publish), registration.cpp.
 extern const RsxrHookTable kRsxrPublishHooks;
 
 // ---- logic (publish.cpp), for the tests
@@ -58,9 +37,8 @@ namespace rsxrpub {
 constexpr unsigned kPrerequisites = 31;  // strings, fretgrid, nextgrid, pitch, colours
 unsigned Missing(unsigned mask);
 bool PortsEnabled(bool requested, unsigned mask);
-bool PublicationReady();
-// Exact scalar form of 875240..8753D2: candidate order and early exit match the stock unroll.
-// Only guitar; count must be 6, 7 or 8. Writes record +14h (fret), +18h (string) on a match.
+// Exact scalar form of 0x875240..0x8753D2, with the stock candidate order and early exit. Guitar only, count 6 to 8.
+// Writes record +0x14 fret and +0x18 string on a match.
 int Classify(uint8_t* record, const int16_t* tuning, unsigned count, int midi, int initial);
 }  // namespace rsxrpub
 
@@ -68,22 +46,17 @@ int Classify(uint8_t* record, const int16_t* tuning, unsigned count, int midi, i
 namespace rsxrpubgrid {
 unsigned PhysicalRank(unsigned string, unsigned count);
 unsigned PhysicalEdge(unsigned count, bool first, bool bass = false);
-// Exact stock scan for stock templates; native T8 scans physical ranks.
-// A template slot's physical rank for the finger markers (bass: the six-slot bass order, low B in slot 4).
+// Finger marker ranks. Stock templates keep the stock scan, T8 scans physical ranks, bass has low B in slot 4.
 unsigned FingerRank(unsigned string, unsigned count, bool bass);
 int FingerSpan(const uint8_t* fingers, unsigned count, unsigned finger, int* span, bool bass = false);
 // The string a finger's neck marker is anchored on: the physically lowest string with the same finger as `string`.
 unsigned FingerAnchor(const uint8_t* fingers, unsigned count, unsigned string, bool bass = false);
-// The barre capsule over span strings at a string gap (the stock clip ends at five gaps of clipGap): the factor for
-// the clip duration the stock seek multiplies, and the capsule's scale beyond the clip's end (1 within it).
+// Barre fit for `span` strings at a string gap. The stock clip ends at five gaps of clipGap.
 float BarreClipScale(int span, float gap, float clipGap);
 float BarreEntityScale(int span, float gap, float clipGap);
-// GridBuild's bounded wait (pure, tests): one entry per grid that reported "not ready". WaitStep returns true
-// (give up) once `grid` has been not ready for limitMs; WaitDone clears its entry.
-// An entry belongs to one build. A poll that finds the entry's owner (the guitar) changed, or that comes
-// more than staleMs after the previous poll (the abandoned grid's address was reused), starts a fresh entry instead
-// of inheriting the old deadline. `failed`: the wait timed out on a guitar built with 7/8 strings (the neck has no
-// cells 6/7): Failed(owner) is what song setup asks before it widens a detector.
+// GridBuild's bounded wait, one entry per grid that reported not ready. WaitStep returns true to give up once `grid`
+// has waited limitMs. A changed owner or a poll more than staleMs late starts a fresh entry, because the address of an
+// abandoned grid can be reused. `failed` marks a timeout on a 7/8-string guitar. Song setup checks it before widening.
 constexpr uint64_t kWaitStaleMs = 10000;
 
 struct WaitEntry {
@@ -107,8 +80,6 @@ int GetCellPos(const uint8_t* grid, unsigned count, unsigned fret, unsigned k, u
 
 // ---- logic (song.cpp), for the tests
 namespace rsxrpubstate {
-// A validated tuning vector determines the instrument's width. Unsupported guitar widths fail
-// closed to six; bass always retains its stock four strings.
-unsigned Count(size_t tuningCount, bool bass);
-int Lowest(const int16_t tuning[8], unsigned count, bool bass);
+// The lowest open MIDI of a guitar tuning. An unsupported count reads six strings.
+int Lowest(const int16_t tuning[8], unsigned count);
 }  // namespace rsxrpubstate

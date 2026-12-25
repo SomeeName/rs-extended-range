@@ -1,5 +1,4 @@
-// The overlay's tab contents (platform/uilayout.h): every feature's items, in the order of the old per-tab functions
-// (overlay/ui.cpp before the tables).
+// The overlay's tab contents. Every feature's items, in the order of the old per-tab functions.
 #include "features/extras/extras.h"
 #include "platform/settings.h"
 #include "platform/uilayout.h"
@@ -9,7 +8,7 @@
 #include <string>
 
 namespace {
-// One line per item: "S title", "E setting id", "R row name", "O on/off row name", "N" (note).
+// One line per item. "S title", "E setting id", "R row name", "O on/off row name", "N" for a note.
 std::string Layout(RsxrUiTab tab) {
     const RsxrUiItem* items[kRsxrUiMaxTabItems];
     const int n = RsxrUi_TabItems(tab, items, kRsxrUiMaxTabItems);
@@ -30,7 +29,7 @@ std::string Layout(RsxrUiTab tab) {
 TEST(uilayout_status_features_rows) {
     const char* const rows =
         "O gem ramps painted\nO 7th string line\nO fret extend\nO extra tuning pegs\nO 7-string tuner\n"
-#if RSXR_PRIVATE  // the diagnostics are private extras
+#if RSXR_PRIVATE
         "O diagnostics\n"
 #endif
         ;
@@ -42,7 +41,7 @@ TEST(uilayout_colour_tab) {
     CHECK(Layout(RsxrUiTab::Colour) == "S string 6 colour\nR gem ramps\nR colour mode\nN\n");
 }
 
-// The developer keys ([debug] head_*, tuner_autotune, [window] background) are file / pipe only, not in the overlay.
+// The developer keys ([debug] head_*, tuner_autotune, [window] background) are for the file and pipe only.
 TEST(uilayout_neck_tab) {
     CHECK(Layout(RsxrUiTab::Neck) ==
           "S string spacing\n"
@@ -53,17 +52,17 @@ TEST(uilayout_neck_tab) {
 
 TEST(uilayout_tuner_debug_window_tabs) {
     CHECK(Layout(RsxrUiTab::Tuner) == "S 7-string tuner\nR sessions\n");
-#if RSXR_PRIVATE  // the diagnostics and the [window] options are private extras
+#if RSXR_PRIVATE
     CHECK(Layout(RsxrUiTab::Debug) == "S diagnostics\nE debug.diagnostics\n");
     CHECK(Layout(RsxrUiTab::Window) == "S window\nE window.screen\nS overlay\n"
-                                       "E overlay.enabled\nE overlay.open\n");
+                                       "E overlay.enabled\nE overlay.open\nE overlay.notices\n");
 #else
     CHECK(Layout(RsxrUiTab::Debug).empty());
-    CHECK(Layout(RsxrUiTab::Window) == "S overlay\nE overlay.enabled\nE overlay.open\n");
+    CHECK(Layout(RsxrUiTab::Window) == "S overlay\nE overlay.enabled\nE overlay.open\nE overlay.notices\n");
 #endif
 }
 
-// The default view (Player): only what a player would change; everything else is under "Advanced".
+// The default Player view shows only what a player would change. Everything else is under "Advanced".
 TEST(uilayout_player_view) {
     CHECK(Layout(RsxrUiTab::Player) ==
           "S Extra strings\nE color.rsmods_extended_range\nE color.string6_color\nE color.string6_color_cb\n"
@@ -73,7 +72,7 @@ TEST(uilayout_player_view) {
           "E tuner.name_prefix\nE tuner.name_suffix\nS This menu\nE overlay.scale\nE overlay.hotkey\n");
 }
 
-// Player settings, and only they, have a plain label and a one-line hint, without key names or developer terms.
+// Only Player settings have a plain label and a one-line hint without key names or developer terms.
 TEST(uilayout_player_labels_are_plain) {
     static const char* const kJargon[] = {"ramp", "DXT", "Step", "fncopy", "nslot", "V6",  "atlas", "Rsxr",
                                           "ini",  "_",   "[",    "hook",   "D3D",   "SNG", "native"};
@@ -129,7 +128,7 @@ TEST(uilayout_player_labels_are_plain) {
     }
 }
 
-// One tab bar: the player tabs come from the Player sections of the tables, and every player setting is in exactly one.
+// One tab bar. The player tabs come from the Player sections, and every player setting is in exactly one.
 TEST(uilayout_player_tabs) {
     RsxrUiPlayerTab tabs[kRsxrUiMaxPlayerTabs];
     const int n = RsxrUi_PlayerTabs(tabs, kRsxrUiMaxPlayerTabs);
@@ -145,7 +144,7 @@ TEST(uilayout_player_tabs) {
         CHECK_EQ(tabs[i].count, kSettings[i]);
     }
 
-    // The ranges follow each other without a gap or overlap and together hold every Player setting once.
+    // The ranges follow each other without gap or overlap and hold every Player setting once.
     const RsxrUiItem* items[kRsxrUiMaxTabItems];
     const int total = RsxrUi_TabItems(RsxrUiTab::Player, items, kRsxrUiMaxTabItems);
     int settings = 0, next = 0;
@@ -171,7 +170,7 @@ TEST(uilayout_player_tabs) {
     CHECK_EQ(settings, kSettings[0] + kSettings[1] + kSettings[2] + kSettings[3]);
 }
 
-// The window's default height shows a whole player tab: no tab may have more rows than the budget in ui.cpp assumes.
+// The window opens as high as the longest player tab needs, so a tab must stay short enough for a small screen.
 TEST(uilayout_player_tab_fits_the_window) {
     RsxrUiPlayerTab tabs[kRsxrUiMaxPlayerTabs];
     const int n = RsxrUi_PlayerTabs(tabs, kRsxrUiMaxPlayerTabs);

@@ -1,5 +1,4 @@
-// The chord feature's settings: [chords] wide_misses (overlay and template). hooks.cpp reads it from the store at
-// startup (RsxrChord_Configure); ApplyMisses applies live changes.
+// [chords] wide_misses. hooks.cpp reads it at startup and ApplyMisses applies live changes.
 #include "platform/settings.h"
 #include "features/chords/chords.h"
 #include "features/nslot/nslot.h"

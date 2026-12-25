@@ -1,4 +1,4 @@
-// The headstock's settings: [assets] (overlay and template), read by assetload_config.cpp.
+// The headstock's [assets] settings, read by assetload_config.cpp.
 #include "platform/settings.h"
 #include "features/headstock/assetload.h"
 #include "features/headstock/headstock.h"
@@ -11,33 +11,32 @@ using T = RsxrSetType;
 using W = RsxrSetWhen;
 
 const RsxrSetDef kDefs[] = {
-    // [assets]
     {"assets.headstock7_file", L"assets", L"headstock7_file", T::Text, W::Restart, "rsxr_inline7.nif", 0, 0,
      "7-string model file",
-     "The model for the in-line right-hand frame; a relative name is taken from dir (default: our Facet). "
-     "none = only the file in dir. Applies after a restart.",
+     "The model on right-handed seven-string guitars; a relative name is taken from dir (default: our Facet). "
+     "none = they show the 8-peg model. Applies after a restart.",
      nullptr},
     {"assets.headstock7_file_lh", L"assets", L"headstock7_file_lh", T::Text, W::Restart, "rsxr_inline7_lh.nif", 0, 0,
      "7-string model file (left-handed)",
-     "The model for the in-line left-hand frame (left-handed profiles); a relative name is taken from dir (default: "
-     "our Facet, mirrored). none = only the file in dir. Applies after a restart.",
+     "The model on left-handed seven-string guitars; a relative name is taken from dir (default: our Facet, "
+     "mirrored). none = they show the 8-peg model. Applies after a restart.",
      nullptr},
     {"assets.headstock8_file", L"assets", L"headstock8_file", T::Text, W::Restart, "rsxr_inline8.nif", 0, 0,
      "8-peg model file",
-     "The 8-peg model for the in-line right-hand frame, used instead of headstock7_file; a "
-     "relative name is taken from dir. none = only the file in dir. Applies after a restart.",
+     "The main model for right-handed extended guitars; a relative name is taken from dir. none = neither this "
+     "model nor headstock7_file, only an edited file in dir. Applies after a restart.",
      nullptr},
     {"assets.headstock8_file_lh", L"assets", L"headstock8_file_lh", T::Text, W::Restart, "rsxr_inline8_lh.nif", 0, 0,
      "8-peg model file (left-handed)",
-     "The 8-peg model for the in-line left-hand frame, used instead of headstock7_file_lh. none "
-     "= only the file in dir. Applies after a restart.",
+     "The main model for left-handed extended guitars; a relative name is taken from dir. none = neither this "
+     "model nor headstock7_file_lh, only an edited file in dir. Applies after a restart.",
      nullptr},
     {"assets.headstock7_wood", L"assets", L"headstock7_wood", T::Float, W::Restart, "0.6", 0.05f, 1, "Wood brightness",
      "Brightness of the 7-string model's wood colour texture (1 = as built). Applies after a "
      "restart.",
      nullptr},
     {"assets.dir", L"assets", L"dir", T::Text, W::Restart, "rsxr\\headstock\\", 0, 0, "Edited models folder",
-     "<dir>\\<stock base><suffix>.nif for models without headstock7_file. A relative path is taken from the DLL's "
+     "The built models, and edited ones as <stock base><suffix>.nif. A relative path is taken from the DLL's "
      "folder (the game folder). Applies after a restart.",
      nullptr},
     {"assets.suffix", L"assets", L"suffix", T::Text, W::Restart, "_7inline", 0, 0, "Edited models suffix",

@@ -111,7 +111,8 @@ function checkRows(obj,n,left,inverted) {
   assert.equal(obj.mGradient._height,190+34*(n-6));
   for(let i=1;i<=4;i++) assert.equal(obj.mTextFields['fret'+i]._y,232+34*(n-6));
   const scale=obj.mDataObj.yScale||100;
-  assert.equal(obj.mImages.FirstBar._yscale,scale*(192+34*(n-6))/192);
+  for(const bar of ['FirstBar','Bar1','Bar2','Bar3','Bar4'])
+    assert.equal(obj.mImages[bar]._yscale,scale*(192+34*(n-6))/192,bar);
 }
 let scenarios=0, frames=[];
 for(const movie of report.movies) {

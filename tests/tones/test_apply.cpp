@@ -14,7 +14,7 @@ struct Call {
 
 Call g_call;
 
-// A stock-ABI stand-in executed through the real call-in/return bridge, including ret 0Ch.
+// A stock-ABI stand-in run through the real call-in/return bridge, including ret 0x0C.
 void StockApply(RsxrMid::Context& c) {
     g_call.object = RsxrMid::Dword(c.esi);
     g_call.manager = RsxrMid::Dword(c.esp + 4);

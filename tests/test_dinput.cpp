@@ -3,7 +3,9 @@
 #define DIRECTINPUT_VERSION 0x0800
 #include "dinput_pipe.h"
 #include "dinput_wrap.h"
+#include <algorithm>
 #include <dinput.h>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -133,16 +135,89 @@ TEST(dinput_mask_mouse_keeps_movement_and_clears_wheel_and_buttons) {
     RsxrDinput_MaskMouseState(nullptr, sizeof v1);
 }
 
-TEST(dinput_mouse_click_or_wheel_events_are_wheel_and_buttons_only) {
-    CHECK(!RsxrDinput_IsMouseClickOrWheel(DIMOFS_X));
-    CHECK(!RsxrDinput_IsMouseClickOrWheel(DIMOFS_Y));
-    CHECK(RsxrDinput_IsMouseClickOrWheel(DIMOFS_Z));
-    CHECK(RsxrDinput_IsMouseClickOrWheel(DIMOFS_BUTTON0));
-    CHECK(RsxrDinput_IsMouseClickOrWheel(DIMOFS_BUTTON7));
+TEST(dinput_overlay_drops_presses_and_the_wheel_only) {
+    struct Case {
+        bool mouse;
+        DWORD ofs, data;
+        bool passes;
+    };
+
+    constexpr DWORD kKey7 = 0x08;  // DIK_7, the same offset as DIMOFS_Z
+    const Case cases[] = {
+        {true, DIMOFS_X, 0x80, true},        {true, DIMOFS_Y, 5, true},           {true, DIMOFS_Z, 120, false},
+        {true, DIMOFS_Z, 0, false},          {true, DIMOFS_BUTTON0, 0x80, false}, {true, DIMOFS_BUTTON0, 0, true},
+        {true, DIMOFS_BUTTON7, 0x80, false}, {false, kKey7, 0x80, false},         {false, kKey7, 0, true},
+    };
+
+    for (const Case& c : cases) {
+        DIDEVICEOBJECTDATA event{};
+
+        event.dwOfs = c.ofs;
+        event.dwData = c.data;
+        CHECK_EQ(RsxrDinput_PassesOverlay(c.mouse, event), c.passes);
+    }
 }
 
-// A pipe line longer than the buffer is passed on in parts; the byte that did not fit starts the next part instead of
-// being dropped. '\r' is dropped and '\n' ends a line.
+namespace {
+// Three events: A down, A up, B down.
+void QueueThreeKeys() {
+    RsxrDinputPipe_ReadEvents(nullptr, 0, 0, false);
+    RsxrDinputPipe_Push(0x1E, true);
+    RsxrDinputPipe_Push(0x1E, false);
+    RsxrDinputPipe_Push(0x30, true);
+}
+}  // namespace
+
+TEST(dinput_injected_events_are_appended_up_to_the_capacity) {
+    DIDEVICEOBJECTDATA out[4] = {};
+
+    QueueThreeKeys();
+    out[0].dwOfs = 0x10;  // an event of the real keyboard
+    CHECK_EQ(RsxrDinputPipe_ReadEvents(out, 1, 3, false), DWORD(3));
+    CHECK_EQ(out[0].dwOfs, DWORD(0x10));
+    CHECK(out[1].dwOfs == 0x1E && out[1].dwData == 0x80);
+    CHECK(out[2].dwOfs == 0x1E && out[2].dwData == 0);
+    CHECK_EQ(out[2].dwSequence, out[1].dwSequence + 1);
+    CHECK_EQ(out[3].dwOfs, DWORD(0));
+
+    // The one that did not fit comes with the next read.
+    CHECK_EQ(RsxrDinputPipe_ReadEvents(out, 0, 4, false), DWORD(1));
+    CHECK(out[0].dwOfs == 0x30 && out[0].dwData == 0x80);
+    CHECK_EQ(RsxrDinputPipe_ReadEvents(out, 0, 4, false), DWORD(0));
+    RsxrDinputPipe_Push(0x30, false);
+    RsxrDinputPipe_ReadEvents(nullptr, 0, 0, false);
+}
+
+TEST(dinput_injected_events_stay_queued_after_a_peek) {
+    DIDEVICEOBJECTDATA out[4] = {};
+
+    QueueThreeKeys();
+    CHECK_EQ(RsxrDinputPipe_ReadEvents(out, 0, 2, true), DWORD(2));
+    CHECK_EQ(RsxrDinputPipe_ReadEvents(nullptr, 0, 0, true), DWORD(3));   // counts all of them
+    CHECK_EQ(RsxrDinputPipe_ReadEvents(nullptr, 1, 0, false), DWORD(4));  // and flushes them
+    CHECK_EQ(RsxrDinputPipe_ReadEvents(out, 0, 4, true), DWORD(0));
+    RsxrDinputPipe_Push(0x30, false);
+    RsxrDinputPipe_ReadEvents(nullptr, 0, 0, false);
+}
+
+TEST(dinput_injected_keys_are_added_to_the_state) {
+    uint8_t keys[256] = {};
+
+    keys[0x10] = 0x80;
+    RsxrDinputPipe_Push(0x1E, true);
+    RsxrDinputPipe_Push(0x30, true);
+    RsxrDinputPipe_OrKeys(keys, 0x30);  // a shorter buffer ends before key 0x30
+    CHECK(keys[0x10] == 0x80 && keys[0x1E] == 0x80 && keys[0x30] == 0);
+    RsxrDinputPipe_Push(0x1E, false);
+    RsxrDinputPipe_Push(0x30, false);
+    std::fill(std::begin(keys), std::end(keys), uint8_t(0));
+    RsxrDinputPipe_OrKeys(keys, sizeof keys);
+    CHECK(keys[0x1E] == 0 && keys[0x30] == 0);
+    RsxrDinputPipe_ReadEvents(nullptr, 0, 0, false);
+}
+
+// A pipe line longer than the buffer is passed on in parts, and the byte that did not fit starts the next part.
+// '\r' is dropped and '\n' ends a line.
 TEST(dinput_pipe_lines_keep_the_byte_after_an_overflow) {
     RsxrPipeLineSplitter lines;
     std::vector<std::string> got;

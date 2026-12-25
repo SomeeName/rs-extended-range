@@ -1,6 +1,5 @@
-// The native N-slot chord data's records (nslot.h): T8 / C8 built from the stock template / ChordNotes record and the
-// extended columns, and the tracker eval's N-slot tails. Bytes in, bytes out; reads the eight-string preparation
-// switches only.
+// The native N-slot chord records (nslot.h). Builds T8 and C8 from the stock template and ChordNotes records plus the
+// extended columns, and the tracker eval's N-slot tails.
 #include "features/nslot/nslot.h"
 #include "model/tuning.h"
 #include <cstring>
@@ -29,13 +28,12 @@ void BuildT8(const uint8_t* tpl, const Col ext[2], const int16_t* tuning, int n,
     for (int i = 0; i < 2; ++i) {
         const int s = 6 + i;
         int f = ext[i].fret;
-        // Gameplay is still seven-wide; the authored eighth column is always populated.
-        if (f < 0 || f > 30 || s >= n || (n > kNative && n != kSlots)) {
+        if (f < 0 || f > 30 || s >= n || n > kSlots) {
             continue;
         }
 
-        // MIDI from the authored fret (stock template midi[] keeps it too); the fret then follows
-        // PostProcessNotes 0x55B4A2, which turns a fret equal to the capo into 0 (frets only).
+        // MIDI comes from the authored fret, as in the stock template's midi[]. The fret then follows
+        // PostProcessNotes 0x55B4A2, which turns a fret equal to the capo into 0.
         midi[s] = rsxr::kGuitarOpenMidi[s] + (tuning ? tuning[s] : 0) + f;
         if (static_cast<uint8_t>(f) == capo) {
             f = 0;
@@ -90,8 +88,8 @@ void BuildC8(const uint8_t* cn, const Tech* tech6, const Tech* tech7, uint8_t* o
         uint32_t m = t->mask;
         int8_t to = t->slideTo, un = t->slideUnpitchTo;
 
-        // SNG_Level_FixupChordNotes 0x55D490: an unpitched slide flagged 0x8000000 without a pitched
-        // one becomes a pitched slide (strings 0-5 get this in the stock record).
+        // SNG_Level_FixupChordNotes 0x55D490 turns an unpitched slide flagged 0x8000000 without a pitched one into a
+        // pitched slide. The stock record does this for strings 0-5.
         if ((m & 0x8000000) && un != -1 && to == -1) {
             to = un;
             un = -1;
@@ -124,14 +122,6 @@ bool StringMask8(const uint8_t* c8, uint32_t string, uint32_t flag, uint32_t* bi
     *bits = *reinterpret_cast<const uint32_t*>(c8 + kC8Mask + string * 4) & flag;
 
     return true;
-}
-
-FretSpan DoubleStopSpan(uint32_t begin, uint32_t id, uint32_t record) {
-    if (record == begin + id * kTplSize) {
-        return {record + kTplFrets, 6};
-    }
-
-    return {record + kT8Frets, kSlots};
 }
 
 uint32_t SynthMask(uint32_t noteMask, int fret, uint8_t capo) {

@@ -70,7 +70,16 @@ def repair_old_files(arguments):
 
 
 def convert(path):
-    """Convert one package. Returns (state, text): state is 'converted', 'skipped' or 'failed'."""
+    """Convert one package. Returns (state, text): state is 'converted', 'skipped' or 'failed'.
+
+    Any error counts as this package's failure, so one odd file never stops the others."""
+    try:
+        return _convert(path)
+    except Exception as error:
+        return "failed", str(error) or type(error).__name__
+
+
+def _convert(path):
     name = path.name
     if not path.is_file():
         return "failed", "not found"
@@ -97,8 +106,6 @@ def convert(path):
         if not extended:
             return "skipped", "no extended-range arrangement"
         os.replace(temporary, target)
-    except (ValueError, OSError) as error:
-        return "failed", str(error)
     finally:
         temporary.unlink(missing_ok=True)
     try:

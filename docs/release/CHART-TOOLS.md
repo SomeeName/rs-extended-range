@@ -18,12 +18,12 @@ native format, version 1. The [native format specification](NATIVE-FORMAT.md) ha
 ```mermaid
 flowchart LR
     A["Editor: marked positional XML"] --> B["Converter: N-wide SNXR chart"]
-    B --> C["Builder: matching manifests and PSXR package"]
+    B --> C["Builder: matching manifests and PSXR or shared package"]
     C --> D["RS Extended Range: translate at load"]
 ```
 
 The editor writes XML with the extended-range marker. The converter turns it into a chart with one column per
-string (N wide). The package builder writes matching manifest entries and a native package, and RS Extended Range
+string (N wide). The package builder writes matching manifest entries and a native or shared package, and RS Extended Range
 translates the package when it loads it. The string order is always **thickest first**, from the editor all the way
 to the package.
 
@@ -49,7 +49,7 @@ the standard open notes.
 | XML | `<tuning extendedRange="1" strings="N" ...>`. All tuning, note and chord indices are positional. |
 | Chart | `SNXR` header, N-wide chord arrays, positional note indices and section bits, N tuning entries, then zero padding. |
 | Manifest and HSAN | `"ExtendedRange": {"Version": 1}` in each extended arrangement's `Attributes`. `Tuning` has exactly N positional keys. |
-| Package | Plain PSARC, `PSXR` magic and `<name>_rsxr_p.psarc` if any arrangement is extended. Otherwise stock `PSAR` and `<name>_p.psarc`. |
+| Package | A song with stock and extended arrangements can be a shared package, with stock `PSAR` magic and the name `<name>_p.psarc`. Other packages with extended arrangements are plain PSARCs with `PSXR` magic, named `<name>_rsxr_p.psarc`. See [Package](#6-package). |
 
 The XML, chart, manifest JSON and HSAN must agree on instrument, string count and tuning. Don't write a trailing
 extension block or separate extra-string tuning keys. The [native specification](NATIVE-FORMAT.md#charts) defines
@@ -144,23 +144,46 @@ For a five-string bass with the low B tuned down to A:
 
 ## 6. Package
 
-Write a plain, unencrypted PSARC by the [package rules](NATIVE-FORMAT.md#package).
+Choose the package type by what the song contains. The [package rules](NATIVE-FORMAT.md#package) have the details.
 
-| Package contains | Magic | File name |
-|---|---|---|
-| Any extended arrangement | `PSXR` | `<name>_rsxr_p.psarc` |
-| Only stock arrangements | `PSAR` | `<name>_p.psarc` |
+| Package contains | Type | Magic | Encryption | File name |
+|---|---|---|---|---|
+| Stock and extended arrangements | [Shared](NATIVE-FORMAT.md#shared-packages) | `PSAR` | As usual for CDLC | `<name>_p.psarc` |
+| Only extended arrangements | Native | `PSXR` | None | `<name>_rsxr_p.psarc` |
+| Only stock arrangements | Stock | `PSAR` | As usual for CDLC | `<name>_p.psarc` |
 
-Each chart uses the plain SNG wrapper with flags 1 (zlib) and zeroed IV and signature slots. Entry names, audio,
-art and other contents keep their stock formats. The magic selects the format, so renaming a stock package doesn't
-convert it.
+Use a shared package when players without the mod should be able to play the stock arrangements. It works for up to
+five stock guitar and bass arrangements. Use `PSXR` for a song with more, or when the package is only for players with
+the mod.
 
-The game lists native packages only with a compatible RS Extended Range version. Players also need a CDLC enabler.
+To turn a stock package into a shared one:
+
+1. Add the manifest JSON and `SNXR` chart of each extended arrangement, and list both in the aggregate graph. Put the
+   manifest into `rsxr/songs_dlc_<key>/` and give the chart the extension `.tpx`. This hides them from tools that would
+   show or rebuild them as stock arrangements. The [specification](NATIVE-FORMAT.md#shared-packages) lists the
+   attributes that change with the names.
+2. Write the HSAN entries of the extended arrangements into `RsxrEntries`, not into `Entries`.
+3. Leave the extended arrangements out of the xblock.
+4. Encrypt the package as usual. A package without encryption doesn't load in a normal game. Only the `SNXR` charts can
+   also be plain.
+
+Never ship a shared and a `PSXR` version of a song with the same IDs. A player who installs both has the same
+arrangements twice.
+
+In a plain package, each chart uses the plain SNG wrapper with flags 1 (zlib) and zeroed IV and signature slots. Entry
+names, audio, art and other contents keep their stock formats in every type. The magic selects the format, so renaming
+a stock package doesn't convert it.
+
+The game lists native packages, and the extended arrangements of shared ones, only with a compatible RS Extended Range
+version. Players also need a CDLC enabler.
 
 ## 7. Reading packages back
 
-1. Treat `PSXR` as a native package and `PSAR` as stock. Don't go by the file name alone.
-2. Check each arrangement on its own, because a native package can contain stock arrangements.
+1. Treat `PSXR` as a native package. A `PSAR` package is shared if its HSAN has `RsxrEntries`, otherwise it is stock.
+   Don't go by the file name alone.
+2. Check each arrangement on its own, because native and shared packages can contain stock arrangements. In a shared
+   package, read the entries of both `Entries` and `RsxrEntries`, and look for charts with both extensions, `.sng` and
+   `.tpx`.
 3. Read the marker and exactly N positional tuning entries from both manifest representations, and check that
    they agree on instrument, count and tuning.
 4. Inflate the SNG wrapper. For `SNXR`, validate the version, instrument, count and reserved byte against the
@@ -216,8 +239,8 @@ string 2 the A. The fragments sit inside normal stock XML.
    positional indices, matching manifest and HSAN entries, and padding.
 2. Round-trip every supported extended instrument and count through export and import. Include alternate tunings,
    open and fretted chords, technique data on extra strings, and chords that differ only on an extra string.
-3. Check stock-only and mixed packages. Stock chart bytes and manifest entries must not change, and only mixed
-   packages get the native magic and name.
+3. Check stock-only, native and shared packages. Stock chart bytes and manifest entries must not change, and only
+   native packages get the native magic and name. Test a shared package with and without the mod.
 4. Reject unknown versions, unsupported counts, out-of-range indices, invalid tuning and too little padding.
 5. Follow [Test a chart](CHARTING.md#test-a-chart) with the current mod. Check the tuner, chord diagrams, scoring
    with a real instrument, and a stock song after the extended one.

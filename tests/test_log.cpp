@@ -9,8 +9,14 @@ TEST(log_line_has_seconds_millis_and_newline) {
     CHECK_EQ(RsxrLog_Format(0, "x"), std::string("[      0.000] x\n"));
 }
 
+TEST(log_previous_path_inserts_previous_before_the_extension) {
+    CHECK(RsxrLog_PreviousPath(L"C:\\Games\\rsxr.log") == std::wstring(L"C:\\Games\\rsxr.previous.log"));
+    CHECK(RsxrLog_PreviousPath(L"C:\\Games.v2\\rsxr") == std::wstring(L"C:\\Games.v2\\rsxr.previous"));
+    CHECK(RsxrLog_PreviousPath(L"rsxr.log") == std::wstring(L"rsxr.previous.log"));
+}
+
 TEST(log_before_open_is_a_noop) {
-    // Without RsxrLog_Open there is no file, but the line still reaches the tail (overlay panel) intact.
+    // Without RsxrLog_Open there is no file, but the line still reaches the tail for the overlay intact.
     char tail[1][240] = {};
     unsigned got = 0;
     const unsigned long before = RsxrLog_Tail(tail, 1, &got);
@@ -19,6 +25,52 @@ TEST(log_before_open_is_a_noop) {
     CHECK_EQ(RsxrLog_Tail(tail, 1, &got), before + 1);
     CHECK_EQ(got, 1u);
     CHECK(std::strstr(tail[0], "] nothing happens 1\n") != nullptr);
+}
+
+namespace {
+std::string g_sent;
+
+// The line RsxrLog writes for a wide text.
+std::string Logged(const char* fmt, const wchar_t* text) {
+    RsxrLog_SetSink([](const char* msg) { g_sent = msg; });
+    RsxrLog(fmt, text, 7);
+    RsxrLog_SetSink(nullptr);
+
+    return g_sent;
+}
+}  // namespace
+
+TEST(log_writes_wide_text_as_utf8) {
+    CHECK_EQ(Logged("dll %ls, %d", L"D:\\Games\\rsxr.log"), std::string("dll D:\\Games\\rsxr.log, 7"));
+    // Accented Latin, Cyrillic, Japanese and an emoji (two UTF-16 units).
+    CHECK_EQ(Logged("dll %ls, %d", L"D:\\J\u00F6rg"), std::string("dll D:\\J\xC3\xB6rg, 7"));
+    CHECK_EQ(Logged("dll %ls, %d", L"D:\\\u0418\u0432"), std::string("dll D:\\\xD0\x98\xD0\xB2, 7"));
+    CHECK_EQ(Logged("dll %ls, %d", L"D:\\\u66F2"), std::string("dll D:\\\xE6\x9B\xB2, 7"));
+    CHECK_EQ(Logged("dll %ls, %d", L"D:\\\U0001F3B8"), std::string("dll D:\\\xF0\x9F\x8E\xB8, 7"));
+}
+
+TEST(log_never_loses_a_whole_line) {
+    const wchar_t half[] = {L'x', wchar_t(0xD83C), L'y', 0};  // half of an emoji can't be written
+    const std::string line = Logged("dll %ls, %d", half);
+
+    CHECK(line.find("dll ") != std::string::npos);
+
+    // A cut line never ends in the middle of a character.
+    const std::wstring longText(1200, L'\u0418');
+    const std::string cut = Logged("%ls %d", longText.c_str());
+
+    CHECK_EQ(cut.size(), size_t(1022));
+    CHECK_EQ(cut.substr(1020), std::string("\xD0\x98"));
+    CHECK_EQ(Logged("a%ls %d", longText.c_str()).size(), size_t(1023));
+    CHECK_EQ(Logged("%.0ls%d", L""), std::string("7"));
+}
+
+TEST(redact_hides_a_name_written_from_wide_text) {
+    RsxrLogRedactor r;
+
+    r.profiles = {RsxrLog_Utf8(L"C:\\Users\\\u0418\u0432\u0430\u043D")};
+    CHECK_EQ(RsxrLog_Redact(Logged("ini %ls, %d", L"C:\\Users\\\u0418\u0432\u0430\u043D\\rsxr.ini"), r),
+             std::string("ini %USERPROFILE%\\rsxr.ini, 7"));
 }
 
 namespace {

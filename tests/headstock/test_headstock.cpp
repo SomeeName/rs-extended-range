@@ -10,8 +10,8 @@
 using namespace rsxrhead;
 
 namespace {
-// A PegSet as the stock ctor 0x59C190 leaves it in the native allocation: six slots, pegColor[6]
-// at +0FCh (which lies where slots 6/7 go).
+// A PegSet as the stock ctor 0x59C190 leaves it in the native allocation. It has six slots, and pegColor[6] at +0xFC
+// lies where slots 6 and 7 go.
 std::vector<uint8_t> StockCtorImage() {
     std::vector<uint8_t> m(kSize, 0xCD);
 
@@ -51,7 +51,7 @@ TEST(head_init_tail_gives_slots_6_7_slot_0s_defaults_and_moves_pegcolor) {
 
     InitTail(m.data());
     CHECK_EQ(*reinterpret_cast<const uint32_t*>(&m[kMagicOff]), kMagic);  // diagnostic only
-    CHECK(std::memcmp(m.data(), before.data(), kStockColours) == 0);      // header + slots 0-5 untouched
+    CHECK(std::memcmp(m.data(), before.data(), kStockColours) == 0);      // header and slots 0-5 untouched
 
     for (int s = kStockSlots; s < kCapacity; ++s) {
         CHECK(std::memcmp(Slot(m.data(), s), Slot(m.data(), 0), kSlotStride) == 0);
@@ -74,29 +74,29 @@ TEST(head_letter_seat_borrows_a_taken_slot_for_an_empty_one) {
         return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(rsxrhead::Slot(ps, k)));
     };
 
-    CHECK_EQ(rsxrhead::LetterSeat(ps, 4), 0u);  // count 0
+    CHECK_EQ(rsxrhead::LetterSeat(ps, 4), 0u);
     *reinterpret_cast<uint16_t*>(ps + 4) = 6;
-    CHECK_EQ(rsxrhead::LetterSeat(ps, 4), 0u);  // nothing taken
+    CHECK_EQ(rsxrhead::LetterSeat(ps, 4), 0u);
 
     for (int k = 0; k < 4; ++k) {
-        rsxrhead::Slot(ps, k)[0] = 1;  // a stock 4-peg bass: slots 0-3 taken, 4/5 empty
+        rsxrhead::Slot(ps, k)[0] = 1;  // a stock 4-peg bass with slots 0-3 taken
     }
 
-    CHECK_EQ(rsxrhead::LetterSeat(ps, 4), at(0));  // low B -> the E's peg
-    CHECK_EQ(rsxrhead::LetterSeat(ps, 5), at(3));  // high C -> the G's peg
+    CHECK_EQ(rsxrhead::LetterSeat(ps, 4), at(0));  // low B uses the E's peg
+    CHECK_EQ(rsxrhead::LetterSeat(ps, 5), at(3));  // high C uses the G's peg
     rsxrhead::Slot(ps, 3)[0] = 0;
-    CHECK_EQ(rsxrhead::LetterSeat(ps, 5), at(0));  // wraps round to the first taken slot
+    CHECK_EQ(rsxrhead::LetterSeat(ps, 5), at(0));  // wraps to the first taken slot
     CHECK(rsxrhead::LetterSeat(nullptr, 4) == 0u);
 }
 
-// Every PegSet is native while the Pegs group is written: the batch writes PSA1 / PSC1 before the first PegSet is
-// constructed. IsNative never reads the PegSet.
+// Every PegSet is native while the Pegs group is written, because the batch writes PSA1 and PSC1 before the first
+// PegSet is built. IsNative never reads the PegSet.
 TEST(head_native_follows_the_pegs_switch) {
     const uintptr_t saved = g_rsxr_native_pegset;
     const uint8_t* unreadable = reinterpret_cast<const uint8_t*>(uintptr_t(0x20));
 
     g_rsxr_native_pegset = 1;
-    CHECK(IsNative(unreadable));  // no read of the PegSet
+    CHECK(IsNative(unreadable));
     CHECK(!IsNative(nullptr));
     g_rsxr_native_pegset = 0;
     CHECK(!IsNative(unreadable));
@@ -123,7 +123,7 @@ TEST(head_loaded_counts_keep_the_load_and_start_with_six) {
     *reinterpret_cast<uint16_t*>(&m[kPegCount]) = 4;  // bass
     CHECK_EQ(LoadedCounts(m.data()), 4u);
     CHECK_EQ(int(m[kTail + 1]), 4);
-    *reinterpret_cast<uint16_t*>(&m[kPegCount]) = 6;  // headstock_peg=0
+    *reinterpret_cast<uint16_t*>(&m[kPegCount]) = 6;  // peg 7 not loaded
     CHECK_EQ(LoadedCounts(m.data()), 6u);
     CHECK_EQ(int(m[kTail + 1]), 6);
 }
@@ -150,25 +150,16 @@ TEST(head_named_colour_scales_the_7th_colour_like_string_0s_named_colour) {
         CHECK(out[0] == 0.1f && out[1] == 0.2f && out[2] == 0.3f);  // x2 = max(named) / max(lit)
         CHECK(NamedColour(mgr.data(), 1, fx, out));
         CHECK(out[0] == 0.4f && out[1] == 0.2f && out[2] == 0.1f);
-        const float bright[6] = {0.1f, 0.2f, 0.4f, 0.4f, 0.2f, 0.1f};  // x2 -> 0.8 blue: capped at kPegPeak
+        const float bright[6] = {0.1f, 0.2f, 0.4f, 0.4f, 0.2f, 0.1f};  // x2 gives 0.8 blue, capped at kPegPeak
 
         CHECK(NamedColour(mgr.data(), 0, bright, out));
         CHECK(std::fabs(out[0] - 0.125f) < 1e-6f && std::fabs(out[1] - 0.25f) < 1e-6f &&
               std::fabs(out[2] - kPegPeak) < 1e-6f);
         CHECK(!NamedColour(mgr.data(), 2, fx, out));
         CHECK(!NamedColour(nullptr, 0, fx, out));
-        *reinterpret_cast<uint32_t*>(&mgr[0x348]) = 2;  // unknown colour mode: stock guard
+        *reinterpret_cast<uint32_t*>(&mgr[0x348]) = 2;  // unknown color mode uses the stock guard
         CHECK(!NamedColour(mgr.data(), 0, fx, out));
     }
-}
-
-TEST(head_tuner_nodes_are_the_arrow_and_the_letter) {
-    CHECK(IsTunerNode("Locator_Arrow"));
-    CHECK(IsTunerNode("locator_letter"));
-    CHECK(IsTunerNode("LETTER_mesh"));
-    CHECK(!IsTunerNode("peg_mesh"));
-    CHECK(!IsTunerNode(""));
-    CHECK(!IsTunerNode(nullptr));
 }
 
 TEST(peg_load_ring_is_fifo_and_empty_until_published) {
@@ -185,8 +176,8 @@ TEST(peg_load_ring_is_fifo_and_empty_until_published) {
 }
 
 TEST(peg_load_ring_never_skips_a_reserved_unpublished_slot) {
-    // A producer reserved its index but has not published the payload yet (the old code advanced the
-    // consumer past the empty slot for good): the consumer waits, then reads the real record once.
+    // A producer reserved its index but hasn't published the payload yet. The consumer waits, then reads the real
+    // record once. The old code skipped the empty slot for good.
     LoadRing q;
     LoadRec r{};
     const long n = q.Reserve();
@@ -204,7 +195,7 @@ TEST(peg_load_ring_overrun_drops_oldest_and_counts_it) {
     LoadRec r{};
 
     for (uintptr_t i = 1; i <= 12; ++i) {
-        q.Push({i, 7, 1});  // ring holds 8: 1..4 are lost
+        q.Push({i, 7, 1});  // the ring holds 8, so 1..4 are lost
     }
 
     uintptr_t first = 0, got = 0;

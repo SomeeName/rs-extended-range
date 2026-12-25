@@ -17,12 +17,12 @@ void operator delete(void* p) noexcept { std::free(p); }
 #include "features/nslot/hooks_extblock.cpp"
 extern "C" void __cdecl RsxrMid_Fldcw(uint32_t) {}  // midhook_thunks.asm (RsxrMid::GameFcw in XB1)
 static int freed = 0, loaded = 0, failureLogs = 0;
-static bool liveNs = true, throwLog = false;
+static bool liveNs = true, throwLog = false, throwLoaded = false;
 void RsxrLog(const char* message, ...) {
     if (std::strstr(message, "load failed")) ++failureLogs;
     if (throwLog) throw std::bad_alloc();
 }
-void RsxrNs_OnSngLoaded(void*) { ++loaded; liveNs = true; }
+void RsxrNs_OnSngLoaded(void*) { if (throwLoaded) throw std::bad_alloc(); ++loaded; liveNs = true; }
 void RsxrNs_OnSongFree(void*) { ++freed; liveNs = false; }
 const uint8_t example[] = {
 'R', 'S', 'X', 'R',1,0,16,0,0x4e,0,0,0,3,0,0,0,
@@ -53,7 +53,7 @@ int main() {
         } else { ++rejected; if (!why[0]) return 5; }
     }
     if (!accepted || !rejected) return 6;
-    // Fail in Parse's first vector allocation after the loader cleared a recycled song's store.
+    // Fail in the loader's own allocations after it cleared a recycled song's store.
     uint8_t song[0x120] = {}, stream[0x1c] = {}, templates[2 * rsxrns::kTplSize] = {}, tuning[14] = {}, cn[0x948] = {};
     uintptr_t vectors[2] = {reinterpret_cast<uintptr_t>(templates), reinterpret_cast<uintptr_t>(std::end(templates))};
     std::memcpy(song + 0x94, vectors, 8);
@@ -66,11 +66,18 @@ int main() {
     for (int fail : {0, 2}) {
         RsxrExt_Store(song, std::make_shared<rsxrext::Block>());
         freed = loaded = failureLogs = 0; liveNs = true;
-        failAfter = fail; // Tail copy, or STRS vector allocation after tail/shared Block.
+        failAfter = fail; // The tail copy, or Parse's set of seen sections (after the tail and the shared Block).
         RsxrExt_OnSngLoaded(song, stream);
         if (failAfter != -1 || RsxrExt_Find(song) || freed != 1 || loaded || failureLogs != 1 || liveNs) {
             std::puts("FAIL: loader allocation failure did not clear prior N-slot data and log"); return 7;
         }
+    }
+    // The T8/C8 build fails after the block was stored: the native arrays go, the block stays for the diagrams.
+    freed = loaded = failureLogs = 0; liveNs = true; throwLoaded = true;
+    RsxrExt_OnSngLoaded(song, stream);
+    throwLoaded = false;
+    if (!RsxrExt_Find(song) || freed != 1 || loaded || failureLogs != 1 || liveNs) {
+        std::puts("FAIL: a failed T8/C8 build kept native data or lost the block"); return 8;
     }
     throwLog = true; failAfter = 0;
     RsxrExt_OnSngLoaded(song, stream); // Even a throwing cleanup logger must stay inside the wrapper.

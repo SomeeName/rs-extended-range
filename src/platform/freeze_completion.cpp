@@ -20,8 +20,8 @@ bool RsxrFreezeCompletion::Wait(LONG generation, unsigned timeoutMs) {
     const ULONGLONG end = GetTickCount64() + timeoutMs;
 
     for (;;) {
-        // The event can wake us before Publish's final store, or remain signalled after a wedged job.
-        // Accept only this request's result, after the reader has stopped touching shared state.
+        // The event can wake us before Publish's final store or stay signaled after a wedged job. Accept only this
+        // request's result, after the reader stopped touching shared state.
         if (!InterlockedCompareExchange(&busy, 0, 0) && InterlockedCompareExchange(&completed, 0, 0) == generation) {
             return true;
         }

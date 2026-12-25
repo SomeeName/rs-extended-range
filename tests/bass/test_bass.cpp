@@ -19,16 +19,16 @@ using namespace rsxrbass;
 TEST(bass_song_strings_need_a_bass_block_on_a_bass_detector) {
     CHECK_EQ(SongStrings(true, rsxrext::kInstrumentBass, 5, 2), 5u);
     CHECK_EQ(SongStrings(true, rsxrext::kInstrumentBass, 6, 2), 6u);
-    CHECK_EQ(SongStrings(false, rsxrext::kInstrumentBass, 5, 2), 0u);  // no extension block: stock 4-string bass
+    CHECK_EQ(SongStrings(false, rsxrext::kInstrumentBass, 5, 2), 0u);  // no extension block, stock 4-string bass
     CHECK_EQ(SongStrings(true, rsxrext::kInstrumentGuitar, 7, 2), 0u);
-    CHECK_EQ(SongStrings(true, rsxrext::kInstrumentBass, 5, 1), 0u);  // a guitar detector
+    CHECK_EQ(SongStrings(true, rsxrext::kInstrumentBass, 5, 1), 0u);
     CHECK_EQ(SongStrings(true, rsxrext::kInstrumentBass, 4, 2), 0u);
     CHECK_EQ(SongStrings(true, rsxrext::kInstrumentBass, 7, 2), 0u);
 }
 
 TEST(bass_extra_bases_and_lowest_open) {
     CHECK_EQ(ExtraBase(4, 5), kBaseB);
-    CHECK_EQ(ExtraBase(5, 5), kNoBase);  // five strings: slot 5 is padding
+    CHECK_EQ(ExtraBase(5, 5), kNoBase);  // five strings, slot 5 is padding
     CHECK_EQ(ExtraBase(5, 6), kBaseC);
     CHECK_EQ(ExtraBase(4, 0), kNoBase);
     CHECK_EQ(ExtraBase(3, 6), kNoBase);
@@ -36,12 +36,12 @@ TEST(bass_extra_bases_and_lowest_open) {
     CHECK_EQ(ExtraBase(4, 7), kNoBase);
     const int16_t standard[6] = {0, 0, 0, 0, 0, 0}, dropA[6] = {-2, 0, 0, 0, -2, 0};
 
-    CHECK_EQ(Lowest(28, standard, 5), 23);  // B0
-    CHECK_EQ(Lowest(26, dropA, 6), 21);     // A0
+    CHECK_EQ(Lowest(28, standard, 5), 23);
+    CHECK_EQ(Lowest(26, dropA, 6), 21);
     CHECK_EQ(Lowest(28, standard, 0), 28);
     const int16_t high[6] = {0, 0, 0, 0, 0, -30};
 
-    CHECK_EQ(Lowest(28, high, 6), 18);  // C tuned below B: the lowest of both
+    CHECK_EQ(Lowest(28, high, 6), 18);  // C tuned below B, the lowest of both
 }
 
 TEST(bass_attach_extrapolates_outwards) {
@@ -50,19 +50,19 @@ TEST(bass_attach_extrapolates_outwards) {
 
     CHECK_EQ(rsxrgs::StockAttachCount(bass), 4u);
     CHECK_EQ(rsxrgs::StockAttachCount(guitar), 6u);
-    rsxrgs::BassAttachRows(4, &nearRow, &farRow);  // low B below E
+    rsxrgs::BassAttachRows(4, &nearRow, &farRow);
     CHECK(nearRow == 0 && farRow == 1);
-    rsxrgs::BassAttachRows(5, &nearRow, &farRow);  // high C above G
+    rsxrgs::BassAttachRows(5, &nearRow, &farRow);
     CHECK(nearRow == 3 && farRow == 2);
 }
 
 TEST(bass_added_strings_draw_the_bass_rows_of_their_neighbours) {
-    CHECK(rsxrgs::BassStringRow(4) == 0.0f);  // low B: the E's row (stock 0.4 read past the bass table)
-    CHECK(rsxrgs::BassStringRow(5) == 0.3f);  // high C: the G's row
+    CHECK(rsxrgs::BassStringRow(4) == 0.0f);  // low B uses the E's row, stock read 0.4 past the table
+    CHECK(rsxrgs::BassStringRow(5) == 0.3f);  // high C uses the G's row
 }
 
 namespace {
-// A fake song (tuning vector at +110h, as S4 passes it) and bass detector (native size).
+// A fake song with the tuning vector at +0x110, as S4 passes it, and a bass detector of native size.
 struct Fixture {
     std::vector<uint8_t> song = std::vector<uint8_t>(0x200);
     std::vector<uint8_t> det = std::vector<uint8_t>(rsxrp::kDetSize);
@@ -103,7 +103,7 @@ struct Fixture {
 TEST(bass_mode_binds_the_detector_and_lowers_its_floor) {
     Fixture f(2);
 
-    RsxrPitch_DetFloor(f.det.data(), 1);  // PR0: the reset's floor is this detector's own
+    RsxrPitch_DetFloor(f.det.data(), 1);  // PR0, the reset's floor is this detector's own
     CHECK_EQ(f.Get<int>(rsxr::kDetFloor), rsxrp::kStockFloor);
     CHECK_EQ(f.Song(rsxrext::kInstrumentBass, 5), 5u);
     CHECK_EQ(g_rsxr_bass_strings, 5u);
@@ -111,11 +111,11 @@ TEST(bass_mode_binds_the_detector_and_lowers_its_floor) {
     CHECK_EQ(RsxrBass_DetectorStrings(f.song.data()), 0u);
     RsxrPitch_BassDetector(f.det.data());
     RsxrPitch_DetFloor(f.det.data(), 0);
-    CHECK_EQ(f.Get<int>(rsxr::kDetLowestOpen), 22);      // 23 - 1
-    CHECK_EQ(f.Get<int>(rsxr::kDetFloor), 21);           // one below the lowest open string
-    CHECK_EQ(f.Get<int16_t>(rsxrp::kDetOpen6 + 8), 22);  // string 4 open MIDI
+    CHECK_EQ(f.Get<int>(rsxr::kDetLowestOpen), 22);
+    CHECK_EQ(f.Get<int>(rsxr::kDetFloor), 21);  // one below the lowest open string
+    CHECK_EQ(f.Get<int16_t>(rsxrp::kDetOpen6 + 8), 22);
     CHECK_EQ(f.Get<int16_t>(rsxrp::kDetOpen6 + 10), 0);  // slot 5 untouched on five strings
-    // The next song is a stock 4-string bass (SetTuning: E1 again): the mode clears and the floor goes back to stock.
+    // The next song is a stock 4-string bass, so the mode clears and the floor goes back to stock.
     CHECK_EQ(f.Song(-1, 0), 0u);
     CHECK_EQ(g_rsxr_bass_strings, 0u);
     f.Put<int>(rsxr::kDetLowestOpen, 28);
@@ -133,7 +133,7 @@ TEST(bass_mode_leaves_guitar_detectors_stock) {
     CHECK_EQ(f.Get<int>(rsxr::kDetFloor), rsxrp::kStockFloor);
     CHECK_EQ(f.Get<int>(rsxr::kDetLowestOpen), 28);
     CHECK_EQ(g_rsxr_bass_strings, 0u);
-    CHECK_EQ(rsxrcolour::g_colour.bassLowB, 1);  // Emulated Bass: the chart's low B still shows the bass grey
+    CHECK_EQ(rsxrcolour::g_colour.bassLowB, 1);  // Emulated Bass, the chart's low B still shows bass gray
     CHECK_EQ(f.Song(-1, 0), 0u);
     CHECK_EQ(rsxrcolour::g_colour.bassLowB, 0);
     RsxrExt_Store(f.song.data(), nullptr);
@@ -163,7 +163,7 @@ TEST(bass_bend_hold_keeps_the_bend_over_a_long_dropout) {
 
     CHECK(HoldBend(h, &note, true, &v, 3.0f) && v == 1.0f);
 
-    for (float t = 3.02f; t < 5.0f; t += 0.02f) {  // a decaying low B: two seconds without a pitch
+    for (float t = 3.02f; t < 5.0f; t += 0.02f) {  // a decaying low B, two seconds without a pitch
         v = -1.0f;
         CHECK(HoldBend(h, &note, t < 4.0f, &v, t) && v == 1.0f);
     }
@@ -181,7 +181,7 @@ TEST(bass_bend_hold_lets_a_lasting_release_through) {
     CHECK(HoldBend(h, &note, true, &v, 5.1f) && v == 2.0f);
     v = 0.0f;
     CHECK(HoldBend(h, &note, true, &v, 5.15f) && v == 2.0f && h.low == 2);
-    v = 0.0f;  // still down kBendReleaseSec after it fell: the release is real
+    v = 0.0f;  // still down kBendReleaseSec after it fell, so the release is real
     CHECK(HoldBend(h, &note, true, &v, 5.1f + kBendReleaseSec + 0.01f) && v == 0.0f);
     v = -1.0f;
     CHECK(HoldBend(h, &note, false, &v, 6.0f) && v == 0.0f);  // a dropout now keeps the released string down
@@ -198,7 +198,7 @@ TEST(bass_bend_hold_starts_over_for_a_new_note) {
     v = 0.3f;
     CHECK(HoldBend(h, &b, true, &v, 1.02f) && v == 0.3f);
     v = -1.0f;
-    CHECK(HoldBend(h, &b, true, &v, 0.5f) && v == -1.0f);  // the clock went back (restart): no hold
+    CHECK(HoldBend(h, &b, true, &v, 0.5f) && v == -1.0f);  // the clock went back on a restart, no hold
 }
 
 TEST(bass_players_keep_each_detector_in_coop) {
@@ -206,13 +206,13 @@ TEST(bass_players_keep_each_detector_in_coop) {
     int bassDet = 0, guitarDet = 0;
 
     SetupPlayer(t, &bassDet, 2, 6, 1000);
-    SetupPlayer(t, &guitarDet, 0, 0, 1005);  // player 2's guitar setup right after: the bass keeps its mode
+    SetupPlayer(t, &guitarDet, 0, 0, 1005);  // player 2's guitar setup right after, the bass keeps its mode
     CHECK_EQ(StringsOf(t, &bassDet), 6u);
     CHECK_EQ(StringsOf(t, &guitarDet), 0u);
     CHECK_EQ(MaxStrings(t), 6u);
     CHECK(AnyGuitar(t));
 
-    SetupPlayer(t, &bassDet, 2, 5, 9000);  // next song, the bass player alone: player 2's old setup goes
+    SetupPlayer(t, &bassDet, 2, 5, 9000);  // next song with the bass player alone drops player 2's old setup
     CHECK_EQ(StringsOf(t, &bassDet), 5u);
     CHECK_EQ(StringsOf(t, &guitarDet), 0u);
     CHECK(!AnyGuitar(t));
@@ -232,16 +232,16 @@ TEST(bass_players_emulated_bass_keeps_the_chart_colours) {
     Players t{};
     int det = 0, guitarDet = 0;
 
-    // Emulated Bass: a 6-string bass chart on a guitar detector. No pitch mode, but the chart is a bass.
+    // Emulated Bass is a 6-string bass chart on a guitar detector. No pitch mode, but the chart is a bass.
     SetupPlayer(t, &det, 1, 0, 1000, 6);
     CHECK_EQ(MaxStrings(t), 0u);
     CHECK_EQ(MaxChartStrings(t), 6u);
     CHECK(!AnyGuitar(t));
 
-    SetupPlayer(t, &guitarDet, 1, 0, 1005);  // a guitar chart next to it: slot 4 stays the guitar's
+    SetupPlayer(t, &guitarDet, 1, 0, 1005);  // a guitar chart next to it, slot 4 stays the guitar's
     CHECK(AnyGuitar(t));
 
-    SetupPlayer(t, &det, 2, 5, 9000, 5);  // a real bass: chart and pitch agree
+    SetupPlayer(t, &det, 2, 5, 9000, 5);  // a real bass, chart and pitch agree
     CHECK_EQ(MaxStrings(t), 5u);
     CHECK_EQ(MaxChartStrings(t), 5u);
 }
@@ -254,7 +254,7 @@ TEST(bass_players_two_basses_and_a_full_table) {
     SetupPlayer(t, &b, 2, 6, 101);
     CHECK_EQ(MaxStrings(t), 6u);
     CHECK(!AnyGuitar(t));
-    SetupPlayer(t, &c, 2, 0, 102);  // a third detector takes the oldest slot
+    SetupPlayer(t, &c, 2, 0, 102);
     CHECK_EQ(StringsOf(t, &a), 0u);
     CHECK_EQ(StringsOf(t, &b), 6u);
     CHECK_EQ(StringsOf(t, nullptr), 0u);
@@ -269,7 +269,7 @@ TEST(bass_mistake_fret_of_the_low_b_and_high_c) {
     g_rsxr_resume_I1 = 0x1000;
     g_rsxr_bass_strings = 6;
 
-    // Low B (base 23) tuned to A (-2): MIDI 26 is fret 5.
+    // Low B (base 23) tuned to A (-2) puts MIDI 26 at fret 5.
     c.eax = 2;
     c.ecx = 26;
     c.edx = 4;
@@ -279,7 +279,7 @@ TEST(bass_mistake_fret_of_the_low_b_and_high_c) {
     CHECK_EQ(c.ecx, 5u);
     CHECK_EQ(c.jump, 0x100Du);
 
-    // High C (base 48) tuned to B (-1): MIDI 50 is fret 3.
+    // High C (base 48) tuned to B (-1) puts MIDI 50 at fret 3.
     c = RsxrMid::Context{};
     c.eax = 2;
     c.ecx = 50;
@@ -289,7 +289,7 @@ TEST(bass_mistake_fret_of_the_low_b_and_high_c) {
     CHECK_EQ(c.eax, 3u);
     CHECK_EQ(c.jump, 0x100Du);
 
-    // A 5-string bass has no string 5, a stock string stays stock: the game's code runs.
+    // A 5-string bass has no string 5 and a stock string stays stock, so the game's code runs.
     for (const uint32_t strings : {5u, 0u}) {
         g_rsxr_bass_strings = strings;
         c = RsxrMid::Context{};

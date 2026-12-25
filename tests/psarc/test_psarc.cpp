@@ -3,6 +3,8 @@
 #include "features/psarc/psarc.h"
 #include "generated/sites.generated.h"
 #include "hook_rules.h"
+#include "model/status.h"
+#include "platform/isolate.h"
 #include "platform/patch.h"
 #include "test.h"
 #include "testutil.h"
@@ -40,9 +42,9 @@ TEST(plain_classify_stock_ours_foreign) {
 
     std::memcpy(live, kSngfStock, 11);
     CHECK(Rsxr_ClassifySite(live, kSngfStock, 11, kSngfOurs, 5) == RsxrSiteState::Original);
-    std::memcpy(live, kSngfOurs, 5);  // ours: 5-byte jmp, the stock jne after it
+    std::memcpy(live, kSngfOurs, 5);  // ours is a 5-byte jmp with the stock jne after it
     CHECK(Rsxr_ClassifySite(live, kSngfStock, 11, kSngfOurs, 5) == RsxrSiteState::Ours);
-    // The plain-PSARC enabler: jmp to its own hook + 6 NOPs over all 11 bytes.
+    // The plain-PSARC enabler writes a jmp to its own hook and 6 NOPs over all 11 bytes.
     const uint8_t enabler[11] = {0xE9, 0x01, 0x02, 0x03, 0x04, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
 
     CHECK(Rsxr_ClassifySite(enabler, kSngfStock, 11, kSngfOurs, 5) == RsxrSiteState::Foreign);
@@ -75,12 +77,12 @@ TEST(plain_decide_unit) {
 }
 
 TEST(plain_sng_action) {
-    CHECK(RsxrPlain_SngAction(0x4A, 3, 0x100, 0x100) == RsxrSngAction::Decrypt);  // stock encrypted
+    CHECK(RsxrPlain_SngAction(0x4A, 3, 0x100, 0x100) == RsxrSngAction::Decrypt);
     CHECK(RsxrPlain_SngAction(0x4A, 1, 0x100, 0xF0) == RsxrSngAction::Copy);
     CHECK(RsxrPlain_SngAction(0x4A, 1, 0x100, 0xEF) == RsxrSngAction::Reject);    // out too small
     CHECK(RsxrPlain_SngAction(0x4A, 1, 0x0F, 0x100) == RsxrSngAction::Reject);    // no IV slot
     CHECK(RsxrPlain_SngAction(0x4A, 1, 0x10, 0) == RsxrSngAction::Copy);          // empty payload
-    CHECK(RsxrPlain_SngAction(0x4B, 1, 0x100, 0x100) == RsxrSngAction::Decrypt);  // not an SNG: the game decides
+    CHECK(RsxrPlain_SngAction(0x4B, 1, 0x100, 0x100) == RsxrSngAction::Decrypt);  // not an SNG, so the game decides
     CHECK(RsxrPlain_SngAction(0x4A, 0, 0x100, 0x100) == RsxrSngAction::Decrypt);
 }
 
@@ -99,7 +101,7 @@ TEST(plain_sngd_stub_copies_or_decrypts) {
     CHECK(std::memcmp(out, payload, 4) == 0);
     CHECK_EQ(g_decryptCalls, 0);
     CHECK(!Rsxr_Stub_PP_SNGD(sng + 8, 20, "k", 1, out, 3));  // payload does not fit
-    sng[4] = 3;                                              // encrypted: the game's decrypt
+    sng[4] = 3;                                              // encrypted, the game decrypts
     CHECK(Rsxr_Stub_PP_SNGD(sng + 8, 20, "k", 1, out, sizeof out));
     CHECK_EQ(g_decryptCalls, 1);
     CHECK_EQ(out[0], uint8_t(0xDE));
@@ -108,9 +110,9 @@ TEST(plain_sngd_stub_copies_or_decrypts) {
 TEST(plain_cas_window) {
     uintptr_t w = 0;
 
-    CHECK(Rsxr_CasWindow(0x8A3643, 5, &w) && w == 0x8A3640);  // PP_TOC: the aligned qword
-    CHECK(Rsxr_CasWindow(0x558C1A, 5, &w) && w == 0x558C18);  // PP_SNGF
-    CHECK(Rsxr_CasWindow(0x558CD4, 5, &w) && w == 0x558CD1);  // PP_SNGD: crosses the qword, not the line
+    CHECK(Rsxr_CasWindow(0x8A3643, 5, &w) && w == 0x8A3640);  // PP_TOC, the aligned qword
+    CHECK(Rsxr_CasWindow(0x558C1A, 5, &w) && w == 0x558C18);
+    CHECK(Rsxr_CasWindow(0x558CD4, 5, &w) && w == 0x558CD1);  // PP_SNGD crosses the qword but not the line
     CHECK(w >> 6 == (w + 7) >> 6 && w <= 0x558CD4 && w + 8 >= 0x558CD9);
     CHECK(!Rsxr_CasWindow(0x1003E, 5, &w));                 // straddles a cache line
     CHECK(Rsxr_CasWindow(0x1003B, 5, &w) && w == 0x10038);  // ends exactly at the line
@@ -120,7 +122,7 @@ TEST(plain_cas_window) {
 TEST(plain_cas_code_writes_only_over_expect) {
     ExecPage pg;
 
-    EmitReturn(pg.p + 20, 1);  // 20 % 8 = 4: a 5-byte jmp there crosses the qword (like PP_SNGD)
+    EmitReturn(pg.p + 20, 1);  // 20 % 8 = 4, so a 5-byte jmp there crosses the qword like PP_SNGD
     EmitReturn(pg.p + 128, 2);
     EmitReturn(pg.p + 192, 3);
     uint8_t stock[5], ours[5], other[5];
@@ -132,11 +134,11 @@ TEST(plain_cas_code_writes_only_over_expect) {
     CHECK_EQ(pg.Call(20), 1);
     CHECK(Rsxr_CasCode(uintptr_t(pg.p + 20), stock, ours, 5) == RsxrCasResult::Written);
     CHECK_EQ(pg.Call(20), 2);
-    CHECK_EQ(pg.p[25], uint8_t(0xC3));  // the byte after the site is untouched
-    // Already ours: a second write against the stock bytes is refused, nothing changes.
+    CHECK_EQ(pg.p[25], uint8_t(0xC3));
+    // Already ours, so a second write against the stock bytes is refused.
     CHECK(Rsxr_CasCode(uintptr_t(pg.p + 20), stock, other, 5) == RsxrCasResult::Mismatch);
     CHECK_EQ(pg.Call(20), 2);
-    // Restore (ours -> stock), then a foreign patch: our restore no longer applies.
+    // After a restore to stock, a foreign patch means our restore no longer applies.
     CHECK(Rsxr_CasCode(uintptr_t(pg.p + 20), ours, stock, 5) == RsxrCasResult::Written);
     CHECK_EQ(pg.Call(20), 1);
     CHECK(Rsxr_CasCode(uintptr_t(pg.p + 20), stock, other, 5) == RsxrCasResult::Written);  // "the enabler"
@@ -151,7 +153,7 @@ TEST(plain_sites_are_one_unit_with_hooks) {
     for (int i = 0; i < kRsxrPsarcSiteCount; ++i) {
         const RsxrHook* h = Rsxr_FindHook(kRsxrPsarcSites[i].id);
 
-        CHECK(h && (h->stub || h->IsMid()));  // PP_SNGD a C function, PP_TOC / PP_SNGF mid-hooks
+        CHECK(h && (h->stub || h->IsMid()));  // PP_SNGD is a C function, PP_TOC and PP_SNGF are mid-hooks
         CHECK(h && Rsxr_FeatureOf(*h) == RsxrFeature::Psarc);
 
         for (int k = 0; k < kRsxrSiteCount; ++k) {
@@ -172,8 +174,8 @@ uintptr_t JmpTarget(uintptr_t site) {
     return *reinterpret_cast<const uint8_t*>(site) == 0xE9 ? site + 5 + uintptr_t(rel) : 0;
 }
 
-// A fake .text with the three plain-PSARC patterns (wildcards 0x00, the site bytes = expect) at
-// 0x100 / 0x400 / 0x800 of an executable page (each site inside one cache line, like the game's).
+// A fake .text with the three plain-PSARC patterns at 0x100, 0x400 and 0x800 of an executable page. Wildcards are
+// 0x00 and the site bytes equal expect. Each site lies inside one cache line, like the game's.
 struct FakeText {
     ExecPage pg;
     uintptr_t site[3] = {};
@@ -225,7 +227,7 @@ TEST(plain_start_patches_a_stock_unit) {
 
     RsxrPlain_Start(kRsxrPlainHost, true, kRsxrPsarcSites, kRsxrPsarcSiteCount, uintptr_t(t.pg.p), 4096);
     CHECK_EQ(g_rsxr_plain_psarc, uintptr_t(RsxrPlainProvider::Ours));
-    CHECK_EQ(t.At(0), uint8_t(0xE8));  // PP_SNGD: call into our stub
+    CHECK_EQ(t.At(0), uint8_t(0xE8));  // PP_SNGD calls into our stub
     CHECK_EQ(t.At(1), uint8_t(0xE9));
     CHECK_EQ(t.At(2), uint8_t(0xE9));
     const RsxrHook* h = Rsxr_FindHook("PP_SNGD");
@@ -236,14 +238,13 @@ TEST(plain_start_patches_a_stock_unit) {
     CHECK_EQ(*reinterpret_cast<const uint8_t*>(t.site[1] + 5), uint8_t(0x0F));  // PP_SNGF keeps the stock jne
     CHECK_EQ(*Rsxr_FindHook("PP_SNGF")->resume, t.site[1] + 5);
     CHECK(Rsxr_FindHook("PP_TOC")->resume == nullptr);  // the plain path continues at g_rsxr_skip_PP_TOC
-    // PP_SNGF / PP_TOC: the jmp goes to the site's mid-hook entry, which replays the stock bytes and calls the
-    // callback.
+    // For PP_SNGF and PP_TOC the jmp goes to the mid-hook entry, which replays the stock bytes and calls the callback.
     const uintptr_t entries[2] = {JmpTarget(t.site[1]), JmpTarget(t.site[2])};
 
     CHECK(entries[0] && entries[1] && entries[0] != entries[1]);
     CHECK_EQ(entries[0], RsxrPlain_MidEntry("PP_SNGF"));
     CHECK_EQ(entries[1], RsxrPlain_MidEntry("PP_TOC"));
-    // Started again (a second instance): already ours, nothing rewritten, no new entry built.
+    // A second instance finds the sites already ours and rewrites nothing.
     const size_t used = RsxrPlain_MidPoolUsed();
 
     RsxrPlain_Start(kRsxrPlainHost, true, kRsxrPsarcSites, kRsxrPsarcSiteCount, uintptr_t(t.pg.p), 4096);
@@ -254,7 +255,7 @@ TEST(plain_start_patches_a_stock_unit) {
     CHECK(!Rsxr_FeatureDisabled(RsxrFeature::Psarc));
 }
 
-// The entry pool exhausted: a clean resolve error (the unit stays stock, only plain support goes), no write.
+// An exhausted entry pool gives a clean resolve error and no write. The unit stays stock, only plain support goes.
 TEST(plain_start_with_an_exhausted_entry_pool_fails_cleanly) {
     Rsxr_ResetFeatureFailures();
     FakeText t;
@@ -266,11 +267,11 @@ TEST(plain_start_with_an_exhausted_entry_pool_fails_cleanly) {
     CHECK(Rsxr_FeatureDisabled(RsxrFeature::Psarc));
     CHECK_EQ(t.At(0), uint8_t(0xE8));
     CHECK_EQ(t.At(1), uint8_t(0x83));  // stock cmp
-    CHECK_EQ(t.At(2), uint8_t(0xB9));  // stock mov ecx,10h
+    CHECK_EQ(t.At(2), uint8_t(0xB9));  // stock mov ecx, 0x10
     Rsxr_ResetFeatureFailures();
 }
 
-// The enabler wrote first: with the mid-hook rows (PP_TOC, PP_SNGF) the unit is left alone, every byte as it was.
+// The enabler wrote first. With the mid-hook rows the unit is left alone, every byte as it was.
 TEST(plain_start_leaves_an_enabler_patched_unit_alone) {
     Rsxr_ResetFeatureFailures();
     FakeText t;
@@ -302,7 +303,7 @@ TEST(plain_start_off_and_missing_sites) {
         CHECK_EQ(g_rsxr_plain_psarc, uintptr_t(RsxrPlainProvider::Off));
         CHECK_EQ(t.At(0), uint8_t(0xE8));
         CHECK_EQ(t.At(1), uint8_t(0x83));  // stock cmp
-        CHECK_EQ(t.At(2), uint8_t(0xB9));  // stock mov ecx,10h
+        CHECK_EQ(t.At(2), uint8_t(0xB9));  // stock mov ecx, 0x10
     }
 
     ExecPage empty;  // no patterns: only plain support goes
@@ -311,5 +312,105 @@ TEST(plain_start_off_and_missing_sites) {
     CHECK_EQ(g_rsxr_plain_psarc, uintptr_t(RsxrPlainProvider::Failed));
     CHECK(Rsxr_FeatureDisabled(RsxrFeature::Psarc));
     CHECK(!Rsxr_FeatureDisabled(RsxrFeature::Colours));
+    Rsxr_ResetFeatureFailures();
+}
+
+TEST(plain_settle_names_the_provider_after_the_main_batch) {
+    using S = RsxrSiteState;
+    using P = RsxrPlainProvider;
+    const S stock[3] = {S::Original, S::Original, S::Original};
+    const S one[3] = {S::Original, S::Foreign, S::Original};
+    const S enabler[3] = {S::Foreign, S::Foreign, S::Foreign};
+    const S ours[3] = {S::Ours, S::Ours, S::Ours};
+
+    // Our patching failed. Only an enabler that holds every site makes up for it.
+    CHECK(RsxrPlain_Settle(P::Enabler, true, enabler, 3) == P::Enabler);
+    CHECK(RsxrPlain_Settle(P::Failed, true, enabler, 3) == P::Enabler);
+    CHECK(RsxrPlain_Settle(P::Enabler, true, one, 3) == P::Failed);
+    CHECK(RsxrPlain_Settle(P::Failed, true, stock, 3) == P::Failed);
+    CHECK(RsxrPlain_Settle(P::Failed, true, nullptr, 0) == P::Failed);
+    // No failure of ours.
+    CHECK(RsxrPlain_Settle(P::Ours, false, ours, 3) == P::Ours);
+    CHECK(RsxrPlain_Settle(P::Ours, false, enabler, 3) == P::Enabler);
+    CHECK(RsxrPlain_Settle(P::Enabler, false, one, 3) == P::Enabler);
+    CHECK(RsxrPlain_Settle(P::Off, false, enabler, 3) == P::Off);
+}
+
+namespace {
+// An enabler that starts writing while RSXR patches. The patch round asks for the group's state once per site before
+// it writes, so the last of those calls is after the sites were found stock and before the first write.
+struct RacingEnabler {
+    static inline FakeText* text = nullptr;
+    static inline int calls = 0;
+
+    static void Write(int site) {
+        const uint8_t foreign[5] = {0xE9, 0x10, 0x20, 0x30, 0x40};
+        uint8_t live[5];
+
+        std::memcpy(live, reinterpret_cast<const void*>(text->site[site]), 5);
+        CHECK(Rsxr_CasCode(text->site[site], live, foreign, 5) == RsxrCasResult::Written);
+    }
+
+    static bool Disabled(RsxrGroup g) {
+        if (++calls == kRsxrPsarcSiteCount) {
+            Write(1);
+        }
+
+        return kRsxrPlainHost.groups->disabled(g);
+    }
+
+    RsxrGroupPolicy groups = *kRsxrPlainHost.groups;
+    RsxrPlainHost host = kRsxrPlainHost;
+
+    explicit RacingEnabler(FakeText& t) {
+        text = &t;
+        calls = 0;
+        groups.disabled = &Disabled;
+        host.groups = &groups;
+    }
+
+    void Start() const {
+        RsxrPlain_Start(host, true, kRsxrPsarcSites, kRsxrPsarcSiteCount, uintptr_t(text->pg.p), 4096);
+    }
+};
+
+int DisabledGroups() {
+    const char* names[kRsxrStatusMaxDisabledGroups];
+
+    return RsxrStatus_DisabledGroups(names, kRsxrStatusMaxDisabledGroups);
+}
+}  // namespace
+
+// The enabler wins the race and patches every site. Plain packages work, so nothing is reported as off.
+TEST(plain_enabler_that_patches_meanwhile_is_the_provider) {
+    Rsxr_ResetFeatureFailures();
+    FakeText t;
+    const RacingEnabler race(t);
+
+    race.Start();
+    CHECK(Rsxr_FeatureDisabled(RsxrFeature::Psarc));
+    CHECK_EQ(t.At(0), uint8_t(0xE8));  // ours were taken back
+    CHECK_EQ(t.At(2), uint8_t(0xB9));
+    RacingEnabler::Write(0);
+    RacingEnabler::Write(2);
+    RsxrPlain_LogState(race.host, "test");
+    CHECK_EQ(g_rsxr_plain_psarc, uintptr_t(RsxrPlainProvider::Enabler));
+    CHECK(Rsxr_FeatureHandledBy(RsxrFeature::Psarc) != nullptr);
+    CHECK_EQ(DisabledGroups(), 0);
+    Rsxr_ResetFeatureFailures();
+}
+
+// Something else holds one site and nobody patches the other two. Plain packages don't work, so the notice stays.
+TEST(plain_one_foreign_site_after_a_failed_write_is_reported) {
+    Rsxr_ResetFeatureFailures();
+    FakeText t;
+    const RacingEnabler race(t);
+
+    race.Start();
+    RsxrPlain_LogState(race.host, "test");
+    CHECK_EQ(g_rsxr_plain_psarc, uintptr_t(RsxrPlainProvider::Failed));
+    CHECK(Rsxr_FeatureDisabled(RsxrFeature::Psarc));
+    CHECK(Rsxr_FeatureHandledBy(RsxrFeature::Psarc) == nullptr);
+    CHECK_EQ(DisabledGroups(), 1);
     Rsxr_ResetFeatureFailures();
 }

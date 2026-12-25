@@ -4,13 +4,11 @@
 #include <cstring>
 
 namespace {
-// Writes the bytes like the old local helper did: success means written, even when the old page protection could
-// not be restored afterwards.
+// Success means written, even when the old page protection could not be restored.
 bool Write(uint8_t* at, const void* bytes, size_t n) {
     return Rsxr_WriteBytes(reinterpret_cast<uintptr_t>(at), bytes, n).written;
 }
 
-// Writes a rel32 jump to `dest` at `at` and pads the rest of `length` bytes with nops.
 bool JumpTo(uint8_t* at, size_t length, void* dest) {
     return Rsxr_WriteJmp(reinterpret_cast<uintptr_t>(at), length, reinterpret_cast<uintptr_t>(dest)).written;
 }
@@ -49,7 +47,7 @@ void* Rsxr_HookExport(HMODULE m, const char* name, void* hook) {
         }
 
         std::memcpy(t, kTeb, sizeof(kTeb));
-        // The trampoline memory is already executable and writable, so the jump back to f+6 is stored directly.
+        // The trampoline is already executable and writable, so the jump back to f+6 is stored directly.
         Rsxr_EncodeBranch(t + 6, 0xE9, reinterpret_cast<uintptr_t>(t + 6), reinterpret_cast<uintptr_t>(f + 6));
         return JumpTo(f, 6, hook) ? t : nullptr;
     }

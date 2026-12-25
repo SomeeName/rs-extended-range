@@ -15,7 +15,7 @@ TEST(overlaycmd_parses_every_verb) {
     CHECK(RsxrCmd_Parse("o tab neck", &c) && c.kind == RsxrCmdKind::Tab && c.key == "neck");
     CHECK(RsxrCmd_Parse("o set neck.string7_v 0.5", &c) && c.kind == RsxrCmdKind::Set && c.key == "neck.string7_v" &&
           c.value == "0.5");
-    // The value is the rest of the line (vec3 with blanks, paths with spaces).
+    // The value is the rest of the line, so a vec3 has blanks and a path may have spaces.
     CHECK(RsxrCmd_Parse("o set peg7_offset 0, 0.5, 1 ", &c) && c.key == "peg7_offset" && c.value == "0, 0.5, 1");
     CHECK(RsxrCmd_Parse("o set custom_path D:\\my dumps\\rs", &c) && c.value == "D:\\my dumps\\rs");
 }
@@ -35,6 +35,21 @@ TEST(overlaycmd_rejects_everything_else) {
     CHECK(!RsxrCmd_Parse("o tab a b", &c));
     CHECK(!RsxrCmd_Parse("o set", &c));
     CHECK(!RsxrCmd_Parse("o set neck.string7_v", &c));
+}
+
+TEST(overlaycmd_refuses_while_nothing_runs_the_commands) {
+    RsxrCmd c;
+
+    while (RsxrCmd_Pop(&c)) {
+    }
+    CHECK(RsxrCmd_Post("o show"));
+    RsxrCmd_Refuse("test");
+    CHECK(!RsxrCmd_Pop(&c));  // the waiting one is gone
+    CHECK(!RsxrCmd_Post("o show"));
+    CHECK(!RsxrCmd_Pop(&c));
+    RsxrCmd_Refuse(nullptr);
+    CHECK(RsxrCmd_Post("o hide"));
+    CHECK(RsxrCmd_Pop(&c) && c.kind == RsxrCmdKind::Hide);
 }
 
 TEST(overlaycmd_queue_is_fifo_and_bounded) {

@@ -6,9 +6,8 @@
 #include <cstring>
 #include <excpt.h>
 
-// SEH-guarded game-memory helpers shared by the native strings, frets, pegs and headstock model. Layouts (Gamebryo
-// objects of the September 2022 exe): NiObjectNET +0x10 name (fixed string = char*); GetRTTI is vtbl+8 (NiRTTI: +0
-// name, +4 base).
+// SEH-guarded game memory helpers for the native strings, frets, pegs and headstock. Gamebryo layout of the
+// September 2022 exe: NiObjectNET +0x10 is the name as char*, GetRTTI is vtbl+8, NiRTTI +0 is the name, +4 the base.
 
 extern "C" {
 __declspec(dllexport) uintptr_t g_rsxr_fn_world = 0;
@@ -19,10 +18,10 @@ namespace {
 constexpr uint32_t kName = 0x10;
 // Offsets read by Rnd_FindStringBaseShape 0x5996C4..0x5996EE.
 constexpr uint32_t kWorldReady = 0x10C;  // world: the lookup bails out while this is zero
-constexpr uint32_t kEntityFlags = 0xD8;  // entity: bit 0 set -> root node is stored at kEntityRoot
-constexpr uint32_t kEntityRoot = 0xDC;   // entity: root scene node (valid when kEntityFlags bit 0 is set)
+constexpr uint32_t kEntityFlags = 0xD8;  // entity: bit 0 set means the root node is at kEntityRoot
+constexpr uint32_t kEntityRoot = 0xDC;   // entity: root scene node, valid when bit 0 of kEntityFlags is set
 
-// ---- SEH-guarded memory access and game calls (no C++ objects in these frames) ----
+// ---- SEH-guarded memory access and game calls, no C++ objects in these frames ----
 
 const uint8_t* Rtti(const void* obj) {
     if (!obj) {
@@ -57,7 +56,7 @@ uint8_t* CallRoot(uint8_t* entity, uint8_t* world) {
     }
 
     __try {
-        using Fn = uint8_t*(__fastcall*)(uint8_t*, void*, uint8_t*);  // ECX = entity, (world) ret 4
+        using Fn = uint8_t*(__fastcall*)(uint8_t*, void*, uint8_t*);  // ECX = entity, world on the stack, ret 4
 
         return reinterpret_cast<Fn>(g_rsxr_fn_root)(entity, nullptr, world);
     } __except (Rsxr_FaultFilter(GetExceptionCode())) {

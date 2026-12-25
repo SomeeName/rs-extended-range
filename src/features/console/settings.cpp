@@ -1,4 +1,4 @@
-// The console's setting: [window] console_quickedit_off (overlay and template).
+// The console setting [window] console_quickedit_off.
 #include "platform/settings.h"
 #include "features/console/console.h"
 #include <iterator>

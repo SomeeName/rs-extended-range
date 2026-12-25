@@ -1,4 +1,4 @@
-// Extended bass logic (bass.h): values in, values out.
+// Extended bass logic.
 #include "features/bass/bass.h"
 
 #include <algorithm>
@@ -41,7 +41,7 @@ void SetupPlayer(Players& t, const void* det, int instrument, uint32_t strings, 
 
     for (Setup& s : t.p) {
         if (s.det && ms - s.ms > kRoundMs) {
-            s = Setup{};  // an earlier song
+            s = Setup{};  // from an earlier song
         }
     }
 
@@ -111,7 +111,7 @@ bool AnyGuitar(const Players& t) {
 }
 
 bool HoldBend(BendHold& h, const void* note, bool ok, float* semis, float now) {
-    if (h.note != note || (h.valid && now < h.time)) {  // a new note, or the clock went back (restart)
+    if (h.note != note || (h.valid && now < h.time)) {  // a new note, or the clock went back on a restart
         h = BendHold{};
         h.note = note;
     }
@@ -119,8 +119,8 @@ bool HoldBend(BendHold& h, const void* note, bool ok, float* semis, float now) {
     ++h.reads;
     h.time = now;
 
-    if (!(ok && *semis >= 0.0f)) {  // no pitch this frame: keep the held bend
-        h.lowSince = -1.0f;         // a missing reading cannot establish a sustained release
+    if (!(ok && *semis >= 0.0f)) {  // no pitch this frame, keep the held bend
+        h.lowSince = -1.0f;         // a missing reading can't start a release
         if (!h.valid) {
             return ok;
         }
@@ -134,7 +134,7 @@ bool HoldBend(BendHold& h, const void* note, bool ok, float* semis, float now) {
 
     h.gapSince = -1.0f;
 
-    if (h.valid && *semis < h.semis - kBendDrop) {  // well below the held bend: a dropout until it lasts
+    if (h.valid && *semis < h.semis - kBendDrop) {  // well below the held bend, a dropout until it lasts
         h.lowSince = h.lowSince < 0.0f ? now : h.lowSince;
 
         if (now - h.lowSince < kBendReleaseSec) {

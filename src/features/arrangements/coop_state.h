@@ -2,14 +2,14 @@
 #include "features/arrangements/menu.h"
 
 namespace rsxrarr {
-// One window per co-op list page; each slot owns the builder's spare focus lists across page changes.
+// One window per co-op list page. Each slot owns the builder's spare focus lists across page changes.
 struct PageState {
     uint32_t page = 0;
-    uint32_t offset = 0;  // records above the first shown entry
+    uint32_t offset = 0;
     uint32_t spareFocus[rsxrmenu::kFocusListDwords] = {};
 
     void Reset(uint32_t nextPage) {
-        // Keep both spare vectors: the next page's builder clears and refills them with the game's allocator.
+        // Keep both spare vectors, the next builder refills them with the game's allocator.
         page = nextPage;
         offset = 0;
     }
@@ -43,7 +43,7 @@ struct PageStates {
             }
         }
 
-        return nullptr;  // both players are live: never evict either one's window
+        return nullptr;  // both players are live, never evict either window
     }
 
     void Retire(uint32_t page) {

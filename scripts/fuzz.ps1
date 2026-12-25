@@ -25,7 +25,7 @@ if (-not $NoBuild) {
     if ($LASTEXITCODE) { throw 'fuzz build failed' }
 }
 
-# The ASan runtime DLL of the same toolset (clang_rt.asan_dynamic-i386.dll).
+# The ASan runtime DLL (clang_rt.asan_dynamic-i386.dll) of the newest installed MSVC, whatever -Toolset says.
 $vc = Split-Path (Split-Path (Split-Path (Split-Path $MSBuild)))
 $tools = Get-ChildItem (Join-Path $vc 'VC\Tools\MSVC') | Sort-Object Name | Select-Object -Last 1
 $env:PATH = (Join-Path $tools.FullName 'bin\Hostx64\x86') + ';' + $env:PATH

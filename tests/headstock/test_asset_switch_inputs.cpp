@@ -1,3 +1,4 @@
+#include "asset_state.h"
 #include "features/headstock/assetload.h"
 #include "platform/log.h"
 #include "test.h"
@@ -48,8 +49,10 @@ void InputConfigure(const std::string& text) {
 }
 }  // namespace
 
-// The removed switches no longer turn the mod's headstock off; the log says so.
+// The removed switches no longer turn the mod's headstock off. The log says so.
 TEST(asset_inputs_removed_switches_are_ignored) {
+    const rsxrtest::AssetState state;
+
     for (const char* key : {"headstocks", "headstock7", "follow_rsmods_headstock"}) {
         InputConfigure("[assets]\r\n" + std::string(key) + "=0\r\n");
         CHECK_EQ(g_rsxr_asset_on, uintptr_t(1));
@@ -57,8 +60,8 @@ TEST(asset_inputs_removed_switches_are_ignored) {
     }
 }
 
-// RSMods.ini: [Toggle Switches] Headstock = on (any case) is RSMods' Remove Headstock option, RemoveHeadstockWhen
-// (default song) when it applies.
+// RSMods.ini [Toggle Switches] Headstock = on, in any case, is RSMods' Remove Headstock option. RemoveHeadstockWhen
+// says when it applies, by default per song.
 TEST(asset_inputs_rsmods_remove_headstock) {
     const auto mode = [](const std::string& text) {
         const auto p = InputIni(text);

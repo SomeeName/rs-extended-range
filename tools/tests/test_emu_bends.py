@@ -1,4 +1,4 @@
-"""Bend stubs for string 6 (BD1-BD4, N18/N19/N20) and the 7th string ghost (N21) without a shown S7."""
+"""Bend hooks for strings 6 and 7 (BD1-BD4, N18/N19/N20) and the 7th string ghost (N21) without a shown S7."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ from game_requirements import requires_emu
 pytestmark = requires_emu
 
 
-# ---- BD1-BD4: perStringMode (bend direction) guards, string 6 -> string 0's mode ----
+# ---- BD1-BD4: perStringMode (bend direction) guards, strings 6 and 7 -> string 0's mode ----
 
 BEND_MEM = DATA + 0x48000
 PSM = [1, 1, 1, 0, 0, 0]  # perStringMode of the menu snapshot guitar (strings 0-2 rotated)
@@ -43,7 +43,7 @@ def bend_setup(emu: Emu):
     info = bytearray(0x40)
     for s, m in enumerate(PSM):
         struct.pack_into("<I", info, 0x20 + 4 * s, m)
-    struct.pack_into("<I", info, 0x20 + 4 * 6, 0x7777)  # what an unguarded index 6 would read
+    struct.pack_into("<2I", info, 0x20 + 4 * 6, 0x7777, 0x7777)  # what an unguarded index 6 or 7 would read
     guitar = bytearray(0x40)
     struct.pack_into("<I", guitar, 0x24, BEND_MEM + 0x100)
     session = bytearray(0x400)
@@ -77,7 +77,7 @@ def run_bend(emu: Emu, sid: str, string: int, until: int):
     return emu.regs(*ALL_REGS)
 
 
-@pytest.mark.parametrize("string", range(7))
+@pytest.mark.parametrize("string", range(8))
 @pytest.mark.parametrize("sid", ["BD2", "BD3", "BD4"])
 def test_bd_bend_mode(emus, sid, string):
     _, _, join, mode = BEND_SITES[sid]

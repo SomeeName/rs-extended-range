@@ -41,24 +41,6 @@
     ],
     "source": "7f80b7b"
   },
-  "Rsxr_Stub_R6": {
-    "hex": "81 f9 c8 01 00 00 74 0c 03 c7 d9 44 01 40 ff 25 0c b4 16 5e 03 c7 d9 40 40 dc c0 d8 a0 8c 00 00 00 ff 25 0c b4 16 5e",
-    "fixups": [
-      {
-        "offset": 16,
-        "symbol": "g_rsxr_resume_R6",
-        "addend": 0,
-        "relative": false
-      },
-      {
-        "offset": 35,
-        "symbol": "g_rsxr_resume_R6",
-        "addend": 0,
-        "relative": false
-      }
-    ],
-    "source": "7f80b7b"
-  },
   "Rsxr_Stub_W": {
     "hex": "83 3d 30 b7 16 5e 00 74 20 83 3d 2c b7 16 5e 00 74 17 60 56 e8 67 c4 ff ff 83 c4 04 61 d8 1d 6c 68 14 5e ff 25 cc bc 16 5e d8 1d 70 68 14 5e ff 25 cc bc 16 5e",
     "fixups": [

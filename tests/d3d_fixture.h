@@ -7,8 +7,8 @@
 #include <d3d9.h>
 #include <vector>
 
-// Real D3D9 devices for test_d3d_*.cpp / test_gpu.cpp: a hidden window, windowed HAL with software vertex
-// processing (REF if HAL fails). FPU_PRESERVE keeps the process's x87 precision for the other tests.
+// Real D3D9 devices on a hidden window, windowed HAL with software vertex processing, or REF if HAL fails.
+// FPU_PRESERVE keeps the process's x87 precision for the other tests.
 namespace rsxrd3d {
 inline HWND Window() {
     static HWND w = [] {
@@ -82,7 +82,7 @@ struct Device {
     explicit operator bool() const { return dev != nullptr; }
 };
 
-// true: go on; false: the test is skipped (counted as skipped, not as a pass).
+// Returns false when the test is skipped, which is counted as skipped and not as a pass.
 inline bool Have(const Device& d) {
     if (d) {
         return true;
@@ -93,7 +93,7 @@ inline bool Have(const Device& d) {
     return false;
 }
 
-// A texture with `lv`'s level sizes; MANAGED/SYSTEMMEM levels filled from lv (32-bit formats).
+// A texture with `lv`'s level sizes. MANAGED and SYSTEMMEM levels are filled from lv, 32-bit formats only.
 inline IDirect3DTexture9* MakeTex(IDirect3DDevice9* dev, const std::vector<RsxrImage>& lv,
                                   D3DFORMAT fmt = D3DFMT_X8R8G8B8, D3DPOOL pool = D3DPOOL_MANAGED) {
     IDirect3DTexture9* t = nullptr;
@@ -122,7 +122,7 @@ inline IDirect3DTexture9* MakeTex(IDirect3DDevice9* dev, const std::vector<RsxrI
     return t;
 }
 
-// All levels of a 32-bit texture (empty on failure).
+// All levels of a 32-bit texture, empty on failure.
 inline std::vector<RsxrImage> ReadTex(IDirect3DTexture9* t) {
     std::vector<RsxrImage> v;
 

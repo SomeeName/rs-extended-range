@@ -1,5 +1,5 @@
-// rsxrreq: the capacity-sized target and pair arrays of the detection request (RQT1, RQT2, RQP) and the Lua binding
-// (LUT), and the frame offsets RQF and LUF reserve.
+// The capacity-sized target and pair arrays of the detection request (RQT1, RQT2, RQP), the Lua binding (LUT) and
+// the frame offsets RQF and LUF reserve.
 #include "features/nslot/request.h"
 #include "test.h"
 #include <cstring>

@@ -67,12 +67,12 @@ TEST(extblock_rules_against_the_song) {
     e[32] = 7;  // STRS column string 7 for a 7-string block
     CHECK(P(e, &b) == Status::Invalid);
     e = Ex();
-    e[4] = 2;  // version 2
+    e[4] = 2;
     CHECK(P(e, &b) == Status::Unsupported);
     e = Ex();
     e[28] = 1;  // instrument 1 (bass) with 7 strings
     CHECK(P(e, &b) == Status::Invalid);
-    e[28] = 2;  // an unknown instrument
+    e[28] = 2;
     CHECK(P(e, &b) == Status::Unsupported);
 }
 
@@ -92,40 +92,58 @@ TEST(extblock_bass_marks_the_arrangement) {
     CHECK(P(e, &b, 0, 0, 6) == Status::Invalid);
     e[29] = 7;
     CHECK(P(e, &b, 0, 0, 6) == Status::Invalid);
-    CHECK(P(bass, &b, 0, 0, 7) == Status::Invalid);  // seven tuning entries
+    CHECK(P(bass, &b, 0, 0, 7) == Status::Invalid);
     e = bass;
-    e[30] = 1;  // a column
+    e[30] = 1;
     CHECK(P(e, &b, 0, 0, 6) == Status::Invalid);
+}
+
+// A bass has no extra columns, so chord sections in its block are an error whatever their size (#186).
+TEST(extblock_bass_refuses_chord_sections) {
+    const std::vector<uint8_t> bass = {'R', 'S', 'X', 'R', 1, 0, 16, 0, 48, 0, 0, 0, 2, 0, 0, 0,
+                                       'S', 'T', 'R', 'S', 1, 0, 1,  0, 4,  0, 0, 0, 1, 5, 0, 0,
+                                       'P', 'A', 'D', '0', 1, 0, 0,  0, 4,  0, 0, 0, 0, 0, 0, 0};
+    Block b;
+
+    CHECK(P(bass, &b, 0, 0, 6) == Status::Ok);
+
+    for (const char* id : {"CHDT", "CHNT"}) {
+        auto e = bass;
+
+        std::memcpy(e.data() + 32, id, 4);
+        e[32 + 6] = id[3] == 'T' && id[2] == 'D' ? 1 : 0;  // CHDT is critical
+        CHECK(P(e, &b, 0, 0, 6) == Status::Invalid);
+    }
 }
 
 TEST(extblock_unknown_sections) {
     Block b;
     auto e = Ex();
 
-    // CHNT -> ZZZZ, not critical: skipped (no extended techniques)
+    // Renamed to ZZZZ, CHNT becomes an unknown non-critical section and is skipped.
     std::memcpy(e.data() + 53, "ZZZZ", 4);
     CHECK(P(e, &b) == Status::Ok && b.skipped == 1 && !b.hasChordNotes);
-    e[53 + 6] = 1;  // critical
+    e[53 + 6] = 1;
     CHECK(P(e, &b) == Status::Unsupported);
     e = Ex();
     e[37] = 2;  // CHDT v2 (critical): unsupported
     CHECK(P(e, &b) == Status::Unsupported);
     e = Ex();
-    std::memcpy(e.data() + 16, "CHDT", 4);  // first section is not STRS
+    std::memcpy(e.data() + 16, "CHDT", 4);
     CHECK(P(e, &b) == Status::Invalid);
     e = Ex();
-    Put(e, 12, uint32_t(4));  // section count past the end
+    Put(e, 12, uint32_t(4));
     CHECK(P(e, &b) == Status::Invalid);
 }
 
 TEST(extblock_extended_strings_keep_chord_notes) {
     Block b;
 
-    CHECK(P(Ex(), &b) == Status::Ok);             // template 0 plays string 6, ChordNotes 0 has sustain (0x2000) there
-    CHECK(b.NeedsChordNotes(0, 0, 0x80000002));   // a played extended string, plain chord
-    CHECK(b.NeedsChordNotes(0, -1, 0x80000000));  // the same without a ChordNotes record
+    CHECK(P(Ex(), &b) == Status::Ok);            // template 0 plays string 6, ChordNotes 0 has sustain (0x2000) there
+    CHECK(b.NeedsChordNotes(0, 0, 0x80000002));  // a played extended string, plain chord
+    CHECK(b.NeedsChordNotes(0, -1, 0x80000000));
     CHECK(!b.NeedsChordNotes(1, 0, 0x80000002));  // template 1 leaves string 6 open
     CHECK(b.NeedsChordNotes(0, 0, 0x8));          // bit 8: the sustain technique keeps it
     CHECK(!b.NeedsChordNotes(0, -1, 0x8));        // bit 8 and no techniques
-    CHECK(!b.NeedsChordNotes(5, 0, 0));           // template out of range
+    CHECK(!b.NeedsChordNotes(5, 0, 0));
 }

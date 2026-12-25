@@ -142,15 +142,21 @@ TEST(review_extension_store_cap_refresh_eviction_and_shared_lifetime) {
 }
 
 TEST(review_publication_lowest_invalid_width_falls_back_without_extra_reads) {
-    const int16_t t[8] = {0, 0, 0, 0, 0, 0, -100, -100};
+    constexpr size_t kPage = 4096;
+    auto* const pages = static_cast<uint8_t*>(
+        rsxrtest::Must(VirtualAlloc(nullptr, 2 * kPage, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE), "VirtualAlloc"));
+    DWORD old = 0;
+
+    // The tunings end where the readable page ends, so reading one value too many crashes.
+    CHECK(VirtualProtect(pages + kPage, kPage, PAGE_NOACCESS, &old));
+    const auto* const end = reinterpret_cast<const int16_t*>(pages + kPage);
 
     for (unsigned n : {0u, 9u, (std::numeric_limits<unsigned>::max)()}) {
-        CHECK_EQ(rsxrpubstate::Lowest(t, n, false), 40);
+        CHECK_EQ(rsxrpubstate::Lowest(end - 6, n), 40);
     }
 
-    for (unsigned n : {0u, 5u, 8u, (std::numeric_limits<unsigned>::max)()}) {
-        CHECK_EQ(rsxrpubstate::Lowest(t, n, true), 28);
-    }
+    CHECK_EQ(rsxrpubstate::Lowest(end - 8, 8), 30);
+    VirtualFree(pages, 0, MEM_RELEASE);
 }
 
 TEST(review_tuning_names_positive_eight_family_and_suffix_first_match) {
@@ -165,8 +171,8 @@ TEST(review_tuning_names_positive_eight_family_and_suffix_first_match) {
 }
 
 namespace {
-// Keep the null-input contract probe in-process without letting the access violation kill the suite. It catches
-// access violations only, not the Rsxr_FaultFilter set, because that is the one fault the probe expects.
+// The null-input probe runs in-process without letting the access violation kill the suite. It catches access
+// violations only, because that is the one fault the probe expects.
 bool Name7NullReturnsUnknown() {
     __try {
         return rsxrtn::Name7(nullptr) == nullptr;

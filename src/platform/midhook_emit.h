@@ -6,7 +6,6 @@
 #include <initializer_list>
 
 namespace RsxrMidEmit {
-// The size of the entry every mid-hook starts with (Entry below).
 constexpr size_t kEntrySize = 15;
 
 inline void Dword(uint8_t* p, uint32_t v) {
@@ -15,7 +14,7 @@ inline void Dword(uint8_t* p, uint32_t v) {
     }
 }
 
-// The thunk of a builder's mode argument (0 full, 1 light, 2 sse: RsxrMid::Mode); nullptr for any other value.
+// The thunk for a builder's mode (RsxrMid::Mode), nullptr for any other value.
 inline void (*ThunkFor(int mode))() {
     return mode == 0 ? &RsxrMid_Thunk : mode == 1 ? &RsxrMid_ThunkLight : mode == 2 ? &RsxrMid_ThunkSse : nullptr;
 }
@@ -77,7 +76,6 @@ struct Writer {
         Dword(uint32_t(delta));
     }
 
-    // push dword [esp + disp]
     void PushStackDword(uint32_t disp) {
         if (disp <= 127) {
             Bytes({0xff, 0x74, 0x24, uint8_t(disp)});
@@ -88,13 +86,12 @@ struct Writer {
         Dword(disp);
     }
 
-    // call / jmp rel32 (op E8 / E9)
     void Rel32(uint8_t op, uintptr_t target) {
         Bytes({op});
         Dword(uint32_t(target - (Here() + 4)));
     }
 
-    // push next; push callback; jmp thunk: the callback runs with `jump` = the byte after the 15-byte entry.
+    // push next, push callback, jmp thunk. The callback runs with `jump` set to the byte after the entry.
     void Callback(uintptr_t callback, void (*thunk)()) {
         if (callback && Room(kEntrySize)) {
             RsxrMidEmit::Entry(out + n, Here(), Here() + kEntrySize, callback, thunk);

@@ -13,7 +13,7 @@
     The build fails first when a source file is not formatted (scripts\format.ps1 -Check; fix with
     scripts\format.ps1) or breaks a layout rule (tools\check_layout.py, docs/agents/code-structure.md).
     -SkipFormatCheck skips both gates.
-    Last, MSVC static analysis (/analyze, analyze.props) compiles both projects into obj\analyze and
+    Last, MSVC static analysis (/analyze, analyze.props) compiles rsxr_core, rsxr and the tests into obj\analyze and
     tools\check_analyze.py compares the findings with tools\analyze_baseline.json. About 2 minutes from clean,
     seconds when little changed.
       .\build.ps1 -Fuzz          afterwards: the parser fuzz targets, 30 s each (scripts\fuzz.ps1; libFuzzer + ASan,

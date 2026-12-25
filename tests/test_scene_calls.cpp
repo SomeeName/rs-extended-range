@@ -7,7 +7,7 @@
 
 TEST(scene_show_passes_entity_and_cdecl_visibility) {
     rsxrtest::Restore show(g_rsxr_fn_show);
-    // Synthetic callee: record the cdecl argument through EAX, then return without popping it.
+    // Synthetic callee that records the cdecl argument through EAX and returns without popping it.
     rsxrtest::Executable code{0x8B, 0x4C, 0x24, 0x04, 0x89, 0x08, 0xC3};
     uint32_t entity = 0;
 
@@ -21,7 +21,7 @@ TEST(scene_show_passes_entity_and_cdecl_visibility) {
 
 TEST(scene_fade_passes_manager_duration_and_constants_with_callee_cleanup) {
     rsxrtest::Restore manager(g_rsxr_fade_mgr);
-    // Synthetic callee: record four stack arguments through EAX and pop sixteen bytes.
+    // Synthetic callee that records four stack arguments through EAX and pops sixteen bytes.
     rsxrtest::Executable code{0x8B, 0x54, 0x24, 0x04, 0x89, 0x10, 0x8B, 0x54, 0x24, 0x08, 0x89, 0x50, 0x04, 0x8B, 0x54,
                               0x24, 0x0C, 0x89, 0x50, 0x08, 0x8B, 0x54, 0x24, 0x10, 0x89, 0x50, 0x0C, 0xC2, 0x10, 0x00};
     uint32_t entity[4] = {};

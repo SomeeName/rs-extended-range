@@ -25,9 +25,9 @@ from unicorn.x86_const import (
 
 import gen_colournative as cm
 from rsxrlib.pe import load_text
-from emu_common import exe_sections, run_checked
-from emu_harness import install_teb
-from game_requirements import requires_exe
+from emu_common import dll_image, exe_sections, load_dll, run_checked
+from emu_harness import CODE, install_teb
+from game_requirements import requires_exe, requires_exe_and_dll
 
 pytestmark = requires_exe
 
@@ -147,8 +147,6 @@ def test_named_colour_dispatch_matches_stock(mode):
 # ---- fixed UV readers: 79BB70 (EAX=player, EDX=out, stack flag), 7A8590 (CL=string, EAX=player, ESI=out) ----
 @pytest.mark.parametrize("mode", [0, 1])
 def test_uv_readers_match_stock(mode):
-    for native_regs in ():
-        pass
     for flag in (0, 1):
         res = []
         for native in (False, True):
@@ -214,32 +212,41 @@ def test_fill_state_colors_matches_stock_and_stays_six_wide(count):
 
 
 # ---- writers: FillStateUV 518B50 / FillStateIndex 518C70, ranged + equal-range branches ----
-def run_fill_uv(native, fn, mode, state, lo, hi, publish):
+PUBLISHERS = {"CMUV": (0x518BC0, 7), "CMIX": (0x518CA4, 5)}  # site -> address, length
+
+
+def hook_callback(sid: str) -> int:
+    """The callback of a mid-hook row (RsxrHook, platform/hooktable.h) in the DLL. The colour callbacks have no export."""
+    base, size, blobs, _ = dll_image()
+    image = bytearray(size)
+    for address, data in blobs:
+        image[address - base : address - base + len(data)] = data
+    name = base + image.index(b"\0" + sid.encode() + b"\0") + 1
+    # id, then stub, resume and target, which such a row leaves empty, then the callback
+    row = struct.pack("<4I", name, 0, 0, 0)
+    assert image.count(row) == 1, sid
+    return struct.unpack_from("<I", image, image.index(row) + len(row))[0]
+
+
+def install_publishers(uc):
+    """CMUV and CMIX, written the way the DLL writes them."""
+    exports = load_dll(uc)
+    uc.mem_map(CODE, 0x1000, UC_PROT_ALL)
+    for i, (sid, (va, length)) in enumerate(PUBLISHERS.items()):
+        entry = CODE + i * 0x100
+        args = (0x100, va, va, length, entry, hook_callback(sid))
+        call(uc, exports["RsxrMid_Build"], args=(entry, *args))
+        assert uc.reg_read(UC_X86_REG_EAX), sid
+        uc.mem_write(va, b"\xe9" + struct.pack("<i", entry - (va + 5)))
+
+
+def run_fill_uv(native, fn, mode, state, lo, hi):
     uc, width = machine(native)
     uv = UV_NEW if native else UV_OLD
     for i in range(2 * 28 * width):
         uc.mem_write(MGR + uv + 4 * i, b"\0\0\0\0")
-    if native and publish:  # CMUV / CMIX: the DLL's integer callbacks (features/colours/hooks.cpp)
-
-        def cb(uc_, addr, size, _):
-            eax = uc_.reg_read(UC_X86_REG_EAX)
-            ebp = uc_.reg_read(UC_X86_REG_EBP)
-            ecx = uc_.reg_read(UC_X86_REG_ECX)
-            if addr == 0x518BC0:
-                bits = bytes(uc_.mem_read(ebp + 0x14, 4))
-                for s in (0, 6, 7):
-                    uc_.mem_write(ecx + UV_NEW + 4 * (eax + s), bits)
-                uc_.reg_write(UC_X86_REG_EIP, 0x518BC7)
-            else:  # 518CA4: EAX = EDX*8
-                edx = uc_.reg_read(UC_X86_REG_EDX)
-                bits = bytes(uc_.mem_read(ebp + 0xC, 4))
-                uc_.reg_write(UC_X86_REG_EAX, edx * 8)
-                for s in (6, 7):
-                    uc_.mem_write(ecx + UV_NEW + 4 * (edx * 8 + s), bits)
-                uc_.reg_write(UC_X86_REG_EIP, 0x518CA9)
-
-        uc.hook_add(UC_HOOK_CODE, cb, begin=0x518BC0, end=0x518BC0)
-        uc.hook_add(UC_HOOK_CODE, cb, begin=0x518CA4, end=0x518CA4)
+    if native:
+        install_publishers(uc)
     if fn == 0x518B50:  # ecx = mgr, edx/eax = range, stack mgr, mode, state, int denominator
         call(uc, fn, {UC_X86_REG_EDX: lo, UC_X86_REG_EAX: hi}, (MGR, mode, state, 5))
     else:  # 518C70: stack mgr, mode, ranged: state = range lo
@@ -252,20 +259,22 @@ def run_fill_uv(native, fn, mode, state, lo, hi, publish):
     ]
 
 
+@requires_exe_and_dll
 @pytest.mark.parametrize("fn", [0x518B50, 0x518C70])
 @pytest.mark.parametrize("lo,hi", [(2, 2), (0, 6), (1, 9), (3, 3)])
 def test_fill_uv_and_index_match_stock(fn, lo, hi):
+    state = 14 if fn == 0x518C70 else 3  # neither is a band state, so the extra strings repeat string 0
     for mode in (0, 1):
-        old = run_fill_uv(False, fn, mode, 14 if fn == 0x518C70 else 3, lo, hi, False)
-        new = run_fill_uv(True, fn, mode, 14 if fn == 0x518C70 else 3, lo, hi, True)
+        old = run_fill_uv(False, fn, mode, state, lo, hi)
+        new = run_fill_uv(True, fn, mode, state, lo, hi)
         stock_cols = [new[i] for i in range(len(new)) if i % 8 < 6]
         assert stock_cols == old
-        if lo == hi:  # scalar states repeat the value into the two extras
-            for i in range(0, len(new), 8):
-                if new[i] != b"\0\0\0\0":
-                    assert new[i + 6] == new[i + 7] == new[i] or new[i + 6] == new[i + 7]
+        rows = [new[i : i + 8] for i in range(0, len(new), 8)]
+        if lo == hi:
+            assert any(rows[mode * 28 + state][0])
+            assert all(row[6] == row[7] == row[0] for row in rows)
         else:
-            assert all(new[i] == b"\0\0\0\0" for i in range(len(new)) if i % 8 >= 6)
+            assert not any(any(value) for row in rows for value in row[6:])
 
 
 def test_every_port_is_inside_the_documented_functions_and_same_length():

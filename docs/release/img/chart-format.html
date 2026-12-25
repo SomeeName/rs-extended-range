@@ -104,10 +104,10 @@
         N-wide chord arrays, N tuning entries and zero padding.</small></div>
       <div class="arrow" aria-hidden="true">&rarr;</div>
       <div class="box new"><b>Package builder</b><small>Matching manifest/HSAN entries with
-        <span class="mono">ExtendedRange</span>; plain archive with <span class="mono">PSXR</span> magic.</small></div>
+        <span class="mono">ExtendedRange</span>; a <span class="mono">PSXR</span> package or a shared one.</small></div>
       <div class="arrow" aria-hidden="true">&rarr;</div>
       <div class="box mod"><b>Game + RS Extended Range</b><small>Translates native data at load.
-        Without a compatible mod, the package is not listed.</small></div>
+        Without a compatible mod, the extended arrangements are not listed.</small></div>
     </div>
   </div></div>
 
@@ -134,7 +134,7 @@
 
   <div class="step"><div class="num">3</div><div class="card">
     <h2>Package and chart container</h2>
-    <p class="lead">If any arrangement is extended: PSXR magic and &lt;name&gt;_rsxr_p.psarc.</p>
+    <p class="lead">Native packages have PSXR magic and are named &lt;name&gt;_rsxr_p.psarc. A shared package for players with and without the mod is described in the native format.</p>
     <div class="row">
       <div class="box new"><b>PSXR package</b><small>Plain, unencrypted PSARC</small></div>
       <div class="arrow" aria-hidden="true">&rarr;</div>

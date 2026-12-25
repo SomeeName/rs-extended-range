@@ -1,6 +1,14 @@
 # 26 tone slots: implementation notes
 
 2026-11-17. September 2022 Steam build, image base `0x400000`, PE checksum `0x00B13D7C`.
+
+> [!IMPORTANT]
+> These notes are in the order they were written, and later sections replace earlier ones. Since December 2026 no native
+> package and no `RsxrToneSlots` marker is needed. A manifest that names a tone in E to Z is enough
+> ([Any chart, and the stock game without the mod](#any-chart-and-the-stock-game-without-the-mod)). The tone slots have
+> also run in the game on both builds since then ([Learn & Play](../architecture/learn-and-play.md#what-is-not-verified-yet)).
+> The notes below that say "not executed" are from November 2026.
+
 No game installation or in-game test was performed. Builds, uv and pytest were not run, as requested by the brief.
 Milestone 2 used direct clang-format and standard-library static checks; the caller must run all normal gates.
 
@@ -308,12 +316,11 @@ Builds, uv, pytest, MkDocs and in-game tests were not run; the brief delegates t
 The brief forbids build, uv and pytest; native/emulator tests are added for the caller to run.
 
 - **CONFIRMED (static, `0x64BB4C`, `0x649D12`, `0x649E60`, `0x64AB64`):** the row-builder wrap passes the
-  current Attributes object to `PlanSlots`. Only the internal native manifest marker `RsxrToneSlots=26` plus
-  a nonempty E..Z field enables its 27-slot loop. There is no dependence on the last gameplay session. The two
+  current Attributes object to `PlanSlots`. A nonempty E..Z field enables its 27-slot loop. There is no dependence on the last gameplay session. The two
   name reads use mod-owned, stable `0x18`-byte game-string views for Base/A..Z and `Tone_Base`/`Tone_A`..`Tone_Z`.
   All five original stack strings in each table and their destructors remain untouched. The stock builder skips
   empty names and creates every row, mapping, button ID, SortOrder and focus-vector entry itself. Nested builder
-  calls restore the outer mask; unmarked and marked-without-extras arrangements replay the stock instructions.
+  calls restore the outer mask; arrangements without extra tones replay the stock instructions.
 - **CONFIRMED (static movie inspection; `0x6498D0` identifies the movie):** the user's extracted
   `las_songoptionstoneplan.gfx` has SHA256
   `46761d713d3dcdcd090fea5b56ed863b6f5c596398d125fad3c3e3b7f3ed2d03`.
@@ -394,7 +401,7 @@ The full patterns and exact displaced bytes are also in `sites.json`; references
 | `ToneSetup` | `0x7DF1CF` | `call` | `E8 DC AB D7 FF 84 C0 74 0B C6 44 24 13 01 EB 09` | `E8 DC AB D7 FF` |
 | `ToneSeek` | `0x7DF485` | `call` | `E8 26 A9 D7 FF 84 C0 74 0F C6 44 24 13 01 EB 0D` | `E8 26 A9 D7 FF` |
 | `ToneResume` | `0x7ECAB7` | `call` | `E8 F4 D2 D6 FF 84 C0 74 0B C6 44 24 13 01 EB 09` | `E8 F4 D2 D6 FF` |
-| `ToneOverride` | `0x474BCE` | `call` | `E8 DD 51 0E 00 84 C0 74 0B C6 44 24 13 01 EB 09` | `E8 DD 51 0E 00` |
+| `ToneOverride` | `0x474BCE` | `call` | longer now, starts 101 bytes before the site (`sites.json`) | `E8 DD 51 0E 00` |
 | `ToneRefresh` | `0x7DF400` | `jmp` | `55 8B EC 83 E4 F8 83 EC 34 A1 ?? ?? ?? ?? 33 C4 89 44 24 30 8A 45 0C 53 8B 5D 08 56 C7 44 24 10 00 00 00 00 80 BB 44 05 00 00 01 57` | `55 8B EC 83 E4 F8` |
 | `ToneApply` | `0x465259` | `callref` | `8B 45 08 8B 40 0C 8B 40 08 8B 0D ?? ?? ?? ?? 6A 03 50 51 E8 ?? ?? ?? ??` | `E8 F2 EA 36 00` |
 | `ToneManager` | `0x465251` | `ref` | `8B 45 08 8B 40 0C 8B 40 08 8B 0D ?? ?? ?? ?? 6A 03 50 51 E8 ?? ?? ?? ??` | `2C 04 36 01` |

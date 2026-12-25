@@ -1,10 +1,9 @@
-"""[neck] native_pitch, features/pitch/pitch.h) in Unicorn on the game snapshot.
+"""The native pitch code (features/pitch/pitch.h) in Unicorn on the game snapshot.
 
-Three emulators: stock (no site written), `cur` (today's default build: every site but the P* ones,
-string 6 through S1/S3/I1) and `nat` (also the P* sites, g_rsxr_native_pitch = 1, _msize replaced by
-a stub that reports SIZE). Six-string inputs must give stock results in `nat` (ports and tails are
-equivalence-checked against the stock code); seven-string inputs must give what `cur` returns, eight
-strings what the native formula gives.
+Three emulators: stock (no site written), `cur` (every site but the P* ones, string 6 through S1/S3/I1) and `nat`,
+the closest to the shipped DLL (also the P* sites, g_rsxr_native_pitch = 1, _msize replaced by a stub that reports
+MSIZE_VAL). Six-string inputs must give stock results in `nat` (ports and tails are equivalence-checked against the
+stock code); seven-string inputs must give what `cur` returns, eight strings what the native formula gives.
 """
 
 from __future__ import annotations
@@ -26,6 +25,9 @@ from unicorn.x86_const import (
 )
 
 from emu_harness import ALL_REGS, CODE, DATA, RET_MAGIC, STACK, Emu, site_va
+from game_requirements import requires_emu
+
+pytestmark = requires_emu
 
 MSIZE_CODE = CODE + 0x1000
 MSIZE_VAL = DATA + 0xE0000
@@ -479,10 +481,9 @@ def test_matcher_set_tuning(emus3, tuning, instrument):
 
 def set_bass(emu: Emu, strings: int, det: int = 0):
     emu.uc.mem_write(emu.exports["g_rsxr_bass_strings"], struct.pack("<I", strings))
-    # rsxrbass::Players: two {det, strings, instrument, ms} setups; the song's bass player in the first.
-    emu.uc.mem_write(
-        emu.exports["g_rsxr_bass_players"], struct.pack("<4I4I", det, strings if det else 0, 2, 0, 0, 0, 0, 0)
-    )
+    # rsxrbass::Players: two {det, strings, instrument, ms, chart} setups, the song's bass player in the first.
+    strings = strings if det else 0
+    emu.uc.mem_write(emu.exports["g_rsxr_bass_players"], struct.pack("<10I", det, strings, 2, 0, strings, *[0] * 5))
 
 
 @pytest.mark.parametrize("strings", [5, 6])

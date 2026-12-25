@@ -1,6 +1,5 @@
-// The sse mid-hook mode (RsxrMid::Mode::Sse, ARCHITECTURE.md section 14 "Sse mode") on the hardware, the exact x87
-// compare helper W uses, the ADD flag helper (Context::Add32) and the relocator's FCOMP m32. Hardware references are
-// emitted machine code (Asm), no inline assembly.
+// The sse mid-hook mode on the hardware, the exact x87 compare helper W uses, Context::Add32 and the relocator's
+// FCOMP m32. Hardware references are emitted machine code, not inline assembly.
 #include "executable.h"
 #include "platform/midhook.h"
 #include "test.h"
@@ -11,13 +10,12 @@
 #include <xmmintrin.h>
 
 namespace {
-// An executable page of emitted helpers.
 struct Asm {
     rsxrtest::CodePage page;
     uint8_t* p = page.p;
     size_t n = 0;
 
-    // Appends code (and the address of `at` as a trailing disp32 / imm32); returns where it starts.
+    // Appends code plus the address of `at` as a trailing disp32 or imm32, and returns where it starts.
     uint8_t* Put(std::initializer_list<uint8_t> code, const void* at = nullptr) {
         uint8_t* start = p + n;
 
@@ -54,12 +52,12 @@ float g_a = 0, g_b = 0;
 bool g_loaded = false, g_otherEdits = true;
 unsigned g_depth = 99;
 
-// SSE math, MXCSR and every XMM register clobbered; the x87 result through LoadSt0.
+// Clobbers MXCSR and every XMM register with SSE math and returns the x87 result through LoadSt0.
 void __cdecl SseLoad(RsxrMid::Context& c) {
     g_depth = c.FpuDepth();
     g_otherEdits = c.HasSt0() || c.SetSt0(1.0) || c.PushSt0(1.0);
     g_loaded = RsxrMid::LoadSt0(c, 2.0f * g_a - g_b);
-    _mm_setcsr(0x7f00);  // round toward zero: the thunk restores the caller's MXCSR
+    _mm_setcsr(0x7f00);  // the thunk restores the caller's MXCSR
     g_clobberXmm();
 }
 
@@ -125,12 +123,11 @@ TEST(midhook_sse_loads_the_result_and_restores_sse_state) {
     reinterpret_cast<void (*)()>(code.p)();
 
     CHECK(g_loaded);
-    CHECK_EQ(g_depth, 0u);  // no FXSAVE image in sse mode: every x87 accessor fails
+    CHECK_EQ(g_depth, 0u);  // sse mode has no FXSAVE image, so every x87 accessor fails
     CHECK(!g_otherEdits);
     CHECK_EQ(loaded, 6.0f);
     CHECK_EQ(second, 1.0f);
-    // After popping the loaded value: control / status / tags, MXCSR (+24), ST0-ST6 and XMM as before the hook (the
-    // empty ST7 slot keeps the popped value's bits).
+    // After the pop, everything matches the state before the hook. The empty ST7 slot keeps the popped value's bits.
     CHECK(std::memcmp(images.before, images.after, 5) == 0);
     CHECK(std::memcmp(images.before + 24, images.after + 24, 4) == 0);
     CHECK(std::memcmp(images.before + 32, images.after + 32, 7 * 16) == 0);
@@ -171,7 +168,7 @@ TEST(midhook_add32_matches_hardware_add) {
 }
 
 namespace {
-// A hand-built FXSAVE image with one valid register: ST0 = the 80-bit value (mantissa, sign | exponent).
+// A hand-built FXSAVE image with one valid register, ST0, holding the given 80-bit value.
 struct Image {
     alignas(16) uint8_t bytes[512]{};
 
@@ -190,7 +187,7 @@ int Order(const Image& image, float rhs) {
     return c.CompareSt0(rhs);
 }
 
-// What `fcomp dword` finds on the hardware: C0 C2 C3 -> -1 / 2 / 0 / 1.
+// What `fcomp dword` finds on the hardware, mapped from C0 C2 C3 to -1, 2, 0 or 1.
 int HardwareOrder(const uint8_t* extended, float rhs) {
     const uint32_t sw = g_fcomp(extended, rhs);
     const bool c0 = sw & 0x100, c2 = sw & 0x400, c3 = sw & 0x4000;
@@ -201,12 +198,9 @@ int HardwareOrder(const uint8_t* extended, float rhs) {
 
 TEST(midhook_compare_st0_is_exact_and_matches_fcomp) {
     constexpr uint64_t k34 = 0x8800000000000000ull;  // 34.0 = 1.0001b * 2^5
-    // 34, one 64-bit ulp above / below (both round to 34.0 as a double), -34, +0, -0, infinity, a quiet NaN, the
-    // smallest denormal, an unnormal (invalid: unordered).
     constexpr uint64_t kTop = 1ull << 63;
-    // 34, one 64-bit ulp above / below (both round to 34.0 as a double), -34, +0, -0, +inf, -inf, a quiet NaN, a
-    // pseudo-infinity (no integer bit: invalid), the smallest denormal, a pseudo-denormal (integer bit, exponent 0:
-    // equals the smallest normal), the smallest normal, an unnormal (invalid: unordered).
+    // 34, one 64-bit ulp above and below it, -34, +0, -0, +inf, -inf, a quiet NaN, a pseudo-infinity, the smallest
+    // denormal, a pseudo-denormal, the smallest normal and an unnormal. The ulp neighbors round to 34.0 as a double.
     const Image cases[] = {{k34, 0x4004}, {k34 + 1, 0x4004}, {k34 - 1, 0x4004}, {k34, 0xc004},        {0, 0},
                            {0, 0x8000},   {kTop, 0x7fff},    {kTop, 0xffff},    {3ull << 62, 0x7fff}, {0, 0x7fff},
                            {1, 0},        {kTop, 0},         {kTop, 1},         {1ull << 62, 0x4004}};
@@ -230,14 +224,14 @@ TEST(midhook_compare_st0_is_exact_and_matches_fcomp) {
 
 TEST(midhook_relocates_fcomp_m32_only) {
     uint8_t out[64]{};
-    // W 005B2DDE: fcomp dword [1224C6Ch] (D8 /3, absolute), and with a base register.
+    // W at 0x5B2DDE does fcomp dword [0x1224C6C] (D8 /3, absolute). Also tested with a base register.
     const uint8_t abs[] = {0xd8, 0x1d, 0x6c, 0x4c, 0x22, 0x01}, based[] = {0xd8, 0x58, 0x10, 0x90, 0x90};
 
     CHECK_EQ(RsxrMid_Relocate(out, sizeof out, abs, 0x5b2dde, sizeof abs, 0x2000), sizeof abs);
     CHECK(std::memcmp(out, abs, sizeof abs) == 0);
     CHECK_EQ(RsxrMid_Relocate(out, sizeof out, based, 0x1000, sizeof based, 0x2000), sizeof based);
 
-    // The other D8 forms (fadd /0, fcom /2, fsub /4) and the register forms stay rejected.
+    // The other D8 forms and the register forms stay rejected.
     for (const uint8_t modrm : {uint8_t(0x05), uint8_t(0x15), uint8_t(0x25), uint8_t(0xd9)}) {
         const uint8_t other[] = {0xd8, modrm, 0x6c, 0x4c, 0x22, 0x01};
 
@@ -245,8 +239,8 @@ TEST(midhook_relocates_fcomp_m32_only) {
     }
 }
 
-// A full x87 stack (8 x fld1): the sse thunk itself pushes nothing, and its result load overflows exactly as the game's
-// own `fld dword` would (compared with the hardware: status word and the register file).
+// A full x87 stack. The sse thunk pushes nothing itself, and its result load overflows exactly as the game's own
+// `fld dword` would. Compared with the hardware by status word and register file.
 TEST(midhook_sse_on_a_full_x87_stack_behaves_like_fld) {
     for (const bool load : {false, true}) {
         uint8_t* page = Site(load ? &SseLoad : &SseNoop, &RsxrMid_BuildSse);
@@ -263,7 +257,7 @@ TEST(midhook_sse_on_a_full_x87_stack_behaves_like_fld) {
 
         entry = uint32_t(uintptr_t(page + 64));
 
-        for (int run = 0; run < 2; ++run) {  // run 0: the hook; run 1: the reference (`fld dword six` or nothing)
+        for (int run = 0; run < 2; ++run) {  // run 0 is the hook, run 1 the reference
             Asm code;
             uint8_t* image = run ? images.after : images.before;
 
@@ -289,9 +283,9 @@ TEST(midhook_sse_on_a_full_x87_stack_behaves_like_fld) {
         }
 
         CHECK_EQ(sw[0], sw[1]);
-        CHECK(std::memcmp(images.before + 4, images.after + 4, 1) == 0);         // tags
-        CHECK(std::memcmp(images.before + 32, images.after + 32, 8 * 16) == 0);  // ST0-ST7
-        CHECK_EQ(load, (sw[0] & 0x41u) == 0x41u);  // the load: stack fault (SF | IE), as fld
+        CHECK(std::memcmp(images.before + 4, images.after + 4, 1) == 0);
+        CHECK(std::memcmp(images.before + 32, images.after + 32, 8 * 16) == 0);
+        CHECK_EQ(load, (sw[0] & 0x41u) == 0x41u);  // the load faults the stack like fld does
         VirtualFree(page, 0, MEM_RELEASE);
     }
 }

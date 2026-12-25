@@ -36,7 +36,7 @@ SWITCH_NAMES = (
     "eight",
 )
 # eight (always on; features/nslot/nslot.h): the E8* sites.
-# clite ([neck] clite, features/clite/clite.h): the GK* sites; GKC replaces PSQ1 (it writes the peg word itself).
+# clite ([neck] clite, features/clite/clite.h): the GK* sites.
 # publish (native_publish) is effective only with all five layouts on: PUBLISH_LAYOUTS.
 PUBLISH_LAYOUTS = ("strings", "fretgrid", "colours", "pitch", "nextgrid")
 # The CL* chord-loop sites (features/chords) are written with the native strings.
@@ -49,12 +49,6 @@ def written_under(site: Site, state: dict[str, bool]) -> bool:
         return False
     clite = state.get("clite", False)
     if site.id.startswith("GK") and not clite:
-        return False
-    if site.id == "PSQ1" and clite:
-        return False
-    if site.id == "FGRB" and publish:
-        return False
-    if site.id in {"NN1", "NN3", "NN4"} and publish:
         return False
     if site.id.startswith("CL") and not state["strings"]:
         return False

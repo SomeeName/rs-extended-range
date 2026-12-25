@@ -14,9 +14,8 @@
 #include <iterator>
 #include <vector>
 
-// FRG1 / FRG2 (features/frets/hooks_glow.cpp): the fret range glow's bars are queued by FRG1 and scaled by FRG2 to span
-// all strings. With inverted strings the floor (the wires' b ends) lies on the extra strings' side; FRG1 then leaves
-// the wire ends alone (ShiftFloor moved them) but must still queue the bars.
+// FRG1 queues the fret range glow's bars and FRG2 scales them to span all strings. With inverted strings the floor
+// lies on the extra strings' side, so FRG1 puts the wire ends exactly on it, and it must still queue the bars.
 namespace {
 uint8_t* g_scaledEntity[8] = {};
 float g_scaledK[8] = {};
@@ -66,24 +65,23 @@ uint32_t Addr(const void* p) {
     return uint32_t(reinterpret_cast<uintptr_t>(p));
 }
 
-// A 7-string guitar (string spacing 2) whose highway floor lies beyond string 0, on the extra string's side
-// (inverted), with its frets applied, and the highway frame FRG1 / FRG4 read it from. Another kind and string count
-// give the same rig for another instrument, for example a stock bass.
+// A 7-string guitar with spacing 2 and inverted strings, so its floor lies beyond string 0. FRG1 / FRG4 read the
+// highway frame. Other kinds and counts give the same rig for another instrument.
 struct GlowRig {
     alignas(4) uint8_t info[0x10] = {};
     alignas(4) uint8_t o0[0x20] = {}, o1[0x20] = {}, gs[0x10] = {};
     std::vector<uint8_t> grid = std::vector<uint8_t>(rsxrfrets::kBars + 26 * rsxrfrets::kBarStride, 0);
     alignas(4) uint8_t guitar[0x40] = {};
     std::vector<uint8_t> player = std::vector<uint8_t>(rsxr::kSessionGuitar + 4, 0);
-    uint32_t frame[4] = {};  // [ebp+0Ch] = the highway (player)
+    uint32_t frame[4] = {};  // [ebp+0x0C] = the highway
 
     explicit GlowRig(uint8_t kind = 1, uint8_t strings = 7) {
-        info[rsxr::kInfoKind] = kind;        // 1 = guitar
-        info[rsxr::kInfoStrings] = strings;  // 7 strings: one extra lane
+        info[rsxr::kInfoKind] = kind;
+        info[rsxr::kInfoStrings] = strings;
         info[rsxr::kInfoFretBars] = 25;
         PutVec(o0, 0x08, 0, 0, 0);  // string 0 attach (a0) and wire end (w0)
         PutVec(o0, 0x14, 0, 0, 0);
-        PutVec(o1, 0x08, 2, 0, 0);  // string 1: spacing 2
+        PutVec(o1, 0x08, 2, 0, 0);
         PutVec(o1, 0x14, 2, 0, 0);
         Put<uint8_t*>(gs, 4, o0);
         Put<uint8_t*>(gs, 8, o1);
@@ -118,8 +116,8 @@ struct GlowRig {
     }
 };
 
-// Whatever ShiftFloor did to the floor-side wire ends, FRG1 / FRG4 put them exactly on the floor (#283): the stock
-// margin (bar B at -10 = 5 spacings past string 0) plus the one extra lane = 6 spacings of 2.
+// FRG1 / FRG4 put the floor-side wire ends exactly on the floor. That is the stock margin of 5 spacings past
+// string 0 plus one extra lane, 6 spacings of 2.
 bool OnFloor(const uint8_t* fx, uint32_t off) {
     float v[3];
 
@@ -128,8 +126,8 @@ bool OnFloor(const uint8_t* fx, uint32_t off) {
     return std::fabs(v[0] + 12.0f) < 1e-3f && v[1] == 0.0f && v[2] == 0.0f;
 }
 
-// The scale FRG2 / FRG3 give each queued piece: (stock far 5 + 1 lane) * spacing 2 plus the stock margin (5 spacings)
-// on both sides, over the stock strings' width plus that margin (#283: the box kept its stock height).
+// FRG2 / FRG3 scale by (stock 5 + 1 lane) * 2 plus the 5-spacing margin on both sides, over the stock width plus
+// that margin. The box keeps its stock height.
 float RigScale() {
     return (6.0f * 2.0f + 20.0f) / (rsxrfrets::kStockStringsWidth + 20.0f);
 }
@@ -147,7 +145,7 @@ TEST(frets_glow_bars_are_queued_when_the_floor_is_already_shifted) {
     alignas(4) uint8_t box[0x14] = {};
     alignas(4) uint8_t fx[0x80] = {};
 
-    Put<uint32_t>(box, 0x0C, 0xFA400094u);  // the glow's box
+    Put<uint32_t>(box, 0x0C, 0xFA400094u);
     Put<uint8_t*>(box, 0x10, entities[4]);
     Put<uint8_t*>(fx, 0x6C, box);
 
@@ -191,8 +189,8 @@ TEST(frets_glow_bars_are_queued_when_the_floor_is_already_shifted) {
     }
 }
 
-// FRG4: a single note's effect reads the two frets' wire ends at +28h..+4Ch and shows two bars (+ACh, +B0h) when the
-// note is hit. They reach the extra strings like the fret range glow's (#585).
+// FRG4 reads a single note effect's two fret wire ends at +0x28..+0x4C and shows two bars at +0xAC and +0xB0 on a
+// hit. They must reach the extra strings like the fret range glow's.
 TEST(frets_note_glow_bars_reach_the_extra_strings) {
     rsxrtest::Restore restore_g_rsxr_fn_setscale(g_rsxr_fn_setscale);
 
@@ -267,9 +265,6 @@ struct NoteFx {
 };
 }  // namespace
 
-// #591: notes are set up seconds before they are hit, and a missed note's bars are never shown. However many notes
-// wait (many more than the old 128-note queue held, most of them missed), the first note set up still gets its scale
-// when it is finally hit.
 TEST(frets_note_glow_bars_survive_a_dense_passage_of_missed_notes) {
     rsxrtest::Restore restore_g_rsxr_fn_setscale(g_rsxr_fn_setscale);
 
@@ -328,10 +323,9 @@ TEST(frets_note_glow_bars_are_scaled_once_per_setup) {
     CHECK_EQ(g_scaleCalls, 2);
 }
 
-// Two-player play with an extended guitar and a stock bass: a missed note's bars on the guitar are freed without being
-// shown, and the game builds the bass's next note at the same address. FRG4 records nothing for the stock bass, so it
-// must also drop the guitar's old entry, or FRG2 stretches the bass's bars with the guitar's scale. The fret range
-// glow's pieces (FRG1) are reused the same way.
+// Co-op with an extended guitar and a stock bass. A missed guitar note's bars are freed unseen and the bass's next
+// note is built at the same address. FRG4 must drop the guitar's entry, or FRG2 stretches the bass's bars.
+// FRG1's range glow pieces are reused the same way.
 TEST(frets_glow_pieces_reused_by_a_stock_instrument_are_not_scaled) {
     rsxrtest::Restore restore_g_rsxr_fn_setscale(g_rsxr_fn_setscale);
 
@@ -348,7 +342,7 @@ TEST(frets_glow_pieces_reused_by_a_stock_instrument_are_not_scaled) {
     note.Hit(1);
     CHECK_EQ(g_scaleCalls, 0);
 
-    // The range glow keeps its box and four bars at +6Ch..+7Ch.
+    // The range glow keeps its box and four bars at +0x6C..+0x7C.
     const uint32_t rangePieces[] = {0x6Cu, 0x70u, 0x74u, 0x78u, 0x7Cu};
     alignas(4) uint8_t entities[std::size(rangePieces)][4] = {};
     alignas(4) uint8_t objs[std::size(rangePieces)][0x14] = {};

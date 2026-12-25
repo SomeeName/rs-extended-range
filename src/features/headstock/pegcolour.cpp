@@ -23,8 +23,8 @@ unsigned rsxrpegcolour::Refresh(uint8_t* pegs, const uint8_t* manager, uint32_t 
             continue;
         }
 
-        // CONFIRMED 59BD70: names 0/1 are inactive/success (states 6/5),
-        // names 2..7 are state-4 string colours; PSN2 adds names 8/9 for extras.
+        // CONFIRMED 0x59BD70: names 0/1 are inactive and success (states 6/5), and names 2..7 are the state-4 string
+        // colors. PSN2 adds names 8/9 for the extra strings.
         const unsigned name = *reinterpret_cast<const uint32_t*>(slot + rsxrhead::kSlotNamed);
         if (name > 9) {
             continue;

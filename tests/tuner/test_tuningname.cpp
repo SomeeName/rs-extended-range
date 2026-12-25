@@ -2,6 +2,7 @@
 #include "features/tuner/hooks.h"
 #include "features/tuner/state.h"
 #include "features/tuner/tuningname.h"
+#include "json_fixture.h"
 #include "tempfile.h"
 #include "test.h"
 #include "testutil.h"
@@ -40,7 +41,7 @@ TEST(tuningname_active_calls_are_private_to_each_thread) {
 }
 
 namespace {
-// t = strings 0..5 all k, the 7th string t6.
+// Strings 0..5 all at k, the 7th string at t6.
 const char* Uniform(int k, int t6) {
     const int t[7] = {k, k, k, k, k, k, t6};
 
@@ -57,7 +58,7 @@ struct Row {
     const char* drop;
 };
 
-// The owner's list (issue #15, 2026-10-13): every 7-string standard and its single-low-string drop.
+// The owner's list from 2026-10-13. Every 7-string standard and its single-low-string drop.
 const Row kOwnerList[] = {
     {+1, "C Standard", "C Drop Bb"},   {0, "B Standard", "Drop A"},       {-1, "Bb Standard", "Bb Drop Ab"},
     {-2, "A Standard", "A Drop G"},    {-3, "Ab Standard", "Ab Drop Gb"}, {-4, "G Standard", "G Drop F"},
@@ -79,19 +80,18 @@ TEST(tuningname_every_owner_list_entry) {
 }
 
 TEST(tuningname_owner_note_lists) {
-    // Offsets from B1 E2 A2 D3 G3 B3 E4. C Standard = C F Bb Eb Ab C F (all +1), B Standard =
-    // B E A D G B E, E Standard = E A D G C E A (all -7).
+    // Offsets from B1 E2 A2 D3 G3 B3 E4. C Standard is all +1, E Standard all -7.
     CHECK(Is(Uniform(1, 1), "C Standard"));
     CHECK(Is(Uniform(-7, -7), "E Standard"));
-    CHECK(Is(Uniform(-7, -9), "E Drop D"));  // not "Drop D": that is the 6-string name
+    CHECK(Is(Uniform(-7, -9), "E Drop D"));  // "Drop D" is the 6-string name
 }
 
 TEST(tuningname_alternates_by_exact_offsets) {
     const int extD[7] = {-2, 0, 0, 0, 0, 0, -2};       // A D A D G B E
     const int extC[7] = {-4, -2, -2, -2, -2, -2, -4};  // G C G C F A D
     const int extB[7] = {-5, -3, -3, -3, -3, -3, -5};  // F# B F# B E G# C#
-    const int ddd[7] = {5, 5, 5, 4, 3, -2, 3};         // D A D G B D D (registers: HYPOTHESIS)
-    const int og7[7] = {-2, -2, -3, -5, -6, -9, -4};   // G D G B D F G (registers: HYPOTHESIS)
+    const int ddd[7] = {5, 5, 5, 4, 3, -2, 3};         // D A D G B D D, registers are a HYPOTHESIS
+    const int og7[7] = {-2, -2, -3, -5, -6, -9, -4};   // G D G B D F G, registers are a HYPOTHESIS
 
     CHECK(Is(Name7(extD), "Extended Drop D"));
     CHECK(Is(Name7(extC), "Extended Drop C"));
@@ -114,7 +114,7 @@ TEST(tuningname_alternate_near_misses_are_unknown) {
 
     for (const Alt& a : alts) {
         for (int s = 0; s < 7; ++s) {
-            for (int d : {-1, 1, 12, -12}) {  // one string a semitone or an octave off: no octave folding
+            for (int d : {-1, 1, 12, -12}) {  // one string a semitone or an octave off, no octave folding
                 int t[7];
 
                 std::memcpy(t, a.t, sizeof t);
@@ -124,7 +124,7 @@ TEST(tuningname_alternate_near_misses_are_unknown) {
                 CHECK(!Is(n, a.name));
 
                 for (const Alt& b : alts) {
-                    CHECK(!Is(n, b.name));  // never another alternate either
+                    CHECK(!Is(n, b.name));
                 }
             }
         }
@@ -147,7 +147,7 @@ TEST(tuningname_outside_the_owner_range_is_unknown) {
 }
 
 TEST(tuningname_uneven_six_strings_are_unknown) {
-    const int dropD[7] = {-2, 0, 0, 0, 0, 0, 0};  // 6-string Drop D + low B: no 7-string name
+    const int dropD[7] = {-2, 0, 0, 0, 0, 0, 0};  // 6-string Drop D + low B has no 7-string name
     const int openG[7] = {-2, -2, 0, 0, 0, -2, -2};
     const int oneUp[7] = {0, 0, 0, 0, 0, 1, 0};
     const int dadgad[7] = {-2, 0, 0, 0, -2, -2, -2};
@@ -184,7 +184,7 @@ TEST(tuningname_display_is_the_game_style) {
     CHECK_EQ(rsxrtn::Display("C# Standard"), std::string("C\xE2\x99\xAF STANDARD"));           // = 36580
     CHECK_EQ(rsxrtn::Display("Extended Drop B"), std::string("EXTENDED DROP B"));
     CHECK_EQ(rsxrtn::Display("Open G7"), std::string("OPEN G7"));
-    CHECK_EQ(rsxrtn::Display("Abc bb #"), std::string("ABC BB #"));  // only note + accidental words
+    CHECK_EQ(rsxrtn::Display("Abc bb #"), std::string("ABC BB #"));
     CHECK_EQ(rsxrtn::Display(""), std::string(""));
 }
 
@@ -238,7 +238,7 @@ TEST(tuningname_config_defaults_and_overrides) {
 
     CHECK(!c.tunerNames);
     CHECK_EQ(c.namePrefix, std::string("7Str"));
-    CHECK_EQ(c.nameSuffix, std::string(""));  // present but empty: no suffix
+    CHECK_EQ(c.nameSuffix, std::string(""));  // present but empty means no suffix
     CHECK(c.nameAffixValid);
 
     p = rsxrtest::TempIni(L"tuningname", "[tuner]\r\nname_suffix=0123456789012345678901234567890123\r\n");  // 34 > 31
@@ -258,19 +258,41 @@ TEST(tuningname_config_defaults_and_overrides) {
 }
 
 TEST(tuningname_stubs_off_without_the_switch) {
-    // With g_rsxr_tn_on == 0 the C entry points do nothing (the stubs do not even call them).
+    // With g_rsxr_tn_on == 0 the C entry points do nothing, also for an extended tuning.
     rsxrtest::Restore restore_g_rsxr_tn_on(g_rsxr_tn_on);
+    rsxrtest::Restore restore_assign(g_rsxr_fn_strasg);
+    rsxrtest::Restore restore_keys(rsxrtuner::g_state.keys);
+    rsxrtest::Song seven({"RsxrString6"});
+    rsxrtest::GameString raw("raw"), disp("disp");
+    const int offs[6] = {0, 3, -1, 0, 2, 0};  // no known name
+    int out[6] = {};
+    uint32_t post = 7;
+    rsxrtuner::Key key{};
+
+    key.found = true;
+    rsxrtuner::g_state.keys.Put(offs, key);
+    g_rsxr_fn_strasg = rsxrtest::g_assign.Entry();
 
     g_rsxr_tn_on = 0;
-    int offs[6] = {};
-    uint32_t post = 7;
-
-    CHECK_EQ(Rsxr_TnJsonPre(nullptr, nullptr, nullptr, 0), 0u);
-    CHECK_EQ(Rsxr_TnUuidPre(offs), 0u);
-    CHECK_EQ(Rsxr_TnArrayPre(offs, offs, &post), 0u);
+    CHECK_EQ(Rsxr_TnJsonPre(&raw, &disp, &seven.tuning, 0), 0u);
+    CHECK_EQ(Rsxr_TnUuidPre(&disp), 0u);
+    CHECK_EQ(Rsxr_TnArrayPre(out, offs, &post), 0u);
     CHECK_EQ(post, 0u);
+
     g_rsxr_tn_on = 1;
-    CHECK_EQ(Rsxr_TnArrayPre(offs, offs, &post), 0u);  // no TK key for this array: stock
+    uint32_t call = Rsxr_TnJsonPre(&raw, &disp, &seven.tuning, 0);
+
+    CHECK(call != 0u);
+    Rsxr_TnJsonPost(call);
+    CHECK_EQ(raw.Read(), std::string("B STANDARD 7STR"));
+    call = Rsxr_TnUuidPre(&disp);
+    CHECK(call != 0u);
+    Rsxr_TnUuidPost(call);
+    CHECK_EQ(Rsxr_TnArrayPre(out, offs, &post), 0u);
+    CHECK_EQ(post, 7u);
+
+    rsxrtuner::g_state.keys.Clear();
+    CHECK_EQ(Rsxr_TnArrayPre(out, offs, &post), 0u);  // no key for this array, so stock
     CHECK_EQ(post, 0u);
 }
 
@@ -289,7 +311,7 @@ TEST(tuningname_eight_standard_drop_and_unknown) {
         CHECK(rsxrtn::Name8(t) == nullptr);
     }
 
-    rsxrtn::Config c;  // [tuner] names alone gates 8-string names (RsxrString7 marks the chart)
+    rsxrtn::Config c;  // [tuner] names alone gates 8-string names
 
     CHECK(rsxrtn::KnownDisplay8(fs, c, 0, false) == "F\xE2\x99\xAF STANDARD 8STR");
     CHECK(rsxrtn::KnownDisplay8(e, c, -16, true) == "E STANDARD 8STR: A435");
@@ -364,7 +386,7 @@ TEST(tuningname_extended_bass_drops_name_the_low_b) {
     CHECK(std::string(rsxrtn::NameBass(dropA, 6)) == "Drop A");
     CHECK(std::string(rsxrtn::NameBass(dropG, 5)) == "Drop G");
     CHECK(std::string(rsxrtn::NameBass(aDropFs, 6)) == "A Drop F#");
-    CHECK(rsxrtn::NameBass(tooLow, 5) == nullptr);  // 6 below: no name
+    CHECK(rsxrtn::NameBass(tooLow, 5) == nullptr);  // 6 below, no name
     CHECK(rsxrtn::NameBass(up, 5) == nullptr);      // the low B above the others
     CHECK(rsxrtn::KnownDisplayBass(dropA, 5, c, 0, false) == "DROP A 5STR");
     CHECK(rsxrtn::KnownDisplayBass(aDropFs, 6, c, 0, false) == "A DROP F\xE2\x99\xAF 6STR");

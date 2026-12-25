@@ -44,7 +44,10 @@ function Build-Rev([string]$Rev) {
     if ($NoOpt) { $env:_CL_ = '/Od /Ob0' }    # cl.exe appends _CL_: overrides the project's /O2 (warning D9025)
     try {
         # build.ps1 throws when a step fails; its output must not become part of this function's result
-        & (Join-Path $work 'build.ps1') -SkipFormatCheck -NoTests | Out-Host
+        $build = Join-Path $work 'build.ps1'
+        $flags = @{ SkipFormatCheck = $true; NoTests = $true }
+        if ((Get-Command $build).Parameters.ContainsKey('SkipAnalysis')) { $flags.SkipAnalysis = $true }  # older revisions have no /analyze step
+        & $build @flags | Out-Host
     } finally { Remove-Item Env:\_LINK_, Env:\_CL_ -ErrorAction SilentlyContinue }
     New-Item -ItemType Directory -Force $dest | Out-Null
     foreach ($f in 'dinput8.dll', 'dinput8.map') {

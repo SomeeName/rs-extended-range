@@ -23,7 +23,6 @@ std::string Trim(const std::string& s) {
     return s.substr(b, e - b);
 }
 
-// First word of s (lower case) and the trimmed rest.
 void Split(const std::string& s, std::string* word, std::string* rest) {
     const std::string t = Trim(s);
     size_t i = 0;
@@ -43,6 +42,22 @@ void Split(const std::string& s, std::string* word, std::string* rest) {
 
 SRWLOCK g_lock = SRWLOCK_INIT;
 std::deque<RsxrCmd>* g_queue;  // created on the first post (pipe thread)
+const char* g_refused;         // why no command runs, nullptr while they do
+
+struct KeyName {
+    const char* name;
+    int vk;
+};
+
+// The first name of a key is the one shown.
+constexpr KeyName kKeyNames[] = {
+    {"INSERT", VK_INSERT},     {"DELETE", VK_DELETE},       {"HOME", VK_HOME},           {"END", VK_END},
+    {"PGUP", VK_PRIOR},        {"PGDN", VK_NEXT},           {"PAUSE", VK_PAUSE},         {"SCROLL", VK_SCROLL},
+    {"NUMLOCK", VK_NUMLOCK},   {"PRIOR", VK_PRIOR},         {"NEXT", VK_NEXT},           {"OEM_1", VK_OEM_1},
+    {"OEM_2", VK_OEM_2},       {"OEM_3", VK_OEM_3},         {"OEM_4", VK_OEM_4},         {"OEM_5", VK_OEM_5},
+    {"OEM_6", VK_OEM_6},       {"OEM_7", VK_OEM_7},         {"OEM_8", VK_OEM_8},         {"OEM_102", VK_OEM_102},
+    {"OEM_PLUS", VK_OEM_PLUS}, {"OEM_COMMA", VK_OEM_COMMA}, {"OEM_MINUS", VK_OEM_MINUS}, {"OEM_PERIOD", VK_OEM_PERIOD},
+};
 }  // namespace
 
 bool RsxrCmd_Parse(const char* line, RsxrCmd* out) {
@@ -103,31 +118,40 @@ bool RsxrCmd_Post(const char* line) {
         return false;
     }
 
-    bool ok = false;
-    bool oom = false;  // allocation failed, as opposed to a full queue
-
     AcquireSRWLockExclusive(&g_lock);
+    const char* dropped = g_refused;
 
-    try {
-        if (!g_queue) {
-            g_queue = new std::deque<RsxrCmd>();
-        }
+    if (!dropped) {
+        try {
+            if (!g_queue) {
+                g_queue = new std::deque<RsxrCmd>();
+            }
 
-        if (g_queue->size() < kMaxQueued) {
-            g_queue->push_back(c);
-            ok = true;
+            if (g_queue->size() < kMaxQueued) {
+                g_queue->push_back(c);
+            } else {
+                dropped = "queue full";
+            }
+        } catch (...) {
+            dropped = "out of memory";
         }
-    } catch (...) {
-        ok = false;
-        oom = true;
     }
 
     ReleaseSRWLockExclusive(&g_lock);
-    if (!ok) {
-        RsxrLog("overlay: cmd '%s' dropped (%s)", line, oom ? "out of memory" : "queue full");
+    if (dropped) {
+        RsxrLog("overlay: cmd '%s' dropped (%s)", line, dropped);
     }
 
-    return ok;
+    return !dropped;
+}
+
+void RsxrCmd_Refuse(const char* why) {
+    AcquireSRWLockExclusive(&g_lock);
+    g_refused = why;
+    if (why && g_queue) {
+        g_queue->clear();
+    }
+    ReleaseSRWLockExclusive(&g_lock);
 }
 
 bool RsxrCmd_Pop(RsxrCmd* out) {
@@ -190,29 +214,21 @@ int Rsxr_ParseHotkey(const char* text) {
         return 0;
     }
 
-    static const struct {
-        const char* name;
-        int vk;
-    } kNames[] = {
-        {"INSERT", VK_INSERT},       {"DELETE", VK_DELETE},
-        {"HOME", VK_HOME},           {"END", VK_END},
-        {"PGUP", VK_PRIOR},          {"PGDN", VK_NEXT},
-        {"PAUSE", VK_PAUSE},         {"SCROLL", VK_SCROLL},
-        {"NUMLOCK", VK_NUMLOCK},     {"PRIOR", VK_PRIOR},
-        {"NEXT", VK_NEXT},           {"OEM_1", VK_OEM_1},
-        {"OEM_2", VK_OEM_2},         {"OEM_3", VK_OEM_3},
-        {"OEM_4", VK_OEM_4},         {"OEM_5", VK_OEM_5},
-        {"OEM_6", VK_OEM_6},         {"OEM_7", VK_OEM_7},
-        {"OEM_8", VK_OEM_8},         {"OEM_102", VK_OEM_102},
-        {"OEM_PLUS", VK_OEM_PLUS},   {"OEM_COMMA", VK_OEM_COMMA},
-        {"OEM_MINUS", VK_OEM_MINUS}, {"OEM_PERIOD", VK_OEM_PERIOD},
-    };
-
-    for (const auto& k : kNames) {
+    for (const KeyName& k : kKeyNames) {
         if (t == k.name) {
             return k.vk;
         }
     }
 
     return 0;
+}
+
+const char* Rsxr_HotkeyTableName(int vk) {
+    for (const KeyName& k : kKeyNames) {
+        if (k.vk == vk) {
+            return k.name;
+        }
+    }
+
+    return nullptr;
 }

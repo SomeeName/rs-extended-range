@@ -121,17 +121,19 @@ def write_song(emu: Emu, masks: list[int], level: int):
 @pytest.mark.parametrize(
     "masks, filled",
     [
-        ([0x01, 0x00, 0x05, 0x00], [0x01, 0x00, 0x05, 0x00]),  # stock song: no bit 6
+        ([0x01, 0x00, 0x05, 0x00], [0x01, 0x00, 0x05, 0x00]),  # stock song: no bit 6 or 7
         ([0x00, 0x00, 0x40, 0x00, 0x40], [0x00, 0x40, 0x40, 0x40, 0x40]),  # string 6 lit one section early
         ([0x40, 0x00, 0x00], [0x40, 0x00, 0x00]),
+        ([0x00, 0x00, 0x80, 0x00, 0x80], [0x00, 0x80, 0x80, 0x80, 0x80]),  # string 7 (the 8th) the same way
+        ([0x00, 0x40, 0x80], [0x40, 0xC0, 0x80]),  # each on its own
     ],
-    ids=["stock", "two", "first"],
+    ids=["stock", "two", "first", "eighth", "both"],
 )
 @pytest.mark.parametrize("string", [0, 3, 5, 6])
 def test_n13_string_mask_backfill(emus, ext_state, masks, filled, string):
     """0x55CE3A (bound of the back-fill loop, CL already incremented): CL < 6 loops on (target); after
-    string 5 (CL = 6) the stock continuation va + 9, and the patched DLL first back-fills bit 6 for
-    level EDI. Registers and FPU depth as stock."""
+    string 5 (CL = 6) the stock continuation va + 9, and the patched DLL first back-fills bits 6 and
+    7 for level EDI. Registers and FPU depth as stock."""
     stock, patched = emus
     va = site_va("N13")
     level = 3
@@ -162,10 +164,10 @@ def set_frets(emu: Emu, on: int):
 @pytest.mark.parametrize(
     "on,built",
     [(1, 0), (1, 4), (1, 6), (1, 5), (1, 9), (0, 0), (0, 7), (0, 8)],
-    ids=["fret_extend-unknown", "bass", "six", "five", "nine", "off", "off-7", "off-8"],
+    ids=["count-unknown", "bass", "six", "five", "nine", "off", "off-7", "off-8"],
 )
 def test_f1_fret_bar_transforms_without_a_7_string_guitar_are_stock(emus, on, built):
-    """No guitar was built with 7/8 strings (info +0Bh; every 6-string / bass guitar, or fret_extend off): F1
+    """No guitar was built with 7/8 strings (info +0Bh; every 6-string / bass guitar): F1
     runs the stock body of 0x58FB20 as a subroutine and Rsxr_FretsAfterApply returns at once. Zero fret bars
     (info +0Dh = 0) keep the stock body away from the game's entity setters; it still runs its prologue, the
     count check and the epilogue, so registers, stack and memory must match stock after the `ret`."""

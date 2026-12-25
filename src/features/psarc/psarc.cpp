@@ -43,6 +43,25 @@ RsxrPlainDecision RsxrPlain_Decide(const RsxrSiteState* states, size_t n) {
     return n && ours == n ? RsxrPlainDecision::Already : RsxrPlainDecision::Patch;
 }
 
+RsxrPlainProvider RsxrPlain_Settle(RsxrPlainProvider was, bool groupOff, const RsxrSiteState* states, size_t n) {
+    if (groupOff && (was == RsxrPlainProvider::Failed || was == RsxrPlainProvider::Enabler)) {
+        size_t foreign = 0;
+
+        for (size_t i = 0; i < n; ++i) {
+            foreign += states[i] == RsxrSiteState::Foreign;
+        }
+
+        return n && foreign == n ? RsxrPlainProvider::Enabler : RsxrPlainProvider::Failed;
+    }
+
+    // The enabler may have written over our sites after we did.
+    if (was == RsxrPlainProvider::Ours && RsxrPlain_Decide(states, n) == RsxrPlainDecision::Enabler) {
+        return RsxrPlainProvider::Enabler;
+    }
+
+    return was;
+}
+
 RsxrSngAction RsxrPlain_SngAction(uint32_t magic, uint32_t flags, uint32_t len, uint32_t outLen) {
     if (magic != 0x4A || flags != 1) {
         return RsxrSngAction::Decrypt;

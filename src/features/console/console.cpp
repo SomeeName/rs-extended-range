@@ -73,7 +73,7 @@ void RsxrConsole_Start(const wchar_t* iniPath) {
         return;
     }
 
-    // Own thread: it starts after DllMain returns (no console calls under the loader lock).
+    // Own thread, so it starts after DllMain returns and makes no console calls under the loader lock.
     const HANDLE t = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
 
     if (t) {

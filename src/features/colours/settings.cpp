@@ -1,5 +1,4 @@
-// The colour feature's settings: the [color] keys (overlay and template), their startup read, the live colour change,
-// and its overlay tab (Colour) and status row.
+// The [color] settings, their startup read, live color changes, and the Colour overlay tab.
 #include "platform/settings.h"
 #include "features/colours/colours.h"
 #include "model/groups.h"
@@ -16,8 +15,7 @@ using W = RsxrSetWhen;
 
 RsxrColourConfig g_config;
 
-// The seventh string's (string 6's) colours as set, with an RSMods colour applied: its Extended Range colour
-// (rsxrrsmods::Cached) for the string, or for the note gems (rsxrrsmods::CachedGem) its custom note colour.
+// String 6's colors as set, with RSMods' Extended Range color for the string or its custom note color for the gems.
 void EffectiveString6Rgb(const rsxrrsmods::Colour& rsmods, uint32_t (&rgb)[2]) {
     rgb[0] = RsxrSet_Rgb("color.string6_color");
     rgb[1] = RsxrSet_Rgb("color.string6_color_cb");
@@ -29,19 +27,19 @@ void ApplyColour(const RsxrSetValue&) {
 
     EffectiveString6Rgb(rsxrrsmods::Cached(), rgb);
     EffectiveString6Rgb(rsxrrsmods::CachedGem(), gem);
-    rsxrcolour::SetPalette(rgb);    // native colour matrix, 7th string palette / glow, tuner
-    RsxrSwap_RequestRecolour(gem);  // the gem ramps: repainted by the render thread (swap.h)
+    rsxrcolour::SetPalette(rgb);    // color matrix, glow and tuner
+    RsxrSwap_RequestRecolour(gem);  // the render thread repaints the gem ramps
     rsxrcolour::PublishCurrent();
 }
 
-// String 7 (the eighth string): its line, glow, sparks and gems; RSMods has no colour for it.
+// The eighth string's line, glow, sparks and gems. RSMods has no color for it.
 void ApplyColour8(const RsxrSetValue&) {
     const uint32_t rgb8[2] = {RsxrSet_Rgb("color.string7_color"), RsxrSet_Rgb("color.string7_color_cb")};
     uint32_t gem[2];
 
     rsxrcolour::SetPalette8(rgb8);
     EffectiveString6Rgb(rsxrrsmods::CachedGem(), gem);
-    RsxrSwap_RequestRecolour(gem);  // the gem ramps carry the eighth string's band too (PaintInPlace)
+    RsxrSwap_RequestRecolour(gem);  // the gem ramps hold the eighth string's band too
     rsxrcolour::PublishCurrent();
 }
 
@@ -154,9 +152,10 @@ bool LiveColourMode(char* buf, size_t n) {
 using U = RsxrUiTab;
 using K = RsxrUiKind;
 
-// The two colours have no effect while the RSMods colour replaces them (same condition as ApplyColour).
+// The two colours have no effect while RSMods' string colour replaces them. RSMods' note colour alone replaces only
+// the notes' part.
 bool ColoursOverridden() {
-    return RsxrSet_Bool("color.rsmods_extended_range") && (rsxrrsmods::Cached().valid || rsxrrsmods::CachedGem().valid);
+    return RsxrSet_Bool("color.rsmods_extended_range") && rsxrrsmods::Cached().valid;
 }
 
 const RsxrUiItem kUi[] = {
@@ -223,8 +222,8 @@ void RsxrColour_LogInvalidText() {
 }
 
 namespace {
-// One [color] key: `raw` gets the text (GetPrivateProfileString strips blanks; empty = not set). A valid colour goes
-// into `rgb`; an invalid one leaves `rgb` at its default and returns false.
+// Reads one [color] key into raw, where empty means not set. A valid color goes into rgb. An invalid one leaves rgb
+// at its default and returns false.
 bool ReadColour(const wchar_t* key, const wchar_t* iniPath, std::wstring& raw, uint32_t& rgb) {
     bool tooLong = false;
     uint32_t v = 0;

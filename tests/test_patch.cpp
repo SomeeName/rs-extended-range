@@ -42,7 +42,7 @@ TEST(write_jmp_redirects_and_restores_protection) {
 TEST(atomic_jmp_inside_one_qword) {
     ExecPage pg;
 
-    EmitReturn(pg.p + 3, 1);  // 3 + 5 = 8: the jmp fits in the qword at p
+    EmitReturn(pg.p + 3, 1);  // 3 + 5 = 8, so the jmp fits in the qword at p
     EmitReturn(pg.p + 64, 2);
     pg.Seal();
     CHECK(Rsxr_WriteJmpAtomic8(uintptr_t(pg.p + 3), uintptr_t(pg.p + 64)));
@@ -53,7 +53,7 @@ TEST(atomic_jmp_inside_one_qword) {
 TEST(rel32_retarget_atomic_and_plain) {
     ExecPage pg;
 
-    // p+3: call rel32 -> p+64 ; ret   (rel32 at p+4, 4-aligned)
+    // p+3 is call rel32 to p+64, then ret. The rel32 at p+4 is 4-aligned.
     pg.p[3] = 0xE8;
     int32_t rel = int32_t((pg.p + 64) - (pg.p + 8));
 

@@ -6,12 +6,10 @@
 #include <cwctype>
 
 namespace {
-// One more than the longest value plus its terminator: GetPrivateProfileString returns nSize - 1 both for an exact fit
-// and for a cut value, so a value of exactly kRsxrIniValueMax characters must stay below that count.
+// GetPrivateProfileString returns nSize - 1 both for an exact fit and a cut value, so the buffer is one larger.
 constexpr DWORD kReadSize = kRsxrIniValueMax + 2;
 
-// The text of [section] key, or `fallback` if the key is missing. *tooLong: longer than kRsxrIniValueMax (the text is
-// then only a prefix).
+// The text of [section] key, or `fallback` if missing. *tooLong means it was cut to a prefix.
 std::wstring Read(const wchar_t* section, const wchar_t* key, const wchar_t* fallback, const wchar_t* iniPath,
                   bool* tooLong) {
     wchar_t buf[kReadSize] = {};
@@ -22,7 +20,7 @@ std::wstring Read(const wchar_t* section, const wchar_t* key, const wchar_t* fal
     return std::wstring(buf, n);
 }
 
-int HexDigit(wchar_t ch) {  // ASCII only (iswxdigit would depend on the locale)
+int HexDigit(wchar_t ch) {  // ASCII only, iswxdigit depends on the locale
     if (ch >= L'0' && ch <= L'9') {
         return ch - L'0';
     }
@@ -37,8 +35,11 @@ int HexDigit(wchar_t ch) {  // ASCII only (iswxdigit would depend on the locale)
 }
 }  // namespace
 
-std::wstring RsxrConfig_FindIni(const std::wstring& dir) {
-    return dir + kRsxrIniName;
+std::wstring RsxrConfig_FindIni(const wchar_t* iniPath, const std::wstring& dir) {
+    const std::wstring given = iniPath ? std::wstring(iniPath) : dir + kRsxrIniName;
+    const std::wstring full = RsxrConfig_ResolveIniPath(given.c_str());
+
+    return full.empty() ? given : full;
 }
 
 int RsxrConfig_ReadInt(const wchar_t* section, const wchar_t* key, int def, const wchar_t* iniPath, int hi, int invalid,
@@ -77,6 +78,10 @@ int RsxrConfig_ReadInt(const wchar_t* section, const wchar_t* key, int def, cons
     }
 
     return int(v);
+}
+
+bool RsxrConfig_ReadLogRedact(const wchar_t* iniPath, bool* invalid) {
+    return RsxrConfig_ReadInt(L"debug", L"log_redact", 1, iniPath, 1, 1, invalid) != 0;
 }
 
 bool RsxrConfig_ReadSwitch(const wchar_t* section, const wchar_t* key, bool def, const wchar_t* iniPath) {

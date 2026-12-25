@@ -8,7 +8,7 @@ namespace {
 constexpr uintptr_t kD3d9Lo = 0x72B00000, kD3d9Hi = 0x72C7A000, kD3dVt = 0x72B01438;
 constexpr uintptr_t kHead = 0x00100000;
 
-// Sparse fake address space: a read fails if any byte is missing.
+// A sparse fake address space. A read fails if any byte is missing.
 struct FakeMem : RsxrMemReader {
     std::map<uintptr_t, uint8_t> b;
 
@@ -51,8 +51,7 @@ struct NodeSpec {
     uint32_t d3dVt = uint32_t(kD3dVt);
 };
 
-// Node i lives at 0x1000*(i+1): object (links at +0x30/+0x34), renderer data at +0x400, d3d at +0x600,
-// names at +0x800/+0xA00.
+// Node i lives at 0x1000*(i+1). Links at +0x30/+0x34, renderer data at +0x400, d3d at +0x600, names at +0x800/+0xA00.
 uintptr_t Obj(size_t i) {
     return 0x1000 * (i + 1);
 }
@@ -67,7 +66,7 @@ FakeMem Build(const std::vector<NodeSpec>& nodes) {
         const uintptr_t o = Obj(i), rd = o + 0x400, d3d = o + 0x600;
 
         for (uintptr_t a = o; a < o + 0x60; a += 4) {
-            m.U32(a, 0);  // the whole object is readable
+            m.U32(a, 0);
         }
 
         m.U32(o, n.vt);
@@ -121,7 +120,7 @@ TEST(texlist_unnamed_256x128_nif_textures_are_embedded_candidates) {
     n[1].w = 512;                    // another size
     n[2].vt = rsxrtex::kVtSource54;  // a file texture without a name
     n[3].file = "data/x/other.dds";  // named, not a ramp
-    n[4].plat = "";                  // empty platform name: still unnamed
+    n[4].plat = "";                  // an empty platform name still counts as unnamed
     FakeMem m = Build(n);
     const RsxrTexWalk w = RsxrTex_Walk(m, kHead, kD3d9Lo, kD3d9Hi);
 
@@ -145,7 +144,7 @@ TEST(texlist_finds_both_families_in_a_fake_list) {
     n[1].file = "gradient_map_additive.dds";
     n[1].plat = "data/assets/gameplay/stem/gradient_map_additive.dds";
     n[2].file = "data/assets/ui/unrelated.dds";
-    n[3].file = "note_gradient_map.dds";  // bare name, no platform name
+    n[3].file = "note_gradient_map.dds";  // bare name without a platform name
     n[4].file = "data\\assets\\gameplay\\tail\\note_gradient_map.dds";
     n[4].plat = "data\\assets\\gameplay\\tail\\note_gradient_map.dds";
     n[5].vt = 0x011E9530;  // not a source texture
@@ -165,7 +164,7 @@ TEST(texlist_finds_both_families_in_a_fake_list) {
         CHECK_EQ(std::string(w.found[0].path), std::string("data/assets/gameplay/note/note_gradient_map.dds"));
         CHECK(w.found[1].family == RsxrFamily::Additive && w.found[1].obj == Obj(1));
         CHECK(w.found[2].family == RsxrFamily::Note && w.found[2].obj == Obj(3));
-        CHECK_EQ(std::string(w.found[2].path), std::string("note_gradient_map.dds"));  // no platform name
+        CHECK_EQ(std::string(w.found[2].path), std::string("note_gradient_map.dds"));
         CHECK(w.found[3].family == RsxrFamily::Note && w.found[3].obj == Obj(4));
         CHECK_EQ(w.found[0].rd, Obj(0) + 0x400);
         CHECK_EQ(w.found[0].d3d, Obj(0) + 0x600);
@@ -179,9 +178,9 @@ TEST(texlist_any_d3d_comes_from_an_unrelated_texture_too) {
     std::vector<NodeSpec> n(2);
 
     n[0].file = "data/assets/ui/unrelated.dds";
-    n[0].w = 64;  // any size will do for device acquisition
+    n[0].w = 64;  // any size works for device acquisition
     n[1].file = "note_gradient_map.dds";
-    n[1].d3dVt = 0x10000000;  // rejected
+    n[1].d3dVt = 0x10000000;
     const RsxrTexWalk w = RsxrTex_Walk(Build(n), kHead, kD3d9Lo, kD3d9Hi);
 
     CHECK_EQ(w.anyD3d, Obj(0) + 0x600);
@@ -221,16 +220,16 @@ TEST(texlist_stops_on_a_cycle_and_on_unreadable_memory) {
     n[0].file = n[1].file = "note_gradient_map.dds";
     FakeMem cyc = Build(n);
 
-    cyc.U32(Obj(1) + rsxrtex::kNext, uint32_t(Obj(0)));  // 1 -> 0
+    cyc.U32(Obj(1) + rsxrtex::kNext, uint32_t(Obj(0)));
     const RsxrTexWalk a = RsxrTex_Walk(cyc, kHead, kD3d9Lo, kD3d9Hi);
 
     CHECK(a.cycleOrCap && !a.readFault);
     CHECK_EQ(a.nodes, 2u);
-    CHECK_EQ(a.found.size(), size_t(2));  // found before the cycle stays valid
+    CHECK_EQ(a.found.size(), size_t(2));  // entries found before the cycle stay valid
 
     FakeMem bad = Build(n);
 
-    bad.U32(Obj(1) + rsxrtex::kNext, 0x00DEAD00);  // unmapped
+    bad.U32(Obj(1) + rsxrtex::kNext, 0x00DEAD00);
     const RsxrTexWalk b = RsxrTex_Walk(bad, kHead, kD3d9Lo, kD3d9Hi);
 
     CHECK(b.readFault && !b.cycleOrCap);
@@ -246,16 +245,16 @@ TEST(texlist_stops_on_a_cycle_and_on_unreadable_memory) {
 
     CHECK(!d.readFault && d.nodes == 0 && d.found.empty());
 
-    FakeMem badName = Build(n);  // a name pointer into nothing: no match, no fault
+    FakeMem badName = Build(n);  // a name pointer into nothing gives no match and no fault
 
     badName.U32(Obj(0) + rsxrtex::kFile, 0x00BAD000);
     const RsxrTexWalk e = RsxrTex_Walk(badName, kHead, kD3d9Lo, kD3d9Hi);
 
-    // Node 0 now has no readable name: a 256x128 NIF texture, an embedded candidate.
+    // Node 0 has no readable name now. It is a 256x128 NIF texture and an embedded candidate.
     CHECK(!e.readFault && e.nameMatches == 1 && e.found.size() == 2);
     CHECK(e.found[0].family == RsxrFamily::Embedded);
 
-    FakeMem longName = Build(n);  // no NUL within 120 bytes: no match
+    FakeMem longName = Build(n);  // no NUL within 120 bytes, so no match
 
     longName.Str(Obj(0) + 0x800, (std::string(130, 'a') + "/note_gradient_map.dds").c_str());
     const RsxrTexWalk f = RsxrTex_Walk(longName, kHead, kD3d9Lo, kD3d9Hi);
@@ -275,8 +274,7 @@ TEST(texlist_family_by_basename) {
     CHECK(!RsxrTex_FamilyOf(nullptr, &f));
 }
 
-// Batch B review: before the render thread takes a reference on a candidate, it re-checks under the
-// list lock that the pointer is still the d3d texture of a live ramp source texture.
+// The render thread re-checks under the list lock that a candidate is still a live ramp's d3d texture.
 TEST(texlist_revalidate_accepts_a_live_ramp_and_rejects_reuse) {
     std::vector<NodeSpec> n(2);
 
@@ -294,7 +292,7 @@ TEST(texlist_revalidate_accepts_a_live_ramp_and_rejects_reuse) {
 
     moved.U32(Obj(0) + 0x400 + rsxrtex::kRdD3d, uint32_t(Obj(1) + 0x600));
     CHECK(!RsxrTex_Revalidate(moved, Obj(0), d3d0, RsxrFamily::Note, kD3d9Lo, kD3d9Hi));
-    FakeMem freed = Build(n);  // object destroyed: vtable changed
+    FakeMem freed = Build(n);  // object destroyed, so the vtable changed
 
     freed.U32(Obj(0), 0x011E9530);
     CHECK(!RsxrTex_Revalidate(freed, Obj(0), d3d0, RsxrFamily::Note, kD3d9Lo, kD3d9Hi));
@@ -302,7 +300,7 @@ TEST(texlist_revalidate_accepts_a_live_ramp_and_rejects_reuse) {
 
     renamed.Str(Obj(0) + 0x800, "data/assets/ui/other.dds");
     CHECK(!RsxrTex_Revalidate(renamed, Obj(0), d3d0, RsxrFamily::Note, kD3d9Lo, kD3d9Hi));
-    FakeMem gone;  // unreadable
+    FakeMem gone;
 
     CHECK(!RsxrTex_Revalidate(gone, Obj(0), d3d0, RsxrFamily::Note, kD3d9Lo, kD3d9Hi));
 }

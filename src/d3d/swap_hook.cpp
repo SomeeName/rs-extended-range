@@ -1,6 +1,5 @@
-// The SetTexture vtable hook of the ramp painter: patches slot 65 of the game device's vtable with a hot-patchable
-// thunk, keeps it in place (Recheck), and runs the render-thread work of swap_ramp.cpp inside an SEH guard. It never
-// changes what is bound.
+// The SetTexture vtable hook of the ramp painter. Patches slot 65 with a hot-patchable thunk, keeps it in place and
+// runs the render-thread work in an SEH guard. It never changes what is bound.
 #include "d3d/swap_hook.h"
 #include "d3d/hookutil.h"
 #include "d3d/swap.h"
@@ -13,8 +12,8 @@
 
 extern "C" HRESULT __stdcall Rsxr_SetTextureHook(IDirect3DDevice9* dev, DWORD stage, IDirect3DBaseTexture9* tex);
 
-// Hot-patchable thunks: the first 5 bytes are relocatable whole instructions, so a trampoline hooker
-// (RSMods' MemUtil::TrampHook reads vTable[65] from its dummy device) can hook this slot after us.
+// Hot-patchable thunk. The first 5 bytes are whole relocatable instructions, so a trampoline hooker like RSMods'
+// MemUtil::TrampHook can hook this slot after us.
 extern "C" __declspec(naked) void Rsxr_Thunk_SetTexture() {
     __asm {
         mov edi, edi
@@ -34,10 +33,8 @@ using rsxrd3d::LogQuiet;
 using rsxrswap::g_hook;
 using rsxrswap::kSlotSet;
 
-// One slot (thunk.hi = 0): SetTexture.
 const rsxrd3d::VtSlotPair kSlots{"ramp", kSlotSet, {reinterpret_cast<uintptr_t>(&Rsxr_Thunk_SetTexture), 0}};
 
-// d3d9's entry point of slot 65 (SetTexture).
 rsxrswap::SetTex OrigSet() {
     return reinterpret_cast<rsxrswap::SetTex>(g_hook.vt.orig.lo);
 }
@@ -70,7 +67,7 @@ uintptr_t JumpTarget(uintptr_t fn) {
     return 0;
 }
 
-// Where a d3d9 entry point really goes: "d3d9.dll", or "inline-hooked -> <module>".
+// Where a d3d9 entry point really goes, "d3d9.dll" or "inline-hooked -> <module>".
 void DescribeBody(uintptr_t fn, char* out, size_t n) {
     char mod[MAX_PATH];
     const uintptr_t to = JumpTarget(fn);

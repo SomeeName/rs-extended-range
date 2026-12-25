@@ -1,5 +1,4 @@
-// The native GuitarStrings' hooks (sites.json "strings": "native"): looked up by src/registry.cpp (Rsxr_FindHook),
-// group Strings; written by the main batch only with the native strings (Rsxr_ShouldPatch reads the rows' strs).
+// The native GuitarStrings' hooks, group Strings. The main batch writes them only with native strings.
 // X_ATTACH is a data reference and stays in the Core group, like every ref.
 #include "features/strings/hooks.h"
 #include "model/gates.h"
@@ -9,7 +8,6 @@
 namespace {
 const RsxrHook kHooks[] = {
     Rsxr_Ref("X_ATTACH", &g_rsxr_fn_attach),
-// Mid-hook rows (hooks_entries.cpp): the 16 copied-function entries.
 #define RSXR_GSE(id) Rsxr_Mid(#id, &Rsxr_Mid_##id).Gate(kRsxrGateStrings)
     RSXR_GSE(GSFR),
     RSXR_GSE(GSBD),
@@ -34,6 +32,7 @@ const RsxrHook kHooks[] = {
     Rsxr_Mid("GRM1", &Rsxr_Mid_GRM1, &g_rsxr_resume_GRM1).Gate(kRsxrGateStrings),
     Rsxr_Mid("GRM2", &Rsxr_Mid_GRM2, &g_rsxr_resume_GRM2).Gate(kRsxrGateStrings),
     Rsxr_Mid("GRM3", &Rsxr_Mid_GRM3, &g_rsxr_resume_GRM3).Gate(kRsxrGateStrings),
+    Rsxr_Mid("GRM4", &Rsxr_Mid_GRM4, &g_rsxr_resume_GRM4).Gate(kRsxrGateStrings),
 #undef RSXR_GSE
     Rsxr_Mid("GSSS", &Rsxr_Mid_GSSS, &g_rsxr_resume_GSSS, &g_rsxr_target_GSSS).Gate(kRsxrGateStrings),
     Rsxr_Mid("GSSE", &Rsxr_Mid_GSSE, nullptr, &g_rsxr_target_GSSE).Gate(kRsxrGateStrings),

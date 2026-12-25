@@ -1,4 +1,4 @@
-// The tuner's settings: [debug] tuner_autotune and [tuner] (overlay and template), their startup read.
+// The tuner settings and their startup read.
 #include "platform/settings.h"
 #include "features/tuner/tuner.h"
 #include "platform/config.h"
@@ -15,8 +15,8 @@ RsxrTunerConfig g_config;
 
 void ApplyAutotune(const RsxrSetValue& v) {
     g_rsxr_tuner_auto = static_cast<uintptr_t>(v.i);
-    // The tuner stubs only enter C++ while g_rsxr_tuner_any is set; the tuner recomputes it at its
-    // next event (UpdateAny), so set it now: any = 1 without a session is the autotune state.
+
+    // The next refresh on the game thread clears it.
     if (v.i) {
         _InterlockedExchange(&g_rsxr_tuner_any, 1);
     }
@@ -24,7 +24,7 @@ void ApplyAutotune(const RsxrSetValue& v) {
 
 void ApplyLowRange(const RsxrSetValue& v) {
     g_rsxr_lowrange = v.i ? 1 : 0;
-}  // W: read per check
+}  // W reads it on every check
 
 void StartupAutotune(RsxrSetValue& v) {
     v.i = g_config.tunerAutotune;
@@ -44,14 +44,15 @@ const RsxrSetDef kDefs[] = {
      "7-string tuner: the wrong-instrument warning and the detector's lowest open follow the lowest string.",
      ApplyLowRange},
     {"tuner.names", L"tuner", L"names", T::Bool, W::Restart, "1", 0, 1, "Extended tuning names",
-     "The song list, song pages and tuner name extended tunings, e.g. B Standard, Drop A. Applies after a restart.",
+     "The song list, song pages and tuner name extended tunings, e.g. B Standard, Drop A, and arrangement labels show "
+     "the string count, e.g. Bass (5 str). Applies after a restart.",
      nullptr},
     {"tuner.name_prefix", L"tuner", L"name_prefix", T::Text, W::Restart, "", 0, 31, "Name prefix",
      "Text before an extended tuning name (e.g. 7Str -> 7Str B Standard). Empty: none. Applies after a restart.",
      nullptr},
     {"tuner.name_suffix", L"tuner", L"name_suffix", T::Text, W::Restart, "7Str", 0, 31, "Name suffix",
      "Text after an extended tuning name (default 7Str -> B Standard 7Str; 8Str, 5Str, 6Str on the other "
-     "instruments). Empty: none. Applies after a restart.",
+     "instruments). Empty: no text on 7 strings, the others keep theirs. Applies after a restart.",
      nullptr},
 };
 }  // namespace
@@ -85,11 +86,11 @@ const RsxrUiItem kUi[] = {
     RsxrUiPlayer("tuner.lowrange", "Tuner for very low tunings",
                  "Stops the wrong-instrument warning in Drop A, A Standard and G Standard."),
     RsxrUiPlayer("tuner.names", "Extended tuning names",
-                 "Song list, song pages and tuner show names such as B Standard. Applies after a restart."),
+                 "Names such as B Standard, and labels such as Bass (5 str). Applies after a restart."),
     RsxrUiPlayer("tuner.name_prefix", "Text before the tuning name",
                  "For example 7Str gives 7Str B Standard. Can be empty. Applies after a restart."),
     RsxrUiPlayer("tuner.name_suffix", "Text after the tuning name",
-                 "For example 7Str gives B Standard 7Str. Can be empty. Applies after a restart."),
+                 "For example 7Str gives B Standard 7Str. Empty only clears it on 7 strings. Applies after a restart."),
     {U::Status, K::OnOff, "7-string tuner", LiveTuner},
     {U::Tuner, K::Section, "7-string tuner"},
     {U::Tuner, K::Row, "sessions", LiveSessions},
@@ -114,11 +115,11 @@ RsxrTunerConfig RsxrTuner_ReadIni(const wchar_t* iniPath) {
     c.tunerNamesRaw = RsxrSet_ReadTableInt(kRsxrTunerSettings, "tuner.names", iniPath);
     c.tunerNames = c.tunerNamesRaw != 0;
 
-    // A present but empty value is a choice (no prefix / no suffix), so missing != empty here.
+    // An empty value isn't the same as a missing key, which keeps the default.
     for (int i = 0; i < 2; ++i) {
         std::wstring w;
         if (!RsxrConfig_ReadPresent(L"tuner", i ? L"name_suffix" : L"name_prefix", iniPath, &w)) {
-            continue;  // missing: the default
+            continue;  // missing, keep the default
         }
 
         if (!Rsxr_ValidNameAffix(w)) {
@@ -126,7 +127,7 @@ RsxrTunerConfig RsxrTuner_ReadIni(const wchar_t* iniPath) {
             continue;
         }
 
-        std::string ascii;  // Rsxr_ValidNameAffix: printable ASCII only
+        std::string ascii;  // printable ASCII only
 
         for (wchar_t ch : w) {
             ascii.push_back(char(ch));

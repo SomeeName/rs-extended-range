@@ -44,8 +44,8 @@ one changes the stock `cmp ...,6` to `cmp ...,8`.
 <summary><b>Site inventory and bounds evidence</b></summary>
 
 The former seven-slot sites were NR2, NR4, NR6, NB2, NS3, NS4, NS5, NS8, SH2, SH4, BH1, HS2, NM1, NM5,
-NM6, FG3, FG8, SMb, SMc, CN2, CN3, CC2, BF1 and CH2. The 25th seven-bound site, PSQ1, is not
-written with C-lite. GKC writes the peg word for eight instead.
+NM6, FG3, FG8, SMb, SMc, CN2, CN3, CC2, BF1 and CH2. The 25th was the peg count,
+which GKC now writes (at least seven, eight for an eight-string guitar).
 
 **CONFIRMED statically:** each indexed array is one of these:
 

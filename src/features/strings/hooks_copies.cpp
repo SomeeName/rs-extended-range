@@ -1,5 +1,4 @@
-// The copied GuitarStrings functions (strings.h "Loops"): building the copies at startup and the entry dispatch of
-// their GS* sites (RsxrGs_Target, called by the entry stubs in hooks_stubs.cpp).
+// The copied GuitarStrings functions. Builds the copies at startup and dispatches their GS* entries (RsxrGs_Target).
 #include "features/colours/colours.h"
 #include "features/extras/extras.h"
 #include "features/strings/fncopy_specs.generated.h"
@@ -45,7 +44,6 @@ struct FnVar {
 };
 
 #define RSXR_FNV(id) {#id, &g_rsxr_fncopy_##id, &g_rsxr_fntramp_##id}
-// Indexed by RsxrGsKind.
 const FnVar kFnVars[] = {RSXR_FNV(GSFR), RSXR_FNV(GSBD), RSXR_FNV(GSUL), RSXR_FNV(GSLD), RSXR_FNV(GSFO), RSXR_FNV(GSFI),
                          RSXR_FNV(GSXF), RSXR_FNV(GSWD), RSXR_FNV(GSUP), RSXR_FNV(GSRS), RSXR_FNV(GSPK), RSXR_FNV(GSVB),
                          RSXR_FNV(GSIC), RSXR_FNV(GSDM), RSXR_FNV(GSGL), RSXR_FNV(GSHC)};
@@ -59,14 +57,14 @@ float* Rgb(int mode, int s, int state) {
 void FillPalette() {
     if (g_rsxr_native_colours) {
         g_rsxr_ns_v[0] = g_rsxr_ns_v[1] = rsxrs7::kDefaultAtlasRow;
-        return;  // RGB lookups use the native matrix; no per-query extra palette.
+        return;  // RGB lookups use the native matrix
     }
 
     const uintptr_t ref = g_rsxr_colormgr;
     const uint8_t* mgr = ref ? *reinterpret_cast<uint8_t* const*>(ref) : nullptr;
 
     for (int mode = 0; mode < 2; ++mode) {
-        // the stock dimmed value: state 2's value (max channel) of strings 0-5 (RsxrString7_DimColour)
+        // the stock dimmed value, the max channel of state 2 of strings 0-5
         float v = rsxrs7::kDefaultDim, sum = 0.0f;
         int n = 0;
 
@@ -96,19 +94,19 @@ void FillPalette() {
     g_rsxr_ns_v[0] = g_rsxr_ns_v[1] = rsxrs7::kDefaultAtlasRow;
 }
 
-// The GuitarStrings a kind's entry is about: its register, or found through the stack argument the kind names.
+// The GuitarStrings a kind's entry is about, from its register or the stack argument the kind names.
 uint8_t* StringsOf(uint32_t kind, uint8_t* reg, uint32_t a1, uint32_t a2) {
-    if (kind == kGsDim) {  // [esp+4] = session context: +0Ch -> +37Ch guitar -> +0Ch strings
+    if (kind == kGsDim) {  // [esp+4] = session context, +0x0C -> +0x37C guitar -> +0x0C strings
         uint8_t* p = a1 ? UncheckedRead<uint8_t*>(reinterpret_cast<uint8_t*>(a1), 0x0C) : nullptr;
         uint8_t* g = p ? UncheckedRead<uint8_t*>(p, rsxr::kSessionGuitar) : nullptr;
 
         return g ? UncheckedRead<uint8_t*>(g, rsxr::kGuitarStrings) : nullptr;
     }
 
-    if (kind == kGsGlow) {  // [esp+4] = StringRenderer: +4 strings
+    if (kind == kGsGlow) {  // [esp+4] = StringRenderer, +4 strings
         return a1 ? UncheckedRead<uint8_t*>(reinterpret_cast<uint8_t*>(a1), 0x04) : nullptr;
     }
-    if (kind == kGsHeadCol) {  // (headstock, guitar)
+    if (kind == kGsHeadCol) {  // args headstock, guitar
         return a2 ? UncheckedRead<uint8_t*>(reinterpret_cast<uint8_t*>(a2), rsxr::kGuitarStrings) : nullptr;
     }
 
@@ -117,10 +115,9 @@ uint8_t* StringsOf(uint32_t kind, uint8_t* reg, uint32_t a1, uint32_t a2) {
 
 // kGsFree releases all 8 pairs whatever the info.
 int CountRelease(uint8_t* gs) {
-    kRsxrGsFreed(gs);  // the guitar's per-guitar state (no 7th string object exists here)
+    kRsxrGsFreed(gs);  // the per-guitar state
 
-    // The copy frees every non-null slot of the 8 pairs; the sized free follows (GSZ1) and clears
-    // the marker, so count it here, where the marker is still set.
+    // The copy frees every non-null slot and the sized free (GSZ1) clears the marker, so count it while it is set.
     for (int s = kStock; s < kCapacity; ++s) {
         if (UncheckedRead<uint8_t*>(gs, kMain + 4 * s)) {
             RsxrAlloc_Dec(kAkStringObjs);
@@ -131,11 +128,12 @@ int CountRelease(uint8_t* gs) {
     }
 
     RsxrAlloc_Dec(kAkGuitarStrings);
+    _InterlockedDecrement(&g_strings.native);
 
     return 1;
 }
 
-// Why the native copy must not run on this GuitarStrings (the stock code runs), nullptr = it may.
+// Why the native copy must not run on this GuitarStrings, or nullptr.
 const char* Refusal(uint32_t kind, uint8_t* gs, uint8_t* info, uint32_t a2) {
     if (!RsxrGs_InfoNative(info)) {
         return "its InstrumentInfo is not native";
@@ -149,7 +147,7 @@ const char* Refusal(uint32_t kind, uint8_t* gs, uint8_t* info, uint32_t a2) {
         return "owner +24h is not its InstrumentInfo";
     }
 
-    if (kind == kGsLoad) {  // the load reads the info from (context +4) +24h
+    if (kind == kGsLoad) {  // the load reads the info from (context +4) +0x24
         uint8_t* ctx = reinterpret_cast<uint8_t*>(a2);
         uint8_t* g = ctx ? UncheckedRead<uint8_t*>(ctx, 0x04) : nullptr;
         if (!g || UncheckedRead<uint8_t*>(g, rsxr::kGuitarInfo) != info) {

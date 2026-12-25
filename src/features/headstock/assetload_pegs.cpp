@@ -10,19 +10,17 @@
 #include <cstdio>
 #include <cstring>
 
-// The pegs of the edited model: the PegSet slots' locators, their placement, and the 3+3 in-line peg swap.
+// The edited model's pegs, the PegSet locators, placement and the 3+3 in-line peg swap.
 
 using namespace rsxrasset;
 using rsxrhead::g_head;
 
 namespace {
-// ---- pegs: the PegSet slots' locator pointers (slot +8, an NiPointer, Rnd_PegSet_BindLocators
-// 0x59C980) move to the alt's Locator_Peg_<s+1>, so the stock Rnd_PegSet_ApplyTransforms 0x59C630
-// and our per-frame placement put the pegs (and their tuner letters) on the edited model. Slot 6
-// (peg 7 of the native PegSet, pegset.h) was bound by the stock binder itself: Locator_Peg_7
-// exists only in rsxr_alt, so the frame tree's name lookup finds it there; it is checked here too.
+// The PegSet slots' locator pointers (slot +8, bound by 0x59C980) move to the alt's Locator_Peg_<s+1>, so the stock
+// placement 0x59C630 puts the pegs and tuner letters on the edited model. The stock binder finds Locator_Peg_7 in
+// rsxr_alt itself, since only that model has it.
 
-void SetLocator(uint8_t* slot, uint8_t* node) {  // NiPointer assignment, as 0x59CAD0..
+void SetLocator(uint8_t* slot, uint8_t* node) {  // NiPointer assignment like 0x59CAD0
     uint8_t* cur = Rsxr_SafeRead<uint8_t*>(slot, rsxrhead::kSlotLocator);
     if (!node || cur == node) {
         return;
@@ -35,18 +33,16 @@ void SetLocator(uint8_t* slot, uint8_t* node) {  // NiPointer assignment, as 0x5
     }
 }
 
-// ---- 3+3: the in-line peg in a 7-string guitar's peg clones (kLayouts comment) ----
-// Each peg is a pool entity with its own clone of peg_bakelite.nif, which carries the merged in-line peg as
-// rsxr_alt (culled). Swapped: the bakelite parts culled, rsxr_alt shown, the bakelite locator_letter /
-// Locator_Arrow renamed (the game looks them up by name, depth-first: UI_PlayerTuner_PlacePegLetters 0x5B1A10
-// every frame, the precision widget 0x5B4DE0), so the lookups find rsxr_alt's. Undone the same way, also for a
-// recycled clone that a stock guitar gets later (StockPegs).
+// 3+3. Each peg is a pool entity with its own clone of peg_bakelite.nif, which carries the in-line peg as a culled
+// rsxr_alt. The swap culls the bakelite parts, shows rsxr_alt and renames the bakelite locator_letter and
+// Locator_Arrow, so the game's depth-first name lookups (0x5B1A10, 0x5B4DE0) find rsxr_alt's. RestorePegs undoes it
+// when the same guitar goes back to the stock headstock. A new guitar gets new clones.
 constexpr const char* kLetter = "locator_letter";
 constexpr const char* kArrow = "Locator_Arrow";
 constexpr const char* kLetterOff = "rsxrs_locator_letter";
 constexpr const char* kArrowOff = "rsxrs_Locator_Arrow";
 
-uint8_t* FindOutside(uint8_t* root, uint8_t* alt, const char* want) {  // in root's children except alt's subtree
+uint8_t* FindOutside(uint8_t* root, uint8_t* alt, const char* want) {  // searches root's children except alt's subtree
     uint8_t* found = nullptr;
 
     EachChild(root, [&](uint8_t* c) {
@@ -60,11 +56,11 @@ uint8_t* FindOutside(uint8_t* root, uint8_t* alt, const char* want) {  // in roo
     return found;
 }
 
-// show = true: in-line peg; false: the option's own (stock) peg. Returns whether the clone has an rsxr_alt.
+// Shows the in-line peg, or the option's own peg. Returns whether the clone has an rsxr_alt.
 bool PegShowInline(uint8_t* entity, bool show) {
     uint8_t* eroot = entity ? rsxrscene::EntityRoot(entity) : nullptr;
     uint8_t* alt = eroot ? FindAlt(eroot) : nullptr;
-    uint8_t* root = alt ? Rsxr_SafeRead<uint8_t*>(alt, kParent) : nullptr;  // the clone's top object ("Scene Root")
+    uint8_t* root = alt ? Rsxr_SafeRead<uint8_t*>(alt, kParent) : nullptr;  // the clone's "Scene Root"
     if (!root) {
         return false;
     }
@@ -79,7 +75,7 @@ bool PegShowInline(uint8_t* entity, bool show) {
         rsxrscene::NameOfNode(c, nm, sizeof nm);
         if (!std::strcmp(nm, kLetter) || !std::strcmp(nm, kArrow) || !std::strcmp(nm, kLetterOff) ||
             !std::strcmp(nm, kArrowOff)) {
-            return true;  // locators: renamed, never culled
+            return true;  // locators are renamed, never culled
         }
 
         SetCulled(c, show);
@@ -94,7 +90,6 @@ bool PegShowInline(uint8_t* entity, bool show) {
     return true;
 }
 
-// Whether a scene node is the rsxr_alt part of a 3+3 peg clone.
 bool IsAltNode(const uint8_t* node) {
     char name[16] = {};
 
@@ -113,8 +108,8 @@ uint8_t* PegSet(const Head& h) {
 
 void FindLocators(Head& h) {
     uint8_t* info = Rsxr_SafeRead<uint8_t*>(h.guitar, kGuitarInfo);
-    // InstrumentInfo +8 = InvertGuitarStrings (CONFIRMED Rnd_InstrumentInfo_FromProfile 0x58ABDB: profile +12h),
-    // the byte the stock binder 0x59C980 picks Locator_Invert_Peg_%d by (0x59CA2B); +9 lefty, +0Ah in-line.
+    // InstrumentInfo +8 is InvertGuitarStrings (CONFIRMED 0x58ABDB, profile +0x12). The stock binder picks
+    // Locator_Invert_Peg_%d by it (0x59CA2B). +9 is lefty, +0x0A in-line.
     const bool invert = info && Rsxr_SafeRead<uint8_t>(info, kInfoInverted) != 0;
 
     for (int s = 0; s < kSegs + kExtra; ++s) {
@@ -132,9 +127,8 @@ void FindLocators(Head& h) {
     }
 }
 
-// The stock binder seats the extra slots (6 / 7) on the first Locator_Peg_7 / _8 of the frame, possibly after
-// SwapLocators ran: with two models merged (the 8-peg rsxr_alt and the 7-peg rsxr_alt5) that is the hidden model's.
-// Every shown frame: a seated extra slot sits on the shown model's locator.
+// The stock binder seats slots 6/7 on the first Locator_Peg_7/8 of the frame, which with two merged models may be the
+// hidden one's. Every shown frame, a seated extra slot is moved to the shown model's locator.
 void KeepExtraLocators(Head& h) {
     uint8_t* pegset = PegSet(h);
     if (!pegset) {
@@ -166,7 +160,7 @@ void SwapLocators(Head& h, bool toAlt) {
         uint8_t* slot = rsxrhead::Slot(pegset, kSegs + e);
 
         if (h.altLocX[e] && Rsxr_SafeRead<uint8_t>(slot, 0)) {
-            SetLocator(slot, h.altLocX[e]);  // the binder's own choice; kept on the alt either way
+            SetLocator(slot, h.altLocX[e]);  // the binder's own choice
             ++n;
         }
     }
@@ -219,7 +213,7 @@ void PlacePegs(Head& h) {
     }
 }
 
-void InlinePegs(Head& h) {  // every frame while shown on a non-in-line frame; cheap once done
+void InlinePegs(Head& h) {  // every frame while shown on a non-in-line frame
     uint8_t* pegset = PegSet(h);
     if (!pegset || !Rsxr_SafeRead<uint8_t>(pegset, rsxrhead::kPegLoaded)) {
         return;
@@ -236,11 +230,10 @@ void InlinePegs(Head& h) {  // every frame while shown on a non-in-line frame; c
 
         ++n;
 
-        h.pegDone[s] = e;  // also without a merged peg in this clone: left as it is (logged once)
+        h.pegDone[s] = e;  // also without a merged peg, logged once
 
         if (PegShowInline(e, true)) {
             ++swapped;
-            _InterlockedExchange(&g_head.pegSwapEver, 1);
         }
     }
 
@@ -267,15 +260,12 @@ void RestorePegs(Head& h) {
     }
 }
 
-// A stock guitar (not shown with the 7-string model): once per loaded PegSet, any peg clone still showing the
-// in-line peg (a pool instance recycled from a 7-string guitar) gets its own peg back. Only after a swap ever.
-// ---- 2+2 bass on our in-line model (issue #501) ----
-// The 2+2 option's pegs are much bigger than the in-line option's and overlap at the in-line model's spacing (the low
-// B peg reached the top of the screen in the tuner). An extended bass on a 2+2 frame draws them smaller.
+// The 2+2 bass pegs are much bigger than the in-line ones and overlap at the in-line spacing, so an extended bass on a
+// 2+2 frame draws them smaller (issue #501).
 constexpr float kBassPairPegScale = 0.6f;
-constexpr uint32_t kNodeScale = 0x7C;  // NiAVObject local scale (what Entity_SetScale 0x7AE2C0 writes)
+constexpr uint32_t kNodeScale = 0x7C;  // NiAVObject local scale, as Entity_SetScale 0x7AE2C0 writes it
 
-// The peg entities of the PegSet's first `count` slots at scale k (only where it differs: a direct write per peg).
+// The peg entities of the first `count` slots at scale k, written only where it differs.
 void ScalePegs(uint8_t* pegset, unsigned count, float k) {
     for (unsigned s = 0; s < count && s < unsigned(rsxrhead::kCapacity); ++s) {
         uint8_t* e = Rsxr_SafeRead<uint8_t*>(rsxrhead::Slot(pegset, int(s)), rsxrhead::kSlotEntity);
@@ -287,41 +277,17 @@ void ScalePegs(uint8_t* pegset, unsigned count, float k) {
     }
 }
 
-void BassPairPegs(Head& h) {  // every frame while shown on a 2+2 frame; cheap once done
+void BassPairPegs(Head& h) {  // every frame while shown on a 2+2 frame
     uint8_t* pegset = PegSet(h);
 
     if (pegset && Rsxr_SafeRead<uint8_t>(pegset, rsxrhead::kPegLoaded)) {
         ScalePegs(pegset, Rsxr_SafeRead<uint16_t>(pegset, rsxrhead::kPegCount), kBassPairPegScale);
     }
 }
-
-void StockPegs(Head& h) {
-    uint8_t* pegset = PegSet(h);
-    if (!pegset || pegset == h.pegCheckedSet || !Rsxr_SafeRead<uint8_t>(pegset, rsxrhead::kPegLoaded)) {
-        return;
-    }
-
-    h.pegCheckedSet = pegset;
-
-    for (int s = 0; s < rsxrhead::kCapacity; ++s) {
-        uint8_t* slot = rsxrhead::Slot(pegset, s);
-        uint8_t* e = Rsxr_SafeRead<uint8_t*>(slot, rsxrhead::kSlotEntity);
-        uint8_t* root = e ? rsxrscene::EntityRoot(e) : nullptr;
-        uint8_t* alt = root ? FindAlt(root) : nullptr;
-
-        if (alt && !(Rsxr_SafeRead<uint16_t>(alt, kFlags) & 1)) {
-            PegShowInline(e, false);
-        }
-    }
-
-    ScalePegs(pegset, rsxrhead::kCapacity, 1.0f);  // a recycled peg of a 2+2 extended bass
-}
 }  // namespace rsxrasset
 
-// PGH1: whether a peg mesh of the highlight pass lies in a part of a 3+3 peg clone that PegShowInline hid: the
-// mesh or an ancestor is culled and is rsxr_alt or a sibling of it. The pass draws its mesh list (collected at
-// setup by NiNode 0x9E1360, which ignores the cull flag) without looking at the flag, so without this the
-// hidden bakelite knob (or the hidden in-line knob) got the selected peg's glow. Any other mesh: false.
+// PGH1. Whether a peg mesh lies in a 3+3 clone part that PegShowInline hid. The pass draws its mesh list without
+// checking the cull flag, so the hidden knob got the selected peg's glow.
 extern "C" int __cdecl RsxrAsset_PegMeshHidden(const uint8_t* mesh) {
     const uint8_t* n = mesh;
 
@@ -350,9 +316,8 @@ extern "C" int __cdecl RsxrAsset_PegMeshHidden(const uint8_t* mesh) {
     return 0;
 }
 
-// PGH1 0x5431DC in Rnd_StringRenderer_PegHighlightPass 0x543150 (EBX = the peg mesh, after the slot checks):
-// replaces `push 0Eh; fstp [ebp-10h]`. A hidden mesh continues the loop at 0x54338A like the pass's own skips
-// (ECX = the index, the loop-invariant 1.0 stays on the FPU stack).
+// PGH1 0x5431DC in Rnd_StringRenderer_PegHighlightPass 0x543150, EBX = peg mesh, replaces `push 0x0E; fstp
+// [ebp-0x10]`. A hidden mesh continues the loop at 0x54338A like the pass's own skips. ECX = index.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PGH1(RsxrMid::Context& c) {
     if (RsxrAsset_PegMeshHidden(reinterpret_cast<const uint8_t*>(c.ebx))) {
         c.jump = kPGH1Skip;

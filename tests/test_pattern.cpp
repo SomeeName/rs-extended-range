@@ -30,8 +30,8 @@ TEST(find_all_reports_every_overlapping_match) {
     CHECK_EQ(hits[1], size_t(1));
 }
 
-// fix/colours2: the anchored (memchr on the rarest fixed byte) search must return exactly what the
-// naive scan returns, in the same ascending order, including wildcards, overlaps, edges and maxHits.
+// The anchored search, memchr on the rarest fixed byte, must return exactly what the naive scan returns in the same
+// order, including wildcards, overlaps, edges and maxHits.
 static std::vector<size_t> NaiveFind(const uint8_t* d, size_t size, const RsxrPattern& p, size_t maxHits) {
     std::vector<size_t> h;
     const size_t n = p.bytes.size();

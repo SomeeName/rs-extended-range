@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import struct
-import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -30,18 +29,6 @@ def sites() -> tuple:
 
 CRT_MEMSET = 0xF5B0C0  # the CRT memset (VMProtect-wrapped in the game image)
 SECURITY_CHECK_COOKIE = 0xF5AB08
-
-
-def call_after() -> set[str]:
-    """Read After placement from registration; reject an unrecognised spelling instead of silently using Before."""
-    out = set()
-    pattern = r'Rsxr_Mid\(\s*"(\w+)"[^)]*\)((?:\s*\.\w+\([^)]*\))*)'
-    for path in sorted((REPO / "src" / "features").glob("*/registration.cpp")):
-        source = re.sub(r"//[^\n]*|/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S)
-        rows = [sid for sid, modifiers in re.findall(pattern, source) if ".After()" in modifiers]
-        assert len(rows) == source.count(".After()"), f"unrecognised After registration in {path}"
-        out.update(rows)
-    return out
 
 
 def run_checked(uc, start: int, until: int, *, count: int = 50000):

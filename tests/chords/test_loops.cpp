@@ -21,6 +21,6 @@ TEST(chordloops_require_native_strings) {
     CHECK(Rsxr_ShouldPatch(*h, false, false, false, true));
 
     for (const char* id : {"N22", "N23", "NF2", "NF3", "CT4", "CT5", "CT6", "CT7", "CT8", "CT9", "CT10", "CT11"}) {
-        CHECK(Rsxr_FindHook(id) == nullptr);  // the seven-slot chord-loop sites went with [chords] native_chordloops
+        CHECK(Rsxr_FindHook(id) == nullptr);  // the seven-slot chord-loop sites went with native_chordloops
     }
 }

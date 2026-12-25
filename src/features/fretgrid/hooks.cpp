@@ -1,6 +1,4 @@
-// The native FretGrid's game glue (fretgrid.h): the switch and stride exports, the deferred layout write on the
-// game thread, the stock -> native grid replacement through the game's allocator, and the FGHK / FGCT
-// mid-hook callbacks (FGRB: hooks_build.cpp). The logic it calls is fretgrid.cpp.
+// Game glue for the native FretGrid. It writes the deferred layout, replaces grids and runs FGHK and FGCT.
 #include "features/colours/colours.h"
 #include "features/fretgrid/fretgrid.h"
 #include "model/instrument.h"
@@ -35,17 +33,14 @@ namespace rsxrfg {
 namespace {
 ApplyFn g_apply = nullptr;
 bool g_applied = false, g_failed = false;
-unsigned g_attempts = 0;  // deferred writes tried (ApplyResult::Retry: the freeze timed out)
+unsigned g_attempts = 0;  // deferred writes tried
 DWORD g_retryAt = 0;      // Now() of the next try after a Retry
-// Set (last, with a barrier) by SetDeferredApply once startup has collected the deferred sites. FGHK is written
-// with the main batch on the startup thread, so the game thread can reach OnGuitarUpdate before that: until
-// then it must wait (CONFIRMED in the game, tests/full-test A_try3_stuck.log: the early update saw g_apply ==
-// nullptr, switched native_fretgrid off silently and left native_publish / native_tuner waiting forever).
+// Set last by SetDeferredApply once startup has the deferred sites. The game thread can reach OnGuitarUpdate before
+// that and must wait. CONFIRMED in A_try3_stuck.log, where an early update turned native_fretgrid off and stalled.
 volatile long g_ready = 0;
 int g_migrated = 0;
-// Faults in OnGuitarUpdate after the layout was written. Migration must go on (a stock-size grid under the native
-// stride is read past its end). After kMigrateFaults, stop trying and keep guitar updates skipped: resetting the
-// stride variable alone cannot undo the native layout patches, and other guitars may already have native grids.
+// Faults in OnGuitarUpdate after the layout write. After kMigrateFaults, guitar updates stay skipped, because the
+// stride variable alone cannot undo the layout patches and other guitars may already have native grids.
 constexpr int kMigrateFaults = 3;
 int g_migrateFaults = 0;
 
@@ -102,7 +97,6 @@ void* (*g_construct)(void*) = GameCtor;
 void (*g_free)(void*, uint32_t) = GameFree;
 uint32_t (*g_tick)() = nullptr;  // SetTickSourceForTests; null = GetTickCount
 
-// The millisecond clock of the deferred-write retry.
 uint32_t Now() {
     return g_tick ? g_tick() : GetTickCount();
 }
@@ -119,12 +113,12 @@ void SetTickSourceForTests(uint32_t (*tick)()) {
     g_tick = tick;
 }
 
-void OnGridCreated(uint8_t* grid) noexcept {
+void OnGridCreated(const uint8_t* grid, const uint8_t* guitar) noexcept {
     if (!g_applied || g_failed) {
         return;
     }
 
-    if (!MarkNative(grid)) {
+    if (!MarkNative(grid, guitar)) {
         // Safe policy: an unregistered native grid would be migrated as if stock-size. Never migrate again.
         DisableMigration();
         RsxrLog("fretgrid: registering native grid %p failed - migration disabled", grid);
@@ -146,12 +140,12 @@ bool LayoutPending() {
 
 bool OnGuitarUpdate(uint8_t* guitar) {
     if (g_failed || !guitar || !g_ready) {
-        return !g_applied;  // after a migration failure the native patches still require a compatible grid
+        return !g_applied;  // the native patches still need a compatible grid
     }
 
     __try {
         if (!g_applied) {
-            if (!g_apply) {  // nothing deferred: the Fretgrid group was disabled at startup (cascade done there)
+            if (!g_apply) {  // the Fretgrid group was disabled at startup
                 g_failed = true;
                 g_rsxr_native_fretgrid = 0;
                 RsxrLog("fretgrid: no deferred sites - native layout off");
@@ -189,7 +183,7 @@ bool OnGuitarUpdate(uint8_t* guitar) {
         uint8_t** slot = reinterpret_cast<uint8_t**>(guitar + rsxr::kGuitarGrid);
         uint8_t* old = *slot;
         if (RegistryFailed() && !IsNative(old)) {
-            return false;  // an unregistered grid may still be stock-size; no native access or sized migration
+            return false;  // an unregistered grid may still be stock-size
         }
 
         if (NeedsMigration(old)) {
@@ -201,7 +195,7 @@ bool OnGuitarUpdate(uint8_t* guitar) {
             g_construct(fresh);
             MigrateGrid(old, fresh);
             *slot = fresh;
-            MarkNative(fresh);
+            MarkNative(fresh, guitar);
             g_free(old, kSizeStock);
             ++g_migrated;
             RsxrLog("fretgrid: guitar %p: stock-size FretGrid %p replaced by native %p (%d so far)", guitar, old, fresh,
@@ -209,8 +203,10 @@ bool OnGuitarUpdate(uint8_t* guitar) {
         }
     } __except (Rsxr_FaultFilter(GetExceptionCode())) {
         if (!g_applied) {
-            RsxrLog("fretgrid: OnGuitarUpdate faulted before the layout switch (guitar %p)", guitar);
+            RsxrLog("fretgrid: OnGuitarUpdate faulted before the layout switch (guitar %p) - native layout off",
+                    guitar);
             g_failed = true;
+            g_rsxr_native_fretgrid = 0;
         } else if (++g_migrateFaults < kMigrateFaults) {
             RsxrLog("fretgrid: OnGuitarUpdate faulted (guitar %p, %d of %d) - tried again on the next update", guitar,
                     g_migrateFaults, kMigrateFaults);
@@ -228,45 +224,19 @@ bool OnGuitarUpdate(uint8_t* guitar) {
 }  // namespace rsxrfg
 
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_FGHK(RsxrMid::Context& c) {
-    const RsxrMid::GameFcw fcw(c);  // game code runs below: the game's x87 control word
+    const RsxrMid::GameFcw fcw(c);  // the game's x87 control word for game code
 
-    rsxrcolour::DrainPending();  // a colour publish requested by another thread, on the game thread
+    rsxrcolour::DrainPending();  // a publish requested by another thread
     if (!rsxrfg::OnGuitarUpdate(*reinterpret_cast<uint8_t**>(c.esp + 4))) {
-        RsxrMid::Ret(c, 4);  // stdcall(guitar): skip all native grid access, including after migration gives up
+        RsxrMid::Ret(c, 4);  // stdcall(guitar): skip all native grid access
     }
 }
 
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_FGCT(RsxrMid::Context& c) {
-    // No C++ exception may reach the game's constructor frame; OnGridCreated is noexcept and applies the
-    // fail-safe policy itself, this is the last line of defence.
+    // No C++ exception may reach the game's constructor frame. OnGridCreated is noexcept, this is the last guard.
     try {
-        rsxrfg::OnGridCreated(reinterpret_cast<uint8_t*>(c.eax));
+        rsxrfg::OnGridCreated(RsxrMid::Ptr(c.eax), RsxrMid::Ptr(c.esi));
     } catch (...) {
         rsxrfg::DisableMigration();
-    }
-}
-
-extern "C" void __cdecl RsxrFg_BuildExtra(uint8_t* grid, uint8_t* guitar) {
-    // Cell() is native-stride: only once the layout is written (the switch is set while the stride is still stock)
-    // and only for a grid built native (a stock-size grid built before the first FGHK is migrated later).
-    if (!g_rsxr_native_fretgrid || !grid || !guitar || rsxrfg::RowStride() != rsxrfg::kRowNative ||
-        !rsxrfg::IsNative(grid)) {
-        return;
-    }
-
-    __try {
-        const uint8_t* info = rsxr::GuitarInfo(guitar);
-        if (!info || info[rsxr::kInfoStrings] != rsxrfg::kStock) {
-            return;  // a 6-string guitar only (bass: 4 strings)
-        }
-
-        static int logged = 0;
-        const int n = rsxrfg::FillExtraCells(grid, info[rsxr::kInfoFrets]);
-
-        if (logged < 3) {
-            ++logged;
-            RsxrLog("fretgrid: grid %p, local points of cells 6/7 built for %d fret rows", grid, n);
-        }
-    } __except (Rsxr_FaultFilter(GetExceptionCode())) {
     }
 }

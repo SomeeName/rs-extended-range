@@ -9,6 +9,9 @@ namespace {
 SRWLOCK g_lock = SRWLOCK_INIT;
 RsxrStartStatus g_start;
 RsxrSongStatus g_song;
+RsxrExeCheckStatus g_exe;
+const char* g_disabled[kRsxrStatusMaxDisabledGroups] = {};
+int g_disabledCount = 0;
 }  // namespace
 
 void RsxrStatus_SetStart(const RsxrStartStatus& s) {
@@ -26,6 +29,71 @@ RsxrStartStatus RsxrStatus_Start() {
     return s;
 }
 
+void RsxrStatus_SetExeCheck(bool known, bool matches) {
+    AcquireSRWLockExclusive(&g_lock);
+    g_exe.done = true;
+    g_exe.known = known;
+    g_exe.matches = known && matches;
+    ReleaseSRWLockExclusive(&g_lock);
+}
+
+RsxrExeCheckStatus RsxrStatus_ExeCheck() {
+    AcquireSRWLockShared(&g_lock);
+    const RsxrExeCheckStatus s = g_exe;
+
+    ReleaseSRWLockShared(&g_lock);
+
+    return s;
+}
+
+void RsxrStatus_AddDisabledGroup(const char* name) {
+    AcquireSRWLockExclusive(&g_lock);
+    bool seen = false;
+
+    for (int i = 0; i < g_disabledCount; ++i) {
+        seen = seen || g_disabled[i] == name;
+    }
+
+    if (name && !seen && g_disabledCount < kRsxrStatusMaxDisabledGroups) {
+        g_disabled[g_disabledCount++] = name;
+    }
+
+    ReleaseSRWLockExclusive(&g_lock);
+}
+
+void RsxrStatus_ClearDisabledGroups() {
+    AcquireSRWLockExclusive(&g_lock);
+    g_disabledCount = 0;
+    ReleaseSRWLockExclusive(&g_lock);
+}
+
+void RsxrStatus_RemoveDisabledGroup(const char* name) {
+    AcquireSRWLockExclusive(&g_lock);
+    int kept = 0;
+
+    for (int i = 0; i < g_disabledCount; ++i) {
+        if (g_disabled[i] != name) {
+            g_disabled[kept++] = g_disabled[i];
+        }
+    }
+
+    g_disabledCount = kept;
+    ReleaseSRWLockExclusive(&g_lock);
+}
+
+int RsxrStatus_DisabledGroups(const char** names, int max) {
+    AcquireSRWLockShared(&g_lock);
+    const int count = g_disabledCount;
+
+    for (int i = 0; i < count && i < max; ++i) {
+        names[i] = g_disabled[i];
+    }
+
+    ReleaseSRWLockShared(&g_lock);
+
+    return count;
+}
+
 void RsxrStatus_SetSong(int entries, int strings, bool bass, bool active, const int16_t* tuning) {
     AcquireSRWLockExclusive(&g_lock);
     g_song.songs += 1;
@@ -33,7 +101,7 @@ void RsxrStatus_SetSong(int entries, int strings, bool bass, bool active, const 
     g_song.strings = strings;
     g_song.bass = bass;
     g_song.active = active;
-    g_song.t6 = active && tuning && entries > 6 ? tuning[6] : 0;  // tuning holds `entries` values
+    g_song.t6 = active && tuning && entries > 6 ? tuning[6] : 0;
 
     for (int i = 0; i < int(std::size(g_song.tuning)); ++i) {
         g_song.tuning[i] = tuning && i < entries ? tuning[i] : 0;

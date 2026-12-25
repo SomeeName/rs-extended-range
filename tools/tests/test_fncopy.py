@@ -250,6 +250,15 @@ def test_transforms_copy_equals_stock_for_six_strings():
     assert run_transforms(True, 6, STOCK_MODES) == stock
 
 
+def test_transforms_of_a_left_handed_guitar():
+    """The left-handed flag clears the z angle of the turned strings, for the extra strings too."""
+    stock = run_transforms(False, 6, STOCK_MODES, left_handed=True)
+    copy = run_transforms(True, 8, STOCK_MODES, left_handed=True)
+    assert stock != run_transforms(False, 6, STOCK_MODES), "the flag must matter for this test"
+    for want, got in zip(stock, copy, strict=True):
+        assert got == want + [want[0]] * 2
+
+
 def test_transforms_extra_strings_take_string_zero_mode():
     # Strings 6 and 7 (the seventh and eighth) turn like string 0 (swing toward the neck's middle), main and ghost.
     main, ghost = run_transforms(True, 8, STOCK_MODES)

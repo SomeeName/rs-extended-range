@@ -25,6 +25,7 @@ SITE = 0x5325D1
 
 INFO = DATA + 0x52000  # note info, +29h string
 PROP = DATA + 0x52100  # layer property, +20h u16 layer
+PROP_SIZE, GUARD = 0x28, 0x80  # the bytes checked before and after it
 TAIL_STRING, LAYER = 0x29, 0x20
 TAIL_BASE, TAIL_STEP = 0x14, 2
 STOCK_STRINGS = range(6)
@@ -42,11 +43,13 @@ def layer(emu: Emu, s: int, bass: bool = False) -> int:
     info = bytearray(0x40)
     info[TAIL_STRING] = s
     emu.uc.mem_write(INFO, bytes(info))
-    emu.uc.mem_write(PROP, b"\xaa" * 0x28)
+    emu.uc.mem_write(PROP - GUARD, b"\xaa" * (2 * GUARD + PROP_SIZE))
     emu.run(START, END, {**EXT_REGS, UC_X86_REG_EBX: INFO, UC_X86_REG_EAX: PROP})
     assert emu.uc.reg_read(UC_X86_REG_ESI) == PROP
-    assert emu.read(PROP + LAYER + 2, 1) == b"\xaa"
-    return struct.unpack("<H", emu.read(PROP + LAYER, 2))[0]
+    around = emu.read(PROP - GUARD, 2 * GUARD + PROP_SIZE)
+    at = GUARD + LAYER
+    assert around[:at] + around[at + 2 :] == b"\xaa" * (len(around) - 2), "a write outside the layer"
+    return struct.unpack("<H", around[at : at + 2])[0]
 
 
 def test_tl1_site_is_before_the_layer_store():

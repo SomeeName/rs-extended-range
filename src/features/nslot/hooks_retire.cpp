@@ -1,4 +1,4 @@
-// The deferred free of unpublished T8/C8 arrays (issue #642). The registry lookups in hooks.cpp walk g_rsxr_ns
+// The deferred free of unpublished T8/C8 arrays (issue #642). The registry lookups in hooks_lookup.cpp walk g_rsxr_ns
 // without the lock and hand out pointers into the arrays, so a reader on another thread may still hold a record after
 // a writer unpublished its array. Writers therefore retire an array instead of freeing it. It is freed only after a
 // later song free AND at least kRetireMs later, whichever comes last.

@@ -6,17 +6,17 @@
 #include <cstdint>
 
 struct RsxrHookTable;
-// PA1 PA2 PM0 PR0 PT1 PM1 PE0 PC1-PC4 (group Pitch, written only with the native pitch storage) and S1 S3 I1 S4
-// (the song's 7-string mode at detection setup, group Core): registration.cpp.
+// Hook sites are listed in registration.cpp. The Pitch group needs the native pitch storage. S1 S3 I1 S4 set the
+// song's 7-string mode at detection setup and belong to group Core.
 extern const RsxrHookTable kRsxrPitchHooks;
 extern const RsxrHookTable kRsxrPitchCoreHooks;
 
-// ---- the song's 7-string mode (hooks_mode.cpp; stub S1 in hooks_stubs_mode.cpp, mid-hooks S3 / I1 in hooks_mid.cpp,
-// S4 in hooks_calls.cpp) ---- Game layouts, September 2022 exe (docs/ARCHITECTURE.md, Q1-Q3).
+// ---- the song's 7-string mode (hooks_mode.cpp, hooks_stubs_mode.cpp, hooks_mid.cpp, hooks_calls.cpp) ----
+// Game layouts, the same in the September 2022 and Learn & Play exes.
 namespace rsxr {
 constexpr uint32_t kDetInstrument = 0x11EC;  // detector: instrument type, 2 = bass
-constexpr uint32_t kDetFloor = 0x11F4;       // detector: raw candidate floor MIDI (reset 0x4DBF73 writes 24)
-constexpr uint32_t kDetLowestOpen = 0x11F8;  // detector: lowest open MIDI (pitch filter)
+constexpr uint32_t kDetFloor = 0x11F4;       // detector: raw candidate floor MIDI, reset 0x4DBF73 writes 24
+constexpr uint32_t kDetLowestOpen = 0x11F8;  // detector: lowest open MIDI, used by the pitch filter
 constexpr uint32_t kDetOwner = 0x1238;       // detector: Play_DetectInput*
 constexpr uint32_t kDetTuning = 0x1340;      // detector: int16 tuning[6]
 constexpr uint32_t kInputMatcher = 0x8;      // Play_DetectInput: matcher*
@@ -24,25 +24,33 @@ constexpr uint32_t kMatcherDetector = 0x4;   // matcher: detector*
 constexpr uint32_t kMatcherTuning = 0x44;    // matcher: int16 tuning[6]
 }  // namespace rsxr
 
-// Called from the asm stubs (cdecl, integer-only - no x87 code: callers keep values in FPU registers).
+// Called from the asm stubs, cdecl. No x87 code, because the callers keep values in FPU registers.
 // S1: base MIDI of string 6 for this tuning array (35 + t6), or rsxr::kNotActive.
 extern "C" __declspec(dllexport) int __cdecl Rsxr_Base6(const void* tuningKey);
 // S4: song setup handed the SNG tuning to the detector. Sets or clears 7-string mode.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_OnSongTuning(void* session, void* detector,
                                                                 const RsxrInt16Vec* tuning);
-// S3: Play_Detector_SetTuning just copied `tuning` (ESI, the caller's std::vector<int16>) into the
-// detector. A 7-entry vector on a non-bass detector lowers its lowest open MIDI to 35 + tuning[6]
-// (never raises it); anything else stays stock. Reads no side-store state.
+// S3: Play_Detector_SetTuning just copied the tuning vector in ESI into the detector. A 7-entry vector on a guitar
+// detector lowers its lowest open MIDI to 35 + tuning[6], never raises it. With the native storage, RsxrPitch_DetTuned
+// also counts the extra strings it keeps for the loaded song.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_OnDetectorTuned(void* detector, const RsxrInt16Vec* tuning);
-// PT1 / PR0 / S4: extended bass strings 4 / 5 on the detector the song bound (features/bass/bass.h): open MIDI,
-// lowest open MIDI, raw floor 22; stock floor back on a bass detector without the mode. Integer only, never throws.
+// PT1, PR0 and S4 set up extended bass strings 4 and 5 on the song's detector. They set the open notes, the lowest
+// open note and the raw floor (rsxrp::Floor), and put the stock floor back otherwise. Integer only, never throws.
 extern "C" __declspec(dllexport) void __cdecl RsxrPitch_BassDetector(uint8_t* det);
-// Per song (song setup): the low B / high C bend holds of the last song (a new note may reuse an address).
+// Clears the low B's bend holds of the last song, because a new note may reuse an address.
 void RsxrPitch_ResetBends();
 
-// Song setup (Rsxr_OnSongTuning) runs the other features' per-song work from a table, the way the hook tables are
-// listed. Each step runs its rows in table order at one point of the song setup: Tuning after the status panel,
-// Reset after the side store, Detector after the session's guitar is read, Done after the song setup log line.
+// Which song a detector was set up for. Song setup (S4) records it, and freeing the song ends it. Modes without song
+// setup, such as Guitarcade, use the same detector later, so the extra strings only count while their song is loaded.
+void RsxrPitch_SongLoaded(const uint8_t* det, const void* song);
+void RsxrPitch_SongFreed(void* song);  // any thread
+// True when the detector's song was freed. False for a detector that never had one.
+bool RsxrPitch_SongGone(const uint8_t* det);
+// The extended bass strings of the detector's song, 0 for none or when the song is gone.
+uint32_t RsxrPitch_BassStrings(const void* det);
+
+// Song setup runs the other features' per-song work from this table. Each step runs its rows in order at one point:
+// Tuning after the status panel, Reset after the side store, Detector after the guitar is read, Done after the log.
 enum class RsxrSongStep { Tuning, Reset, Detector, Done };
 
 struct RsxrSongHook {
@@ -55,50 +63,41 @@ struct RsxrSongHooks {
     size_t count;
 };
 
-// The table (src/registry.cpp).
 extern const RsxrSongHooks kRsxrSongHooks;
-// At startup, before any site is patched: the native pitch storage goes on (mandatory since 1.0) when MSVCR100's
-// _msize is found (g_rsxr_fn_msize), and stays off with a log line when it is not.
+// Turns the native pitch storage on before patching, if MSVCR100's _msize was found. Otherwise logs and stays off.
 void RsxrPitch_Configure();
 
-// ---- its state per detector / matcher (sidestore.cpp) ----
-// 7-string state per game object, keyed by the address of the object's 6-entry tuning array
-// (detector + 0x1340, matcher + 0x44). Thread-safe.
+// ---- state per detector and matcher (sidestore.cpp) ----
+// Keyed by the address of the object's 6-entry tuning array, detector + 0x1340 or matcher + 0x44. Thread-safe.
 struct RsxrEntry {
     bool active;  // 7-string mode for this object
     int16_t t6;   // tuning offset of string 6 relative to B1
 };
 
 void RsxrStore_Set(const void* key, RsxrEntry e);
-bool RsxrStore_Get(const void* key, RsxrEntry* out);  // false if the key was never set (or set inactive)
+bool RsxrStore_Get(const void* key, RsxrEntry* out);  // false if never set or inactive
 bool RsxrStore_AnyActive();                           // some key is in 7-string mode
-// Empties the store. Also constructs the map on first use: Rsxr_Startup calls it before patching
-// so the construction (which allocates) never happens inside a game frame.
+// Empties the store. The first call also builds the map, so startup calls it before patching to keep the
+// allocation out of game frames.
 void RsxrStore_ClearAll();
 
-// Leak audit: active entries kept at most (older ones are dead sessions); the number of entries now.
+// Leak audit. Older active entries are dead sessions.
 constexpr size_t kRsxrStoreMax = 64;
 int RsxrStore_Count();
 
-// ---- the native pitch storage (hooks.cpp, logic pitch.cpp, mid-hooks hooks_mid.cpp and hooks_calls.cpp) ----
-
-// Native 8-entry tuning / open-MIDI storage of the detector and matcher (docs/ARCHITECTURE.md), a member of the
-// native 7-string unit (no ini switch since 1.0; needs MSVCR100's _msize).
+// ---- native pitch storage (hooks.cpp, pitch.cpp, hooks_mid.cpp, hooks_calls.cpp) ----
 //
-// Both objects keep every stock field; the stock code still writes and reads the six-entry arrays.
-// The grown allocations (PA1/PA2) carry capacity-8 tails the DLL maintains next to the stock arrays
-// (PR0 reset, S3/PT1 SetTuning exits, PM0 matcher ctor, PM1 matcher SetTuning), so slots 0..5 of a
-// tail always equal the stock array. The expected-pitch ports (PE0 for 0x873E90, rsxrp::ExpectedPitch8 for 0x873F80
-// via the PC1-PC4 call sites) read strings 6/7 from them. The active count stays 6 / 4 (bass): this step publishes no
-// new count.
+// The detector and matcher get 8-entry tuning and open-note arrays next to the stock 6-entry ones. The stock code
+// still reads and writes its own arrays. PA1 and PA2 grow the allocations, and the reset, SetTuning and constructor
+// hooks keep slots 0..5 of the tail equal to the stock array. The expected-pitch ports PE0 and PC1-PC4 read
+// strings 6 and 7 from the tail.
 //
-// Detector (stock 13B8h -> 13E0h): int16 tuning8 +13B8h, int16 openMidi8 +13C8h, dword active count
-// +13D8h, dword magic +13DCh. Matcher (stock 58h -> 6Ch): int16 tuning8 +58h, dword magic +68h.
-// Tails are written only in blocks the CRT reports large enough (_msize), and read only in objects the DLL wrote them
-// in (the registry of tailed allocations, hooks.cpp), so an object allocated before PA1/PA2 were written is never
-// overrun or read past; the magic marks a valid tail.
+// Detector, stock 0x13B8 grown to 0x13E0: int16 tuning8 +0x13B8, int16 openMidi8 +0x13C8, active count +0x13D8,
+// magic +0x13DC. Matcher, stock 0x58 grown to 0x6C: int16 tuning8 +0x58, magic +0x68.
+// We only write a tail when _msize says the block is large enough, and only read tails we wrote. So an object
+// allocated before PA1 and PA2 were patched is never overrun.
 namespace rsxrp {
-constexpr size_t kSlots = rsxr::kStringCapacity;  // the entries of the tails' tuning and open-MIDI arrays
+constexpr size_t kSlots = rsxr::kStringCapacity;  // entries of the tail arrays
 constexpr uint32_t kDetStockSize = 0x13B8;
 constexpr uint32_t kDetTuning8 = kDetStockSize;                          // int16 tuning[capacity]
 constexpr uint32_t kDetOpen8 = kDetTuning8 + 2 * rsxr::kStringCapacity;  // int16 openMidi[capacity]
@@ -113,16 +112,14 @@ static_assert(rsxr::kStringCapacity != 8 || (kDetOpen8 == 0x13C8 && kDetSize == 
               "pitch tails the byte patches use at capacity 8");
 constexpr uint32_t kMagic = 0x38505852;  // 'RXP8'
 constexpr uint32_t kDetOpen6 = 0x134C;   // stock int16 openMidi[6]
-// Entries of the registry of tailed allocations (hooks.cpp). CONFIRMED in game (2026-10-18, temporary counter, smoke
-// song7, song6, pause tuner, menu tuner: 34 tail writes): peak 2 registered objects (one matcher, one detector, the
-// same two all session), 0 evictions. 128 = the floor of the margin (at least 4 x the peak, at least 128).
+// Size of the registry of tailed allocations. CONFIRMED in game 2026-10-18: the peak was 2 objects, one matcher and
+// one detector, with 0 evictions. 128 is at least 4 times the peak.
 constexpr unsigned kTailedMax = 128;
 
-// RsxrPitch_Tailed's kind: which of the two objects carries the tail.
 constexpr uint32_t kTailMatcher = 0;
 constexpr uint32_t kTailDetector = 1;
 
-// Where an object keeps its tail: the block size it needs, the magic and the tuning8 offsets.
+// Where an object keeps its tail.
 struct TailLayout {
     uint32_t kind;
     uint32_t size;
@@ -136,65 +133,60 @@ constexpr TailLayout kDetTail = {kTailDetector, kDetSize, kDetMagic, kDetTuning8
 
 extern "C" {
 __declspec(dllexport) extern uintptr_t g_rsxr_native_pitch;  // set before patching
-// 1 while Play_Tuning_ApplyToDetection 0x5B63E0 runs (sites TS8PA / TS8PZ, native tuner only):
-// it re-applies the PROFILE's six strings (e.g. around a tuner visit). A song's strings 6 / 7 (the last
-// SetTuning with 7 / 8 entries on the same detector / matcher) then stay in the tails and in the
-// lowest open MIDI instead of being zeroed. 0 (always without the native tuner): stock.
+// 1 while Play_Tuning_ApplyToDetection 0x5B63E0 runs, native tuner only. It re-applies the profile's six strings,
+// for example around a tuner visit. While the song is loaded, its strings 6 and 7 stay in the tails and the lowest
+// open note.
 __declspec(dllexport) extern uintptr_t g_rsxr_profile_apply;
-__declspec(dllexport) extern uintptr_t g_rsxr_fn_msize;  // MSVCR100 _msize (the game's operator new heap)
-// Base MIDI per string (the stock case constants of 0x873E90 / 0x873F80, plus B1 / F#1 for 6 / 7).
+__declspec(dllexport) extern uintptr_t g_rsxr_fn_msize;  // MSVCR100 _msize
+// Base MIDI per string. The stock constants of 0x873E90 and 0x873F80, plus B1 and F#1 for strings 6 and 7.
 __declspec(dllexport) extern const int32_t g_rsxr_pitch_gbase[rsxr::kGuitarTuningSlots];
 __declspec(dllexport) extern const int32_t g_rsxr_pitch_bbase[rsxr::kBassTuningSlots];
 
-// Called from the stubs (cdecl, integer only - callers keep values in x87 registers; none throws).
+// Called from the stubs, cdecl. Integer only, because callers keep values in x87 registers. None throws.
 __declspec(dllexport) void __cdecl RsxrPitch_DetReset(uint8_t* det);  // PR0
-// The string count a 7/8-string song widened the detector to at S4 (features/publish/publish.h); 0 = stock. Set 0
-// clears. PR0 (a new / reset detector) clears it.
+// The string count S4 widened the detector to for a 7 or 8 string song, 0 = stock. PR0 clears it when no song is
+// loaded.
 __declspec(dllexport) void __cdecl RsxrPitch_SetSongCount(const uint8_t* det, unsigned count);
 __declspec(dllexport) unsigned __cdecl RsxrPitch_SongCount(const uint8_t* det);
 __declspec(dllexport) void __cdecl RsxrPitch_DetTuned(uint8_t* det, const RsxrInt16Vec* v);  // S3 / PT1
-// The raw floor follows the lowest open MIDI (rsxrp::Floor) after every writer of it: PR0 (reset = 1: the floor the
-// reset just wrote is this detector's own), PT1, S3, S4 and the tuner's low range. Cold, game thread, never throws.
+// Moves the raw floor with the lowest open MIDI after every write of it. reset = 1 means the floor was just written
+// by the reset. Game thread, never throws.
 __declspec(dllexport) void __cdecl RsxrPitch_DetFloor(uint8_t* det, int reset);
-// DetFloor's log line of a changed floor (its own export: the emulator tests replace loggers with `ret`).
+// Logs a changed floor. It's a separate export, so the emulator tests can stub it out.
 __declspec(dllexport) void __cdecl RsxrPitch_FloorLog(uint8_t* det, int floor, int want, int lowest, int reset);
 __declspec(dllexport) void __cdecl RsxrPitch_MatNew(uint8_t* m);                           // PM0
 __declspec(dllexport) void __cdecl RsxrPitch_MatTuned(uint8_t* m, const RsxrInt16Vec* v);  // PM1
-// PC1-PC4, the publication (strings >= 6 only): 1 = `obj` has a valid tail - the DLL wrote it (the registry of tailed
-// allocations, filled only after _msize saw the native block size, so nothing past a stock-size block is read) and
-// it carries the magic. kind: rsxrp::kTailMatcher (0) or kTailDetector (1). Light-safe: no CRT call, no x87/SSE
-// instruction.
+// PC1-PC4. Returns 1 if obj has a valid tail, meaning we wrote it after _msize confirmed the size and it has the
+// magic. kind is kTailMatcher (0) or kTailDetector (1). Safe in light mode, no CRT call and no x87 or SSE.
 __declspec(dllexport) int __cdecl RsxrPitch_Tailed(uint8_t* obj, uint32_t kind);
-// Empties the registry of tailed allocations (tests).
+// Empties the registry of tailed allocations, for tests.
 void RsxrPitch_ClearTailed();
 }
 
-// Pure parts (unit tests).
+// Pure parts.
 namespace rsxrp {
-// tuning8 from a vector of n entries (n >= 0): the first min(n, 8), the rest 0.
+// tuning8 from a vector of n entries. The first min(n, 8) are copied and the rest are 0.
 void FillTuning(const int16_t* v, size_t n, int16_t out[kSlots]);
-// openMidi8 as the stock unrolled writers compute it, for all 8 slots: guitar base[s] + t[s]
-// (int16 wrap like `add dx, imm`), bass base[s] + t[s] for s < 4 and the raw t[s] after.
+// openMidi8 the way the stock writers compute it. Guitar is base[s] + t[s] with int16 wrap. Bass is base[s] + t[s]
+// for s < 4 and the raw t[s] after that.
 void FillOpen(const int16_t t[kSlots], bool bass, int16_t out[kSlots]);
-// The lowest open MIDI after SetTuning: stock (string 0) lowered to base[s] + t[s] (int32, as S3's
-// 35 + t6) of strings 6..n-1 (guitar, n = entries, at most 8). Never raised; bass unchanged.
+// The lowest open MIDI after SetTuning. Starts at string 0 and is lowered by strings 6..n-1 on guitar, never raised.
+// Bass stays unchanged.
 int Lowest(int stock, const int16_t t[kSlots], size_t n, bool bass);
-// The slot of the lowest sounding open string among the first n (clamped to 1..8) entries of an openMidi8 tail;
-// the first of equal ones. Stock code treats string 0 as the lowest; extended instruments put it in a later slot.
+// The slot of the lowest open string among the first n entries, the first one on a tie. The stock code assumes
+// string 0, but extended instruments put the lowest string in a later slot.
 size_t LowestSlot(const int16_t open8[kSlots], size_t n);
-// The expected pitch 0x873F80 computes, over an eight-entry tuning (the stock arithmetic, 32-bit wrap):
-// instrument 2 (bass) strings 0..3 and every other instrument's strings 0..7 tuning8[s] + base[s] + fret, any other
-// string fret - 1.
+// The expected pitch 0x873F80 computes over eight entries, with 32-bit wrap. Bass strings 0..3 and other
+// instruments' strings 0..7 give tuning8[s] + base[s] + fret. Any other string gives fret - 1.
 uint32_t ExpectedPitch8(const int16_t tuning8[kSlots], uint32_t instrument, uint32_t string, uint32_t fret);
 
-// The detector's raw floor (docs/ARCHITECTURE.md, "Low tunings"): every MIDI from it up is evaluated per frame
-// (0x4DF2B0), and only peaks at or above it count (0x4DF613, 0x4E01B7). `reset` is what Play_Detector_Reset wrote (24,
-// or a floor another mod patched in); a song whose lowest open string is below it gets one semitone below that string
-// (B0 = 23 -> 22, A0 = 21 -> 20), never less than kMinFloor. Otherwise `reset` unchanged.
+// The detector's raw floor. Every MIDI note from it up is checked each frame (0x4DF2B0), and only peaks at or above
+// it count. reset is what Play_Detector_Reset wrote, 24 or another mod's value. A song whose lowest string is below
+// it gets one semitone below that string, so B0 = 23 gives 22. Never below kMinFloor.
 constexpr int kStockFloor = 24;  // Play_Detector_Reset 0x4DBF73
-// 0x4DF4D0 reads a note's strength at lag = rate / frequency from a buffer of 2048 (+DD4h), clamped to 2044; at 48 kHz
-// (+DCCh; both CONFIRMED in game) that is 23.5 Hz = MIDI 18.3, so G0 (19, lag 1959) is the lowest open string whose
-// pitch fits. At 44.1 kHz the limit is lower.
+// 0x4DF4D0 reads a note's strength at lag = rate / frequency from a 2048 buffer (+0xDD4), clamped to 2044. At 48 kHz
+// (+0xDCC, both CONFIRMED in game) that's 23.5 Hz or MIDI 18.3, so G0 is the lowest string that fits.
+// At 44.1 kHz the limit is lower.
 constexpr int kMinFloor = 18;
 int Floor(int reset, int lowest);
 }  // namespace rsxrp

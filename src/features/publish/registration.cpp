@@ -1,6 +1,5 @@
-// The publication's hooks (group Publish), looked up by src/registry.cpp (Rsxr_FindHook) and written by the main
-// batch, only with the publication ports (Rsxr_ShouldPatch: the rows' `publish` flag). PUBNN1 PUBNN3 PUBNN4 have a
-// null stub: in-place byte patches (the row only registers the site; the bytes come from sites.json).
+// The publication's hooks, group Publish, written only with the ports on. PUBNN1, PUBNN3 and PUBNN4 have no stub
+// because they are in-place byte patches from sites.json.
 #include "features/publish/hooks.h"
 #include "model/gates.h"
 #include "model/groups.h"
@@ -25,14 +24,13 @@ extern uintptr_t g_rsxr_target_PUBZ0, g_rsxr_target_PUBZ4, g_rsxr_target_PUBZ5, 
 }
 
 namespace {
-// A mid-hook row (light: per note / cell, integer only; full: the rest).
+// A mid-hook row. Light is per note or cell and integer only, full is the rest.
 #define RSXR_PUB_MID(ID, RESUME, TARGET, MODE)                                                                         \
     Rsxr_Mid(#ID, &Rsxr_Mid_##ID, RESUME, TARGET).Gate(kRsxrGatePublish).InMode(RsxrMid::Mode::MODE)
-// PUBZ0-PUBZ6: one light callback (call sites before the callee, jmp sites with the relocated jmp as the replay).
+// PUBZ0-PUBZ6 share one light callback. Jmp sites replay the relocated jmp.
 
 const RsxrHook kHooks[] = {
-    // R1: entry of Rnd_FretGrid_GetCellPos 0x58FE00; with the native ports every query is answered from the native
-    // cells (PUBGP), strings 0-7.
+    // R1 hooks Rnd_FretGrid_GetCellPos 0x58FE00. With the native ports, PUBGP answers every query.
     Rsxr_Mid("R1", &Rsxr_Mid_PUBGP).Gate(kRsxrGatePublish).Sse(),
     RSXR_PUB_MID(PUBCL, nullptr, nullptr, Light),
     RSXR_PUB_MID(PUBTO, nullptr, nullptr, Light),

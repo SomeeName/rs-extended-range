@@ -1,5 +1,6 @@
-// RsxrConfig_ReadString's tooLong flag at the kRsxrIniValueMax limit (platform/config.h).
+// RsxrConfig_ReadString's tooLong flag at the kRsxrIniValueMax limit.
 #include "platform/config.h"
+#include "platform/settings.h"
 #include "tempfile.h"
 #include "test.h"
 #include <windows.h>
@@ -28,7 +29,7 @@ TEST(config_readstring_values_up_to_the_limit_are_not_too_long) {
     CHECK_EQ(got, size_t(1));
     CHECK(!TooLongFor(kMax - 1, &got));
     CHECK_EQ(got, kMax - 1);
-    CHECK(!TooLongFor(kMax, &got));  // exactly the limit: read whole
+    CHECK(!TooLongFor(kMax, &got));
     CHECK_EQ(got, kMax);
 }
 
@@ -40,7 +41,21 @@ TEST(config_readstring_values_over_the_limit_are_flagged) {
     CHECK(TooLongFor(kMax + 50, &got));
 }
 
-// The settings store's Text buffer holds exactly the longest ini value and its terminator, so both readers agree.
+// The settings table keeps a text of the longest length the ini readers accept, and rejects one more character.
 TEST(config_and_settings_share_one_length_limit) {
-    CHECK_EQ(kRsxrIniValueMax, 259);
+    const int row = RsxrSet_Find("assets.dir");
+
+    CHECK(row >= 0);
+
+    for (const size_t len : {kMax, kMax + 1}) {
+        const std::string value(len, 'a');
+        const std::wstring ini = rsxrtest::TempIni(L"settings_limit", ("[assets]\ndir=" + value + "\n").c_str());
+
+        CHECK(RsxrSet_InitFromIni(ini.c_str()));
+        CHECK_EQ(std::string(RsxrSet_Text("assets.dir")), len == kMax ? value : std::string(RsxrSet_Def(row).def));
+        DeleteFileW(ini.c_str());
+    }
+
+    RsxrSet_InitFromIni(nullptr);  // back to the features' defaults
+    RsxrSet_ResetToDefaults();
 }

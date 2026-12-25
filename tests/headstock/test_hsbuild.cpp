@@ -1,3 +1,4 @@
+#include "asset_state.h"
 #include "features/headstock/assetload.h"
 #include "features/headstock/assetload_config.h"
 #include "features/headstock/hsbuild.h"
@@ -236,15 +237,15 @@ TEST(hsbuild_synthetic_copy_insert_and_parser_bounds) {
     corrupt[0] = 2;
     CHECK(!rsxrhs::Manifest(Encode(corrupt), manifest, error));
     corrupt = tiny.raw;
-    corrupt[76] = '/';  // Names are plain rsxr_*.nif / rsxrhs_*.dds basenames.
+    corrupt[76] = '/';  // names are plain rsxr_*.nif or rsxrhs_*.dds basenames
     CHECK(!rsxrhs::Manifest(Encode(corrupt), manifest, error));
     CHECK_EQ(error, "artifact name");
     corrupt = tiny.raw;
-    corrupt[81] = 'X';  // rsxr_Xnline7.nif: upper case
+    corrupt[81] = 'X';  // upper case
     CHECK(!rsxrhs::Manifest(Encode(corrupt), manifest, error));
     CHECK_EQ(error, "artifact name");
     corrupt = tiny.raw;
-    std::memcpy(&corrupt[87], "8.nif", 5);  // rsxr_inline7.nif -> rsxr_inline8.nif: the second name repeated
+    std::memcpy(&corrupt[87], "8.nif", 5);  // the second name repeated
     CHECK(!rsxrhs::Manifest(Encode(corrupt), manifest, error));
     CHECK_EQ(error, "artifact name repeated");
     auto encoded = Encode(tiny.raw);
@@ -318,6 +319,7 @@ bool MakeJunction(const std::filesystem::path& alias, const std::filesystem::pat
 }  // namespace
 
 TEST(hsbuild_release_template_defaults_build_and_repair_complete_sets) {
+    const rsxrtest::AssetState state;
     const auto root = BuildTestDir("rsxr_release_defaults_");
     const auto dir = root / "rsxr/headstock";
     const auto ini = root / "rsxr.ini";
@@ -330,7 +332,7 @@ TEST(hsbuild_release_template_defaults_build_and_repair_complete_sets) {
         std::ofstream out(ini, std::ios::binary);
 
         // The release template writes all four defaults explicitly, including on existing installations.
-        out << "[assets]\r\nheadstocks=1\r\nselfbuild=1\r\ndir=rsxr\\headstock\\\r\n"
+        out << "[assets]\r\nselfbuild=1\r\ndir=rsxr\\headstock\\\r\n"
                "headstock7_file=rsxr_inline7.nif\r\nheadstock8_file=rsxr_inline8.nif\r\n"
                "headstock7_file_lh=rsxr_inline7_lh.nif\r\nheadstock8_file_lh=rsxr_inline8_lh.nif\r\n";
     }
@@ -342,7 +344,6 @@ TEST(hsbuild_release_template_defaults_build_and_repair_complete_sets) {
     CHECK(rsxrasset::g_config.sbProtected.empty());
 
     if (!rsxrhead::g_head.hands[rsxrhead::kRight].sbWanted || !rsxrhead::g_head.hands[rsxrhead::kLeft].sbWanted) {
-        RsxrAsset_Configure(nullptr);
         std::filesystem::remove_all(root);
         return;
     }
@@ -360,7 +361,7 @@ TEST(hsbuild_release_template_defaults_build_and_repair_complete_sets) {
         CHECK_EQ(Read(dir / name), rsxrhs::Bytes{'x'});
     }
 
-    // Matching stamps must not hide a missing/empty output, including secondary models and textures (#206).
+    // Matching stamps must not hide a missing or empty output, also for secondary models and textures.
     CHECK(RsxrAsset_SelfBuild(root.c_str(), dir.c_str(), RsxrHsKit::Guitar));
     CHECK(RsxrAsset_SelfBuild(root.c_str(), dir.c_str(), RsxrHsKit::GuitarLh));
     RsxrAsset_Configure(ini.c_str());
@@ -396,11 +397,11 @@ TEST(hsbuild_release_template_defaults_build_and_repair_complete_sets) {
     CHECK(rsxrhead::g_head.hands[rsxrhead::kRight].sbWanted);
     CHECK(RsxrHs_Ensure(rh, dir, ReadXY, true, note, rsxrasset::g_config.sbProtected) == RsxrHsResult::Built);
     CHECK_EQ(Read(dir / "rsxr_inline8.nif"), rsxrhs::Bytes{'x'});
-    RsxrAsset_Configure(nullptr);
     std::filesystem::remove_all(root);
 }
 
 TEST(hsbuild_dependency_build_protects_junction_aliases_and_missing_children) {
+    const rsxrtest::AssetState state;
     const auto root = BuildTestDir("rsxr_junction_");
     const auto dir = root / "generated", alias = root / "alias";
     const rsxrhs::Bytes custom{'c', 'u', 's', 't', 'o', 'm'};
@@ -436,14 +437,19 @@ TEST(hsbuild_dependency_build_protects_junction_aliases_and_missing_children) {
     if (junction) {
         std::filesystem::remove(alias);
     }
-    RsxrAsset_Configure(nullptr);
     std::filesystem::remove_all(root);
 }
 
 TEST(hsbuild_temporary_files_and_stamps_preserve_custom_models) {
     const auto root = BuildTestDir("rsxr_write_protection_");
     const auto dir = root / "generated";
-    const auto temp = dir / "rsxr_inline7.nif.building";
+    // The temp names of the first output: the first one is a custom file, the second a protected path without a file.
+    const auto tempName = [&](long n) {
+        return dir / ("rsxr_inline7.nif.building." + std::to_string(GetCurrentProcessId()) + "." +
+                      std::to_string(rsxrhead::g_head.buildSequence + n));
+    };
+    const auto temp = tempName(1), reserved = tempName(2);
+    const long sequence = rsxrhead::g_head.buildSequence;
     const auto stamp = dir / "rsxr_headstock.bin.stamp";
     const rsxrhs::Bytes custom{'c', 'u', 's', 't', 'o', 'm'};
     const auto package = Encode(Tiny().raw);
@@ -452,12 +458,13 @@ TEST(hsbuild_temporary_files_and_stamps_preserve_custom_models) {
     Put(temp, custom);
     Put(stamp, custom);
     Put(root / "rsxr_headstock.bin", package);
-    const std::vector<std::wstring> protectedFiles = {temp.wstring(), stamp.wstring()};
+    const std::vector<std::wstring> protectedFiles = {temp.wstring(), reserved.wstring(), stamp.wstring()};
     std::string note;
 
     CHECK(RsxrHs_Ensure(package, dir, ReadXY, true, note, protectedFiles) == RsxrHsResult::Built);
     CHECK_EQ(Read(temp), custom);
     CHECK_EQ(Read(dir / "rsxr_inline7.nif"), rsxrhs::Bytes{'x'});
+    CHECK_EQ(rsxrhead::g_head.buildSequence - sequence, 9 + 2);  // nine outputs, and both taken names skipped
     // The verified cache avoids the game reader while exercising the real stamp writer.
     CHECK(RsxrAsset_SelfBuild(root.c_str(), dir.c_str(), RsxrHsKit::Guitar, protectedFiles));
     CHECK_EQ(Read(stamp), custom);
@@ -480,18 +487,18 @@ TEST(hsbuild_ensure_builds_caches_and_falls_back) {
     std::filesystem::remove_all(dir);
     std::string note;
 
-    // game reader fails / unknown templates: stock stays, nothing written
+    // If the game reader fails or the templates are unknown, stock stays and nothing is written.
     CHECK(RsxrHs_Ensure(package, dir, ReadNone, false, note) == RsxrHsResult::Failed);
     CHECK(RsxrHs_Ensure(package, dir, ReadBad, false, note) == RsxrHsResult::Failed);
     CHECK_EQ(note, "template hash mismatch; no output touched");
     CHECK(!std::filesystem::exists(dir / "rsxr_inline7.nif"));
-    // first run builds all nine; the second needs no reader at all
+    // The first run builds all nine. The second needs no reader.
     CHECK(RsxrHs_Ensure(package, dir, ReadXY, false, note) == RsxrHsResult::Built);
     CHECK_EQ(note, "verified build, wrote 9 files");
     CHECK_EQ(Read(dir / "rsxrhs_wood.dds"), rsxrhs::Bytes{'x'});
     CHECK(RsxrHs_Ensure(package, dir, ReadNone, false, note) == RsxrHsResult::Cached);
     CHECK(RsxrHs_Ensure(package, dir, ReadNone, true, note) == RsxrHsResult::Cached);
-    // a missing file is rebuilt; an edited one is kept unless replacing is requested
+    // A missing file is rebuilt. An edited one is kept unless replacing is requested.
     std::filesystem::remove(dir / "rsxrhs_env.dds");
 
     {
@@ -505,7 +512,6 @@ TEST(hsbuild_ensure_builds_caches_and_falls_back) {
     CHECK_EQ(Read(dir / "rsxr_peg.nif"), (rsxrhs::Bytes{'e', 'd', 'i', 't', 'e', 'd'}));
     CHECK(RsxrHs_Ensure(package, dir, ReadXY, true, note) == RsxrHsResult::Built);
     CHECK_EQ(Read(dir / "rsxr_peg.nif"), rsxrhs::Bytes{'x'});
-    // a damaged package never touches the folder
     auto bad = tiny.raw;
 
     bad[0] = 2;
@@ -576,9 +582,8 @@ TEST(hsbuild_cache_requires_every_model_and_texture_to_be_nonempty) {
     std::filesystem::remove_all(dir);
 }
 
-// Left-handed package: two artifacts (the mirrored 7- and 8-string models), built from the left-handed frame + the peg,
-// byte-identical to the offline build; the right-handed templates are refused, and the 9-file package is not accepted
-// in its place.
+// A left-handed package has two artifacts, the mirrored 7- and 8-string models. They match the offline build byte
+// for byte. Right-handed templates are refused, and the 9-file package is not accepted in its place.
 TEST(hsbuild_lefty_owner_byte_identity_and_refusal) {
     const auto package = Package("rsxr_headstock_lh.bin");
 
@@ -636,7 +641,7 @@ TEST(hsbuild_preserves_unreadable_existing_outputs) {
 
     std::string note;
 
-    // A 0-byte output (interrupted copy) counts as missing: rebuilt, not refused forever.
+    // A 0-byte output from an interrupted copy counts as missing, so it is rebuilt and not refused forever.
     CHECK(RsxrHs_Ensure(Encode(tiny.raw), dir, ReadXY, false, note) == RsxrHsResult::Built);
     CHECK(std::filesystem::file_size(model) > 0u);
     std::filesystem::remove_all(dir);
@@ -726,7 +731,11 @@ TEST(hsbuild_unicode_cache_and_failed_write_preserve_outputs) {
     CHECK(SetFileAttributesW(model.c_str(), FILE_ATTRIBUTE_READONLY));
     CHECK(RsxrHs_Ensure(Encode(tiny.raw), dir, ReadXY, true, note) == RsxrHsResult::Failed);
     CHECK_EQ(Read(model), (rsxrhs::Bytes{'c', 'u', 's', 't', 'o', 'm'}));
-    CHECK(!std::filesystem::exists(std::filesystem::path(model.wstring() + L".building")));
+
+    for (const auto& file : std::filesystem::directory_iterator(dir)) {
+        CHECK(file.path().filename().wstring().find(L".building") == std::wstring::npos);
+    }
+
     CHECK(SetFileAttributesW(model.c_str(), FILE_ATTRIBUTE_NORMAL));
     // A sharing violation must not be treated as an absent file either.
     const auto lock =

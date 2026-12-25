@@ -1,5 +1,5 @@
-// RsxrMid_Guard (platform/midhook.cpp): a callback that faults is skipped; the site resumes with the registers it had
-// before the callback ran, and the fault is counted and reported.
+// RsxrMid_Guard skips a callback that faults. The site resumes with the registers it had before the callback, and
+// the fault is counted and reported.
 #include "executable.h"
 #include "midhook_run.h"
 #include "platform/midhook.h"
@@ -12,8 +12,9 @@ namespace {
 volatile uint32_t* g_null = nullptr;
 uintptr_t g_loggedCallback = 0;
 unsigned long g_loggedCode = 0;
+long g_loggedCount = 0, g_reports = 0;
 
-// Edits every register, then reads through a null pointer.
+// Edits three registers and the flags, then reads through a null pointer.
 void __cdecl EditThenFault(RsxrMid::Context& c) {
     c.eax = 0xdead;
     c.ecx = 0xbeef;
@@ -26,12 +27,14 @@ void __cdecl EditOnly(RsxrMid::Context& c) {
     c.eax = 0x7777;
 }
 
-void __cdecl Record(uintptr_t callback, unsigned long code, long) {
+void __cdecl Record(uintptr_t callback, unsigned long code, long count) {
     g_loggedCallback = callback;
     g_loggedCode = code;
+    g_loggedCount = count;
+    ++g_reports;
 }
 
-// nop x5; ret, hooked at its first five bytes with `callback` (light or full thunk).
+// nop x5; ret, hooked at its first five bytes with `callback` on the light or full thunk.
 bool RunHooked(uintptr_t callback, bool light, RsxrMidRun::Regs* out) {
     const rsxrtest::CodePage code;
     uint8_t* page = code.p;
@@ -51,20 +54,24 @@ bool RunHooked(uintptr_t callback, bool light, RsxrMidRun::Regs* out) {
 }  // namespace
 
 TEST_NO_ASAN(midhook_guard_skips_a_faulting_callback_with_the_registers_unchanged) {
+    long previous = 0;
+
     RsxrMid_SetFaultLog(&Record);
+    g_reports = 0;
 
     for (const bool light : {true, false}) {
-        const long before = RsxrMid_FaultCount();
         RsxrMidRun::Regs out{};
 
         g_loggedCallback = 0;
         CHECK(RunHooked(uintptr_t(&EditThenFault), light, &out));
-        CHECK_EQ(out.eax, 0x1111u);  // Run's inputs: the callback's edits were undone
+        CHECK_EQ(out.eax, 0x1111u);  // Run's inputs, so the callback's edits were undone
         CHECK_EQ(out.ecx, 5u);
         CHECK_EQ(out.esi, 0x5555u);
         CHECK_EQ(out.flags & 0x8d5u, 0x202u & 0x8d5u);
         CHECK_EQ(out.espDelta, 0u);
-        CHECK_EQ(RsxrMid_FaultCount(), before + 1);
+        CHECK_EQ(g_reports, light ? 1 : 2);
+        CHECK(light || g_loggedCount == previous + 1);  // the count goes on over the whole process
+        previous = g_loggedCount;
         CHECK(g_loggedCallback == uintptr_t(&EditThenFault));
         CHECK_EQ(g_loggedCode, static_cast<unsigned long>(EXCEPTION_ACCESS_VIOLATION));
     }
@@ -73,29 +80,31 @@ TEST_NO_ASAN(midhook_guard_skips_a_faulting_callback_with_the_registers_unchange
 }
 
 TEST_NO_ASAN(midhook_guard_keeps_a_normal_callbacks_edits) {
-    const long before = RsxrMid_FaultCount();
     RsxrMidRun::Regs out{};
 
+    RsxrMid_SetFaultLog(&Record);
+    g_reports = 0;
     CHECK(RunHooked(uintptr_t(&EditOnly), true, &out));
+    RsxrMid_SetFaultLog(nullptr);
     CHECK_EQ(out.eax, 0x7777u);
-    CHECK_EQ(RsxrMid_FaultCount(), before);
+    CHECK_EQ(g_reports, 0);
 }
 
 namespace {
-// Sse mode: asks the thunk to load a value, then faults.
+// Sse mode. Asks the thunk to load a value, then faults.
 void __cdecl LoadThenFault(RsxrMid::Context& c) {
     (void)RsxrMid::LoadSt0(c, 2.5f);
     c.eax += *g_null;
 }
 
-// Full mode: writes over the start of the FXSAVE image (as the St0 edits do), then faults.
+// Full mode. Writes over the start of the FXSAVE image like the St0 edits do, then faults.
 void __cdecl EditImageThenFault(RsxrMid::Context& c) {
     std::memset(reinterpret_cast<void*>(c.fpu), 0xAB, 160);
     c.eax += *g_null;
 }
 }  // namespace
 
-// A skipped callback leaves nothing outside the Context either: the replayed displaced `fld` is the only load.
+// A skipped callback leaves nothing outside the Context either. The replayed displaced `fld` is the only load.
 TEST_NO_ASAN(midhook_guard_drops_the_sse_load_of_a_faulting_callback) {
     RsxrMid::SseResult result{};
     RsxrMid::Context c{};

@@ -23,6 +23,7 @@ REPO = Path(__file__).resolve().parents[2]
 # Each name maps to the file that must exist and a short description of it for the skip reason.
 FILES: dict[str, tuple[Path, str]] = {
     "exe": (game_files.UNPACKED_EXE, "the unpacked game exe"),
+    "lp_exe": (game_files.LP_UNPACKED_EXE, "the unpacked Learn & Play exe"),
     "analysis": (game_files.ANALYSIS_EXE, "the analysis exe"),
     "snapshot": (game_files.SNAPSHOT / "memory.bin", "the memory snapshot"),
     "dll": (REPO / "bin" / "Release" / "dinput8.dll", "the built DLL"),
@@ -62,6 +63,7 @@ def required_names(item) -> list[str]:
 
 
 requires_exe = pytest.mark.game_files("exe")
+requires_both_exes = pytest.mark.game_files("exe", "lp_exe")
 requires_analysis = pytest.mark.game_files("analysis")
 requires_snapshot = pytest.mark.game_files("snapshot")
 requires_dll = pytest.mark.game_files("dll")

@@ -1,5 +1,5 @@
-// The owners of the native GuitarStrings (strings.h "Owners"): the GuitarStrings and InstrumentInfo the guitar
-// allocates (GSC1, GIA1, GIZ1), the registry of native InstrumentInfos, and the checks other code asks.
+// The owners of the native GuitarStrings. The guitar allocates them at GSC1, GIA1 and GIZ1, and this file keeps the
+// registry of native InstrumentInfos and the checks other code asks.
 #include "features/strings/hooks.h"
 #include "features/extras/extras.h"
 #include "features/headstock/headstock.h"
@@ -107,9 +107,9 @@ extern "C" int __cdecl RsxrGs_InfoNative(const uint8_t* info) {
     return InfoHas(info) && UncheckedRead<uint32_t>(info, kInfoMagicOff) == kInfoMagic;
 }
 
-// 0 = ready, else the first failing check (diagnostic, [debug] publish_trace): 1 strings not native, 2 strings
-// 6/7 not allocated, 3 info not native, 4 guitar's info differs, 8 + (s - 6) * 6 + ghost * 3 + {0 no object,
-// 1 no entity, 2 not loaded (+50h)}.
+// 0 when ready, else the first failing check, for [debug] publish_trace. 1 strings not native, 2 strings 6/7 not
+// allocated, 3 info not native, 4 guitar's info differs, 8 + (s - 6) * 6 + ghost * 3 + reason, where the reason is
+// 0 no object, 1 no entity, 2 not loaded (+0x50).
 extern "C" int __cdecl RsxrGs_ExtraWhy(uint8_t* guitar) {
     if (!guitar) {
         return 1;
@@ -165,7 +165,7 @@ void rsxrgs::RefreshBuildCounts(uint8_t* gs, uint8_t* info) {
 
     if (!native || !IsNative(gs) || Rsxr_SafeRead<uint8_t*>(gs, kInfo) != info ||
         !Rsxr_SafeRead<uint8_t>(gs, kTailComplete)) {
-        // FromProfile writes +0Bh after GSC1. Stock loops need the cap again before their first consumer.
+        // FromProfile writes +0x0B after GSC1, so stock loops need the cap again before their first consumer.
         if (Rsxr_SafeRead<uint8_t>(info, rsxr::kInfoStrings) > kStock) {
             UncheckedField<uint8_t>(info, rsxr::kInfoStrings) = kStock;
         }
@@ -187,7 +187,7 @@ extern "C" uint8_t* __cdecl RsxrGs_Construct(uint8_t* guitar, uint8_t* gs) {
     uint8_t* info = guitar ? UncheckedRead<uint8_t*>(guitar, rsxr::kGuitarInfo) : nullptr;
 
     if (!InfoHas(info)) {
-        info = nullptr;  // a stock-sized info: the loops stay stock (aliases)
+        info = nullptr;  // a stock-sized info keeps the stock loops
     }
     uint8_t* em[2] = {};
     uint8_t* eg[2] = {};
@@ -239,7 +239,4 @@ extern "C" uint8_t* __cdecl RsxrGs_SegHandle(uint8_t* guitar, uint32_t s) {
 
 void RsxrGs_Stats(RsxrGsStats* out) {
     out->native = int(g_strings.native);
-    out->active7 = int(g_strings.active7);
-    out->raised = int(g_strings.raised);
-    out->lowered = int(g_strings.lowered);
 }

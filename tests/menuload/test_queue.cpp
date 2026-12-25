@@ -1,5 +1,6 @@
 #include "features/menuload/queue.h"
 #include "test.h"
+#include <iterator>
 #include <string>
 
 using namespace rsxrmenu;
@@ -45,7 +46,7 @@ TEST(menu_queue_rejected_request_replays_once_per_matching_publication) {
     CHECK(Next(q) == r);
     CHECK(!Next(q));
 
-    q.Result(0x1000, false, 0);  // still not resolvable: wait for the next publication, no loop
+    q.Result(0x1000, false, 0);  // still not resolvable, wait for the next publication without a loop
     CHECK(!Next(q));
     q.Publish("titlescreen.gfx");
     CHECK(Next(q) == r);
@@ -125,7 +126,7 @@ TEST(menu_queue_falls_back_only_when_no_publication_comes) {
     }
 
     CHECK_EQ(r->fallbacks, kFallbackMax);
-    CHECK(!q.NextReplay(now + 100 * kFallbackMs, why));  // gives up; never a tight loop
+    CHECK(!q.NextReplay(now + 100 * kFallbackMs, why));  // gives up, never a tight loop
 }
 
 TEST(menu_queue_future_timestamp_never_triggers_a_fallback) {
@@ -137,4 +138,21 @@ TEST(menu_queue_future_timestamp_never_triggers_a_fallback) {
     CHECK(!q.NextReplay(9999, why));
     CHECK(!q.NextReplay(10000 + kFallbackMs - 1, why));
     CHECK(q.NextReplay(10000 + kFallbackMs, why));
+}
+
+TEST(menu_queue_full_queue_drops_the_oldest_request) {
+    Queue q;
+    const uint32_t slots = uint32_t(std::size(q.items));
+
+    for (uint32_t movie = 1; movie <= slots + 2; ++movie) {
+        CHECK(q.Ask(movie, 7, kTitle));
+    }
+
+    CHECK(!q.Result(1, false, 0) && !q.Result(2, false, 0));
+
+    for (uint32_t movie = 3; movie <= slots + 2; ++movie) {
+        CHECK(q.Result(movie, false, 0));
+    }
+
+    CHECK_EQ(q.active.load(), long(slots));
 }

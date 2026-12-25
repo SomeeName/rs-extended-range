@@ -1,19 +1,18 @@
 #pragma once
 #include <cstddef>
 
-// Single vtable slots patched once per vtable, for interfaces whose objects share one vtable (the DirectInput hooks
-// in dinput_wrap.cpp). Each table of RsxrVtSlot entries records the vtables patched at one slot index and the
-// pointer each one held before. One lock guards all tables.
+// Single vtable slots patched once per vtable, for interfaces whose objects share one vtable, like DirectInput. Each
+// table records the vtables patched at one slot index and their old pointers. One lock guards all tables.
 struct RsxrVtSlot {
     void** vt;
     void* orig;
 };
 
-// The pointer that slot held in `vt` before it was patched through `slots` (`n` entries), or null.
+// The pointer the slot held in `vt` before it was patched, or null.
 void* RsxrVt_Orig(const RsxrVtSlot* slots, size_t n, void** vt);
 
-// Replaces vt[index] with `hook` once per vtable and records the old pointer in `slots`. Returns true when the
-// vtable was patched before or is patched now, and false when the table is full or the protection change fails.
+// Replaces vt[index] with `hook` once per vtable and records the old pointer. False when the table is full or the
+// protection change fails.
 bool RsxrVt_Patch(RsxrVtSlot* slots, size_t n, void** vt, int index, void* hook);
 
 template <size_t N>

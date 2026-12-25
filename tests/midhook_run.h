@@ -1,7 +1,6 @@
 #pragma once
-// The register harness of the native mid-hook call tests (test_midhook_call.cpp, test_midhook_wrap.cpp): Run calls a
-// function with given registers and flags (EBP and ESP stay the C frame's) and returns the registers, flags and ESP
-// delta after it. Machine code, no inline assembly.
+// The register harness of the mid-hook call tests. Run calls a function with given registers and flags and returns
+// the registers, flags and ESP delta after it. EBP and ESP stay the C frame's. Machine code, no inline assembly.
 #include <windows.h>
 #include <cstdint>
 #include <cstring>
@@ -21,8 +20,8 @@ inline void Dword(uint8_t* p, uint32_t v) {
     std::memcpy(p, &v, 4);
 }
 
-// Executable helpers as machine code (no inline assembly in this file): Run's register harness, which calls g_fn with
-// g_in's registers and flags (EBP and ESP stay the C frame's) and stores the result in g_out, and an x87/SSE clobber.
+// Executable helpers as machine code. Run's harness calls g_fn with g_in's registers and flags and stores the result
+// in g_out. The other helper clobbers x87 and SSE state.
 struct Code {
     uint8_t* p = nullptr;
     size_t n = 0;

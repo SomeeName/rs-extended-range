@@ -1,20 +1,11 @@
-// The co-op arrangement list hooks COAT / COAS (arrangements.h). The co-op song page's "other arrangements" list (UI
-// state LearnASong_SongOptions_Arrangement, page vtable 0x11B4DD0, builder 0x645F50) shows every record in one column;
-// about nine fit the panel and the rest are drawn below it, focusable but invisible (CONFIRMED in game,
-// docs/research/backlog/arrangements.md). The movie keeps one row per entry node and places it by the node's
-// SortOrder: removing nodes left their rows drawn and new nodes were not drawn (CONFIRMED in game), so every entry
-// stays and only its SortOrder moves. With more than kCoopRows records, COAT gives the records in the window the rows
-// 0..kCoopRows-1 and the others a row below the panel. The page's focus steps (arrow keys, the mouse wheel) go by
-// record and scroll the window by re-running the builder (Step).
-// Enter selects map[position of the focus in the focus list] (page +380h, filled by the builder with the record
-// index, read by the select handler 0x647470), but the list is in record order only while the window is at the top:
-// COAS takes the record from the focused entry's name ("arrangement<record index>") instead.
-//   COAT 0x64637C after the FILD of the entry's SortOrder (ST0; [esp+18h] page, [esp+38h] record index).
-//   COAS 0x6474DF in the select handler, the store of the selected record (ECX) to page (EBX) +37Ch.
-// The builder's song loader (0x625E70) fills the song summary at page +2C0h on every build, and its song length
-// formatter (0x5C5060) appends "M:SS" to the string at summary +94h instead of assigning it (CONFIRMED in the code,
-// 0x5C53FF). The game builds a page once, so the string starts empty; a scroll rebuild would give "1:001:00", shown
-// as "1:001" in the header. Rebuild empties it first.
+// The co-op arrangement list hooks COAT and COAS. The co-op song page (vtable 0x11B4DD0, builder 0x645F50) shows
+// every record in one column, and only about nine fit the panel (CONFIRMED in game). The movie doesn't handle added
+// or removed nodes, so COAT only moves each entry's SortOrder, below the panel when it is outside the window.
+// Enter selects by the focus position in the list at page +0x380, which is in record order only at the top. So COAS
+// takes the record from the focused entry's name ("arrangement<N>") instead.
+//   COAT 0x64637C after the FILD of the entry's SortOrder (ST0, [esp+0x18] = page, [esp+0x38] = record index).
+//   COAS 0x6474DF in the select handler, the store of the selected record (ECX) to page (EBX) +0x37C.
+// The length formatter 0x5C5060 appends "M:SS" to summary +0x94 (CONFIRMED, 0x5C53FF), so Rebuild empties it first.
 #include "features/arrangements/arrangements.h"
 #include "features/arrangements/coop_state.h"
 #include "features/arrangements/menu.h"
@@ -32,19 +23,18 @@ using rsxrarr::PageState;
 extern "C" __declspec(dllexport) uintptr_t g_rsxr_resume_COAT = 0, g_rsxr_resume_COAS = 0;
 
 namespace {
-constexpr RsxrVA kPageVtable{0x011B4DD0};  // the co-op arrangement list page (constructor 0x645D73)
-// CONFIRMED 0x645E00: vtable slot 0, scalar deleting destructor, thiscall(page, flags), ret 4.
+constexpr RsxrVA kPageVtable{0x011B4DD0};  // constructor 0x645D73
+// CONFIRMED 0x645E00: vtable slot 0 is the scalar deleting destructor, thiscall(page, flags), ret 4.
 constexpr RsxrVA kDestroy{0x645E00};
-constexpr uint32_t kRecords = 0x370;       // page +370h/+374h: record vector begin/end
-constexpr uint32_t kSelected = 0x37C;      // page +37Ch: selected record index
-constexpr uint32_t kPage = 0x18;           // COAT [esp+18h]: page
-constexpr uint32_t kRecordIndex = 0x38;    // COAT [esp+38h]: record index
-constexpr double kHiddenRow = 100;         // rows from here on are below the panel
-constexpr uint32_t kSummary = 0x2C0;       // page +2C0h: the song summary (filled by 0x625E70)
-constexpr uint32_t kSummaryLength = 0x94;  // summary +94h: the song length text, a game string (0x5C5060)
+constexpr uint32_t kRecords = 0x370;
+constexpr uint32_t kSelected = 0x37C;
+constexpr uint32_t kPage = 0x18;
+constexpr uint32_t kRecordIndex = 0x38;
+constexpr double kHiddenRow = 100;  // rows from here on are below the panel
+constexpr uint32_t kSummary = 0x2C0;
+constexpr uint32_t kSummaryLength = 0x94;  // a game string (0x5C5060)
 
-// One window per list page: in co-op each player has a page of their own, so the last page built must not take over
-// the other one's scrolling.
+// One window per list page. In co-op each player has a page, so one must not take over the other's scrolling.
 struct State {
     rsxrarr::PageStates states;
     bool rebuilding = false;
@@ -54,7 +44,6 @@ struct State {
 
 State g_coop;
 
-// The state of `page`, or null when it has none (a page the game built before this module saw it).
 PageState* Find(uint32_t page) {
     return g_coop.states.Find(page);
 }
@@ -75,7 +64,6 @@ bool Windowed(uint32_t count) {
     return count > rsxrarr::kCoopRows;
 }
 
-// Re-runs the builder with the window at st.offset. The page keeps its focus lists (SwapFocusLists).
 void Rebuild(PageState& st) {
     ClearRecords(st.page + kRecords);
     if (!rsxr::ClearGameString(reinterpret_cast<void*>(uintptr_t(st.page + kSummary + kSummaryLength)))) {
@@ -86,7 +74,6 @@ void Rebuild(PageState& st) {
     g_coop.rebuilding = false;
 }
 
-// The position of record `record`'s entry in the page's focus id list, or -1.
 int ListPosition(uint32_t page, uint32_t record) {
     const uint32_t begin = Dword(page + kFocusIds);
     const uint32_t end = Dword(page + kFocusIds + 4);
@@ -102,10 +89,8 @@ int ListPosition(uint32_t page, uint32_t record) {
     return -1;
 }
 
-// A focus step of `steps` records (negative: up). The stock steps move through the focus id list, which the movie
-// orders by SortOrder at page entry: in record order only while the window is at the top (CONFIRMED in game). So the
-// step goes by record: scroll the window onto the target record (rebuild), then give the stock step the distance
-// between the two entries in the list.
+// A focus step of `steps` records, negative is up. The stock steps walk the focus id list, which is in record order
+// only at the top (CONFIRMED in game). So we scroll onto the target record, then step the list distance.
 void Step(uint32_t page, int steps) {
     char focus[64];
 
@@ -158,9 +143,7 @@ void HookFocus() {
 }
 }  // namespace
 
-// COAT - 0x64637C, after the FILD of the entry's SortOrder (the record index): a build the game starts itself (page
-// entry) places the window over the selected record; records in the window get their row, the others a row below
-// the panel.
+// COAT 0x64637C. A page entry build moves the window over the selected record, then each entry gets its row.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_COAT(Context& c) {
     const uint32_t page = Dword(c.esp + kPage);
     const uint32_t index = Dword(c.esp + kRecordIndex);
@@ -188,7 +171,7 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_COAT(Context& c) {
     }
 }
 
-// COAS - 0x6474DF, the select handler's store of the selected record: the record named by the focused entry.
+// COAS 0x6474DF, the select handler's store. Selects the record named by the focused entry.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_COAS(Context& c) {
     char focus[64];
 

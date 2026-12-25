@@ -15,7 +15,8 @@
 
 Exit status 0 for both outcomes above, 1 when a function differs or the export sets differ.
 A function ends at the first `ret` / unconditional jump past its farthest forward branch target, at an
-`int3`, or at the next export, whichever comes first.
+`int3`, or at the next export, whichever comes first. A byte that can't be decoded before that is a problem of its
+own, because the code behind it is not compared.
 """
 
 from __future__ import annotations
@@ -38,16 +39,20 @@ def _mask_hex(text: str, image: range) -> str:
     return _HEX.sub(lambda m: "IMG" if int(m.group(0), 16) in image else m.group(0), text)
 
 
+UNDECODABLE = "<undecodable byte>"  # the last entry of a function that could not be decoded to its end
+
+
 def normalize(code: bytes, base: int, image: range, limit: int | None = None) -> list[str]:
     """Instruction list of one function at virtual address `base` (see the module docstring)."""
     md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
     md.detail = True
     end_limit = base + (limit if limit is not None else len(code))
     out: list[str] = []
-    farthest = base
+    farthest = at = base
     for ins in md.disasm(code, base):
         if ins.address >= end_limit or ins.mnemonic == "int3":
-            break
+            return out
+        at = ins.address + ins.size
         text = ins.op_str
         if ins.group(capstone.CS_GRP_JUMP) or ins.group(capstone.CS_GRP_CALL):
             if ins.operands and ins.operands[0].type == capstone.x86.X86_OP_IMM:
@@ -61,8 +66,10 @@ def normalize(code: bytes, base: int, image: range, limit: int | None = None) ->
         else:
             text = _mask_hex(text, image)
         out.append(f"{ins.mnemonic} {text}".strip())
-        if ins.id in _END and ins.address + ins.size > farthest:
-            break
+        if ins.id in _END and at > farthest:
+            return out
+    if at < end_limit:
+        out.append(UNDECODABLE)
     return out
 
 
@@ -126,7 +133,9 @@ def compare_functions(a: pefile.PE, b: pefile.PE) -> tuple[int, list[str]]:
         ia = normalize(a.get_data(rva_a, len_a), a.OPTIONAL_HEADER.ImageBase + rva_a, ra)
         ib = normalize(b.get_data(rva_b, len_b), b.OPTIONAL_HEADER.ImageBase + rva_b, rb)
         n += 1
-        if ia != ib:
+        if ia == ib and ia[-1:] == [UNDECODABLE]:
+            problems.append(f"{name}: not compared to its end, {UNDECODABLE} after instruction {len(ia) - 2}")
+        elif ia != ib:
             k = next((i for i, (x, y) in enumerate(zip(ia, ib)) if x != y), min(len(ia), len(ib)))
             problems.append(
                 f"{name}: differs at instruction {k}: old {ia[k] if k < len(ia) else '<end>'!r}"

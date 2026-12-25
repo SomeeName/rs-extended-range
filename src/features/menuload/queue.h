@@ -3,13 +3,13 @@
 #include <cstdint>
 #include <shared_mutex>
 
-// Menu movie requests the game's asset locator rejected because the file was not indexed yet. The game drops such a
-// request and never asks again (the stock "white loading screen" soft lock). Each rejected request is sent once more
-// when the indexer publishes the matching file. Only if that event never comes (an unknown loss path) is a rejected
-// request sent again after kFallbackMs, at most kFallbackMax times, with a warning.
+// Menu movie requests that the game's asset locator rejected because the file wasn't indexed yet. The game drops
+// such a request and never asks again, which is the white loading screen hang. We send each rejected request once
+// more when the indexer publishes its file. If that never happens, we resend after kFallbackMs, at most kFallbackMax
+// times, with a warning.
 //
-// Threads: Ask, Result, NextReplay and Drop run on the game thread. Publish runs on the indexing workers and only
-// reads names and sets the published flag, under a shared lock that Ask takes exclusively before it reuses a slot.
+// Ask, Result, NextReplay and Drop run on the game thread. Publish runs on the indexing workers and only sets a flag
+// under a shared lock. Ask takes that lock exclusively before it reuses a slot.
 namespace rsxrmenu {
 enum class Stage : uint8_t { Free, Asked, Rejected };
 
@@ -33,14 +33,14 @@ struct Queue {
     std::shared_mutex reuse;
     uint32_t next = 0;
 
-    // Before the game's request: name = the URI's last ':' segment ("urn:...:titlescreen" -> "titlescreen").
+    // Before the game's request. The name is the URI's last ':' segment, such as "titlescreen".
     Request* Ask(uint32_t movie, uint64_t owner, const char* uri);
-    // After the game's request; accepted ends tracking. Returns the entry, or null for an untracked movie.
+    // After the game's request. Acceptance ends tracking. Returns null for an untracked movie.
     Request* Result(uint32_t movie, bool accepted, uint64_t now);
-    // An indexed file ("titlescreen.gfx", any folder, any case). Returns true if a tracked request matches.
+    // An indexed file such as "titlescreen.gfx", any folder and case. Returns true if a tracked request matches.
     bool Publish(const char* file);
-    // A rejected request whose file has been published since (clears the flag), or failing that, one that has waited
-    // kFallbackMs for it (restarts the wait). A timestamp later than now never counts as waited.
+    // Returns a rejected request whose file was published since and clears the flag. Otherwise one that waited
+    // kFallbackMs, which restarts its wait. A timestamp later than now never counts as waited.
     Request* NextReplay(uint64_t now, Why& why);
     void Drop(Request& r);
 };

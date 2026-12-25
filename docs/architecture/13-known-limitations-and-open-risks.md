@@ -55,6 +55,7 @@ The debug and diagnostic keys that are not in the settings tables are read with 
 - `[window] console_quickedit_off`: an invalid value keeps QuickEdit off (the default), because a click in the
   enabler console with QuickEdit on can freeze the game.
 - `[debug] plain_delay_ms`: 0 to 30000. A larger or malformed value means no delay and is logged.
+- `[debug] song_load_delay_ms`: 0 to 10000, with the same rule.
 
 ## Low-tuning subharmonic table
 

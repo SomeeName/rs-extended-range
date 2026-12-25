@@ -1,6 +1,7 @@
-// RSMods' glow colour conversions, float for float, and the corrected glow (colours.h).
+// RSMods' glow color conversions, copied float for float, and the corrected glow.
 #include "features/colours/colours.h"
 #include <cmath>
+#include <cstring>
 
 namespace rsxrrsmods {
 bool Hue(const float rgb[3], int* hue) {
@@ -60,18 +61,18 @@ void HslToRgb(float h, float s, float l, float out[3]) {
     }
 }
 
-bool CorrectGlow(bool custom, const float enabled[3], const float glow[3], float out[3]) {
+bool CorrectGlow(const float enabled[3], const float disabled[3], const float glow[3], float out[3]) {
+    const size_t size = 3 * sizeof(float);
     int hue = 0;
 
-    for (int i = 0; i < 3; ++i) {
-        out[i] = glow[i];
-    }
+    std::memcpy(out, glow, size);
 
-    if (!custom || !Hue(enabled, &hue) || hue >= 4) {
+    const bool stale = !std::memcmp(glow, disabled, size) && std::memcmp(glow, enabled, size);
+    if (!stale || !Hue(enabled, &hue) || hue >= 4) {
         return false;
     }
 
-    HslToRgb(static_cast<float>((hue - 4 + 360) % 360), 1.0f, 0.5f, out);
+    HslToRgb(static_cast<float>(hue - 4 + 360), 1.0f, 0.5f, out);
 
     return true;
 }

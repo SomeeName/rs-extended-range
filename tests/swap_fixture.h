@@ -11,8 +11,7 @@
 #include <string>
 #include <vector>
 
-// Shared by test_d3d_hook.cpp, test_d3d_ramp.cpp and test_d3d_foreign.cpp: a captured log, the painter's setup and
-// teardown on a real device, and the engine revalidation stand-in.
+// A captured log, the painter's setup and teardown on a real device, and the engine revalidation stand-in.
 namespace rsxrswapfix {
 using rsxrd3d::Device;
 using rsxrfix::Stock;
@@ -59,7 +58,7 @@ inline bool Has(const std::string& s, const char* part) {
     return s.find(part) != std::string::npos;
 }
 
-// The engine revalidation needs the game; tests decide the outcome.
+// The engine revalidation needs the game, so tests decide the outcome.
 inline int g_verdict = 1;
 
 inline int Validate(const RsxrCand& c, IDirect3DTexture9** out) {
@@ -91,13 +90,13 @@ inline void End(IDirect3DDevice9* dev) {
     RsxrSwap_SetValidatorForTests(nullptr);
 }
 
-// What the device has bound on `stage` (GetTexture is not hooked).
+// What the device has bound on `stage`. GetTexture is not hooked.
 inline IDirect3DBaseTexture9* Bound(IDirect3DDevice9* dev, DWORD stage) {
     IDirect3DBaseTexture9* t = nullptr;
 
     dev->GetTexture(stage, &t);
     if (t) {
-        t->Release();  // the test still holds its own references; compare only
+        t->Release();  // the test still holds its own references
     }
 
     return t;
@@ -109,7 +108,7 @@ inline ULONG Refs(IUnknown* u) {
     return u->Release();
 }
 
-// Like PaintInPlace (swap_texio.cpp): every painted ramp also carries the eighth string's V7 band.
+// Like PaintInPlace, every painted ramp also carries the eighth string's V7 band.
 inline std::vector<RsxrImage> Expected(const std::vector<RsxrImage>& stock, const RsxrSwapCfg& cfg = kCfg) {
     const uint32_t rgb8[2] = {rsxrcolour::Colour8(0), rsxrcolour::Colour8(1)};
 

@@ -124,7 +124,8 @@ address-keyed ones. Two things stay song-wide:
 
 The Learn a Song page has four buttons for alternate arrangements. The stock builder writes a fifth and later
 button anyway, which crashes the renderer. `features/arrangements` builds only the four alternates in a scroll window
-and rebuilds the page when the player scrolls (hooks ALTS, ALTR, ALTL, ALTF). The first shown alternate's label ends
+and rebuilds the page when the player scrolls (hooks ALTS, ALTR, ALTL). ALTR moves the window back to the top when the game opens
+the page, before the buttons are built, because the game takes the list of selectable buttons from that build. The first shown alternate's label ends
 in ` (-N)` when N alternates are above the window, and the last one's in ` (+N)` when N are below.
 
 RSMods 2.0's "More than five arrangements" option depends on those markers. Its Learn a Song movie reads them from
@@ -153,8 +154,8 @@ tuner/diagram code loops over this count. This is not verified.
 `GridBuild` waits up to 5 s for the FretGrid layout. On a timeout, the load completes but the neck is
 marked FAILED. The detector then stays at six strings, and this is logged.
 
-Known limit: selecting the same 7-string width again does not rebuild, because stock `Equals` sees equal
-profiles. The FAILED mark therefore stays until a 6-string selection.
+The next selection of the same width rebuilds a FAILED guitar, although stock `Equals` sees equal profiles
+(`ForceNeckRebuild`, site GKT). It tries this up to three times in a row (`kMaxNeckRetries`).
 
 > [!NOTE]
 > Two players were covered by the 2026-10-31 release matrix ([eight strings](12-eight-strings.md#what-was-checked)).

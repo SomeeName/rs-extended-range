@@ -1,6 +1,5 @@
-// The stock colour ramps of the painter: the render thread paints the band lines of each candidate the worker found
-// into the ramp itself (after a self-check, with a read-back), paints them again when the colour changes, and leaves
-// what it cannot paint as it is. No reference is kept and no other texture is ever bound.
+// The stock color ramps. The render thread paints the band lines of each candidate into the ramp after a self-check,
+// with a read-back, and again when the color changes. What it can't paint is left as is. No reference is kept.
 #include "d3d/swap_ramp.h"
 #include "d3d/hookutil.h"
 #include "d3d/iids.h"
@@ -23,8 +22,8 @@ using namespace rsxrswap;
 constexpr unsigned kMaxRetries = 5, kRetryMs = 2000;
 constexpr size_t kWhyLen = 200, kDescLen = 320;
 
-// ---- revalidation: under the game's list lock, re-check the candidate, then take a reference while the engine
-// cannot free the texture (released again when the paint is done). No C++ objects here (SEH).
+// Under the game's list lock, re-check the candidate and take a reference while the engine can't free the texture.
+// No C++ objects here, because of SEH.
 int EngineAcquire(const RsxrCand& c, IDirect3DTexture9** out) {
     CRITICAL_SECTION* cs = g_ramp.listLock;
     if (!cs || !TryEnterCriticalSection(cs)) {
@@ -69,8 +68,7 @@ void RetryLater(RsxrCand& c, const char* why) {
     c.state = RsxrCandState::Retry;
 }
 
-// One line per ramp at its first paint attempt, whatever the outcome (the in-game checks read it): what the ramp is,
-// its rows 7 / 15 and what the paint did. Later repaints (colour changes) log only failures.
+// One line per ramp at its first paint, which the in-game checks read. After that only failures are logged.
 void LogFirstSight(RsxrCand& c, const Inspection& in, bool ok, const PaintReport& rep, const char* why) {
     if (c.logged && ok) {
         return;
@@ -84,8 +82,10 @@ void LogFirstSight(RsxrCand& c, const Inspection& in, bool ok, const PaintReport
         LogQuiet("ramp: %s d3d=%p '%s': %s; painted levels 0-%u (%u lines), read-back ok", RsxrTex_FamilyName(c.family),
                  c.d3d, c.path, desc, rep.customLevels - 1, rep.lines);
 
-        // A ramp with mips below the painted levels would show the stock blend on gems far enough away to sample
-        // them (#634). None of the ramps seen so far has more than one level; this line is how we would find out.
+        c.logged = true;
+
+        // Mips below the painted levels would show the stock blend on distant gems (#634). No ramp seen so far has
+        // more than one level, and this line is how we would find out.
         if (RsxrRamp_UnpaintedMips(in.levels, rep.customLevels)) {
             LogQuiet("ramp: %s d3d=%p '%s': %ux%u fmt=%u has %u levels; levels %u-%u keep the stock blend, so distant "
                      "gems on the extra strings can mix colours",
@@ -95,20 +95,18 @@ void LogFirstSight(RsxrCand& c, const Inspection& in, bool ok, const PaintReport
     } else {
         LogQuiet("ramp: %s d3d=%p '%s': %s; not painted: %s", RsxrTex_FamilyName(c.family), c.d3d, c.path, desc, why);
     }
-
-    c.logged = true;
 }
 
-// Render thread; c is Busy (claimed). Ends in Painted, Refused, Retry, Retired or back in `prev`.
+// Render thread, c is claimed. Ends in Painted, Refused, Retry, Retired or back in `prev`.
 void Process(RsxrCand& c, RsxrCandState prev) {
     if (g_ramp.injectFault) {
-        RaiseException(EXCEPTION_ACCESS_VIOLATION, 0, 0, nullptr);  // a simulated fault (tests)
+        RaiseException(EXCEPTION_ACCESS_VIOLATION, 0, 0, nullptr);  // simulated fault for tests
     }
     IDirect3DTexture9* t = nullptr;
 
     const int v = g_ramp.validator ? g_ramp.validator(c, &t) : EngineAcquire(c, &t);
 
-    if (v < 0) {  // the list lock is busy: try again at the next bind
+    if (v < 0) {  // list lock busy, retry at the next bind
         c.state = prev;
         return;
     }
@@ -130,7 +128,7 @@ void Process(RsxrCand& c, RsxrCandState prev) {
     PaintReport rep;
     bool ok = Inspect(t, in, why, sizeof why);
 
-    // Embedded textures are candidates by size only: a colour ramp has grey rows 7 / 15 and, before its first paint,
+    // Embedded textures are candidates by size only. A color ramp has gray rows 7 / 15 and, before its first paint,
     // rows that are uniform over their lines.
     if (ok && c.family == RsxrFamily::Embedded &&
         (in.kind != RsxrRampKind::FixedGrey || (!c.logged && RsxrRamp_RowStats(in.lv[0]).nonUniformRows))) {
@@ -145,7 +143,7 @@ void Process(RsxrCand& c, RsxrCandState prev) {
     LogFirstSight(c, in, ok, rep, why);
 
     if (!ok) {
-        // A lock that failed may work later (device busy); everything else is final.
+        // A failed lock may work later when the device is less busy. Everything else is final.
         if (std::strstr(why, "LockRect")) {
             RetryLater(c, why);
         } else {
@@ -171,8 +169,8 @@ void ClaimAndProcess(RsxrCand* c, const void* d3d) {
     g_ramp.processing = nullptr;
 }
 
-// Render thread, every SetTexture on the hooked device: paint one ramp as soon as the worker found it, not at its
-// first bind (#538: tails take their colour row once, when the song creates them).
+// Render thread, every SetTexture. Paints a ramp as soon as the worker finds it, not at its first bind, because tails
+// take their color row once, when the song creates them (#538).
 void ProcessEager() {
     RsxrCand* c = RsxrCand_NextEager(GetTickCount());
 
@@ -181,12 +179,12 @@ void ProcessEager() {
     }
 }
 
-// Render thread: new colours. Every painted stock ramp goes back to Pending and is painted again (eagerly, Embedded at
-// its next bind); RSMods ramps compare their painted generation at their next bind.
+// Render thread, new colors. Painted stock ramps go back to Pending, RSMods ramps compare their generation at the next
+// bind.
 void Recolour() {
     InterlockedExchange(&g_ramp.recolourReq, 0);
     const uint32_t rgb[2] = {uint32_t(g_ramp.recolourRgb[0]) & 0xFFFFFF, uint32_t(g_ramp.recolourRgb[1]) & 0xFFFFFF};
-    const uint32_t rgb8[2] = {rsxrcolour::Colour8(0), rsxrcolour::Colour8(1)};  // PaintInPlace paints the V7 band
+    const uint32_t rgb8[2] = {rsxrcolour::Colour8(0), rsxrcolour::Colour8(1)};
     if (rgb[0] == g_ramp.cfg.rgb[0] && rgb[1] == g_ramp.cfg.rgb[1] && rgb8[0] == g_ramp.rgb8[0] &&
         rgb8[1] == g_ramp.rgb8[1]) {
         return;
@@ -214,7 +212,7 @@ void OnSet(IDirect3DDevice9* dev, DWORD stage, IDirect3DBaseTexture9* tex) {
         Recolour();
     }
     ProcessEager();
-    rsxrcolour::DrainPending();  // publishes only if this is the manager's (CMBUILD) thread
+    rsxrcolour::DrainPending();  // publishes only on the manager's (CMBUILD) thread
     if (!tex) {
         return;
     }
@@ -229,7 +227,7 @@ void OnSet(IDirect3DDevice9* dev, DWORD stage, IDirect3DBaseTexture9* tex) {
     const RsxrCandState s = c->state;
 
     if (s == RsxrCandState::Pending || (s == RsxrCandState::Retry && int32_t(GetTickCount() - c->retryAtMs) >= 0)) {
-        ClaimAndProcess(c, tex);  // the game is binding it now; the draw that follows sees the bands
+        ClaimAndProcess(c, tex);  // the game binds it now, the draw that follows sees the bands
     }
 }
 
@@ -264,7 +262,7 @@ void RsxrSwap_Configure(const RsxrSwapCfg& c) {
 void RsxrSwap_RequestRecolour(const uint32_t rgb[2]) {
     InterlockedExchange(&g_ramp.recolourRgb[0], LONG(rgb[0] & 0xFFFFFF));
     InterlockedExchange(&g_ramp.recolourRgb[1], LONG(rgb[1] & 0xFFFFFF));
-    InterlockedExchange(&g_ramp.recolourReq, 1);  // last: the render thread reads the colours after it
+    InterlockedExchange(&g_ramp.recolourReq, 1);  // last, the render thread reads the colors after it
 }
 
 void RsxrSwap_SetEngine(CRITICAL_SECTION* listLock, uintptr_t lo, uintptr_t hi) {

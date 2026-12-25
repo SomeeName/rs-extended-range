@@ -1,5 +1,4 @@
-// C-lite's hooks (group Clite), looked up by src/registry.cpp (Rsxr_FindHook): the string count as a property of the
-// guitar build, written only with g_rsxr_clite (Rsxr_ShouldPatch).
+// C-lite's hooks (group Clite). Written only when g_rsxr_clite is set.
 #include "features/clite/clite.h"
 #include "model/gates.h"
 #include "model/groups.h"

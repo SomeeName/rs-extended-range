@@ -1,16 +1,20 @@
 // Malformed movies and RXDA recipes against the real chord-diagram movie swap (features/diagrams/movie.cpp):
 // every truncation, boundary values at every offset and a fixed-seed random run. Both inputs end at a
-// PAGE_NOACCESS page, so a read past either faults; an accepted swap must re-parse with one DoInitAction.
+// PAGE_NOACCESS page, so a read past either faults; an accepted swap must have the right size field
+// and stay within the size limit.
 #include <windows.h>
 #include <cstdio>
 #include <cstring>
 #include "features/diagrams/movie.cpp"
+#include "platform/sha256.cpp"  // movie.cpp hashes through it
 
 using Bytes = std::vector<uint8_t>;
 static void U16(Bytes& b, unsigned v) { b.push_back(uint8_t(v)); b.push_back(uint8_t(v >> 8)); }
 static void U32(Bytes& b, uint32_t v) { for (int i = 0; i < 4; ++i) b.push_back(uint8_t(v >> (8 * i))); }
 static void Sha(const uint8_t* p, size_t n, uint8_t* out) {
-    BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, const_cast<PUCHAR>(p), ULONG(n), out, 32);
+    RsxrSha256 h{};
+    Rsxr_Sha256(p, n, h);
+    std::memcpy(out, h.bytes, kRsxrSha256Size);
 }
 static const uint16_t kSprite = 0x1234;
 static size_t g_tagAt = 0;  // offset of the DoInitAction tag in the movie

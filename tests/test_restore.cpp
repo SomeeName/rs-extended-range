@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-// Review #8: a rollback reports success only after a read-back compare; a failed one is UNRECOVERABLE.
+// A rollback reports success only after a read-back compare. A failed one is UNRECOVERABLE.
 namespace {
 // The shared page, sealed execute-read from the start like game code. It clears an injected VirtualProtect failure
 // before it is freed.
@@ -32,11 +32,11 @@ TEST(restore_bytes_verifies_by_read_back) {
     CHECK(Rsxr_RestoreBytes(pg.At(0x10), kOrig, 5));
     CHECK(std::memcmp(pg.p + 0x10, kOrig, 5) == 0);
     CHECK(Rsxr_WriteBytes(pg.At(0x10), kOurs, 5));
-    Rsxr_ProtectInjectFailure(pg.At(0), pg.At(0x1000));  // VirtualProtect fails from here on
+    Rsxr_ProtectInjectFailure(pg.At(0), pg.At(0x1000));
     CHECK(!Rsxr_RestoreBytes(pg.At(0x10), kOrig, 5));
-    CHECK(std::memcmp(pg.p + 0x10, kOurs, 5) == 0);  // nothing written, and that is reported
+    CHECK(std::memcmp(pg.p + 0x10, kOurs, 5) == 0);
     Rsxr_ProtectInjectFailure(0, 0);
-    // A protect "failure" that leaves the right bytes in place is still a success (the bytes decide).
+    // A protect failure that leaves the right bytes in place is still a success, because the bytes decide.
     CHECK(Rsxr_RestoreBytes(pg.At(0x10), kOrig, 5));
     Rsxr_ProtectInjectFailure(pg.At(0), pg.At(0x1000));
     CHECK(Rsxr_RestoreBytes(pg.At(0x10), kOrig, 5));
@@ -47,7 +47,7 @@ struct Batch {
     Page pg;
     std::vector<std::string> log;
     int applies = 0, restores = 0;
-    uintptr_t failApplyAt = 0, failRestoreAt = 0;  // site whose protect fails at write / at rollback
+    uintptr_t failApplyAt = 0, failRestoreAt = 0;  // site whose protect fails at write or at rollback
 
     RsxrPatchOps Ops(bool frozen) {
         RsxrPatchOps o;
@@ -119,19 +119,19 @@ void UnrecoverableCase(bool frozen) {
     Rsxr_ResetFeatureFailures();
     Batch b;
 
-    b.failApplyAt = b.Site(2);    // S2 cannot be written ...
-    b.failRestoreAt = b.Site(1);  // ... and S1 cannot be put back
+    b.failApplyAt = b.Site(2);    // S2 cannot be written
+    b.failRestoreAt = b.Site(1);  // and S1 cannot be put back
     std::vector<size_t> written;
 
     CHECK(Rsxr_PatchIsolated(kRsxrGroups, b.Ops(frozen), written) == RsxrPatchResult::Unrecoverable);
-    CHECK_EQ(b.applies, 3);  // one round only: no retry over an unrestored site
+    CHECK_EQ(b.applies, 3);  // one round only, no retry over an unrestored site
     CHECK_EQ(b.restores, 2);
-    CHECK_EQ(written.size(), size_t(1));  // S1 is still ours, and recorded as such
+    CHECK_EQ(written.size(), size_t(1));
     if (!written.empty()) {
         CHECK_EQ(written[0], size_t(1));
     }
     CHECK(std::memcmp(reinterpret_cast<void*>(b.Site(1)), kOurs, 5) == 0);
-    CHECK(std::memcmp(reinterpret_cast<void*>(b.Site(0)), kOrig, 5) == 0);  // S0 restored (verified)
+    CHECK(std::memcmp(reinterpret_cast<void*>(b.Site(0)), kOrig, 5) == 0);  // S0 restored and verified
     CHECK(Rsxr_FeatureDisabled(RsxrFeature::Diagrams));
     CHECK(b.Logged("UNRECOVERABLE S1"));
     CHECK(!b.Logged("restored\""));
@@ -153,11 +153,11 @@ TEST(isolate_verified_rollback_still_isolates_and_retries) {
     Rsxr_ResetFeatureFailures();
     Batch b;
 
-    b.failApplyAt = b.Site(2);  // S2 cannot be written; the rollback of S0/S1 succeeds
+    b.failApplyAt = b.Site(2);  // S2 fails, the rollback of S0/S1 succeeds
     std::vector<size_t> written;
 
     CHECK(Rsxr_PatchIsolated(kRsxrGroups, b.Ops(true), written) == RsxrPatchResult::Ok);
-    CHECK_EQ(written.size(), size_t(1));  // round 2: S0 only (Diagrams disabled)
+    CHECK_EQ(written.size(), size_t(1));  // round 2 wrote S0 only
     CHECK(std::memcmp(reinterpret_cast<void*>(b.Site(1)), kOrig, 5) == 0);
     CHECK(!b.Logged("UNRECOVERABLE"));
     Rsxr_ResetFeatureFailures();

@@ -17,10 +17,10 @@ page explains how the mod finds the build, maps its sites and addresses, and kee
 
 Steam installs both into the same `Rocksmith2014` folder, so a player has one or the other.
 
-CONFIRMED: of the 688 sites, 683 matched in Learn & Play with the same bytes, once image addresses and branch
-fields are masked. The other five needed help. Examples (all CONFIRMED in the two unpacked images):
+CONFIRMED (when the port was made, with 688 sites): 683 of them matched in Learn & Play with the same bytes, once
+image addresses and branch fields are masked. The other five needed help. Examples (all CONFIRMED in the two unpacked images):
 
-- **Guitar profile setup (GKC, GKB, PSQ1).** Learn & Play calls the setup function directly where September
+- **Guitar profile setup (GKC, GKB).** Learn & Play calls the setup function directly where September
   2022 uses `call edi`. The `mov bl, [esp+1Ah]` after the bass branch is gone. The patched bytes are the
   same, so the sites only needed a shorter pattern. The GKB resume address is the end of the patched bytes in
   both builds.

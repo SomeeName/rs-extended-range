@@ -17,7 +17,7 @@
 
 namespace {
 struct Fixture {
-    // N5 -> Core, CMINIT / CMBUILD -> Colours, DGM -> Diagrams (real registry ids).
+    // Real registry ids. N5 is Core, CMINIT and CMBUILD are Colours, DGM is Diagrams.
     const char* ids[4] = {"N5", "CMINIT", "CMBUILD", "DGM"};
     bool written[4] = {};
     bool failPrepare[4] = {}, failApply[4] = {};
@@ -65,7 +65,7 @@ struct Fixture {
 }  // namespace
 
 TEST(isolation_failing_colour_site_is_a_unit_failure_and_aborts) {
-    // 1.0: native colours have no legacy fallback; a colour site failing leaves the game stock (nothing written).
+    // Native colors have no legacy fallback. A failing color site leaves the game stock.
     rsxrtest::Restore restoreColours(g_rsxr_native_colours);
     rsxrtest::Restore restoreDiagrams(g_rsxr_diagrams);
 
@@ -127,6 +127,50 @@ TEST(isolation_failing_diagram_site_disables_only_diagrams) {
     Rsxr_ResetFeatureFailures();
 }
 
+TEST(isolation_site_changed_after_resolve_is_not_overwritten) {
+    rsxrtest::Restore restoreColours(g_rsxr_native_colours);
+    rsxrtest::Restore restoreDiagrams(g_rsxr_diagrams);
+
+    Rsxr_ResetFeatureFailures();
+    g_rsxr_native_colours = 1;
+    g_rsxr_diagrams = 1;
+    Fixture f;
+    const RsxrHook* hooks[4];
+
+    for (int i = 0; i < 4; ++i) {
+        hooks[i] = Rsxr_FindHook(f.ids[i]);
+    }
+
+    // Another program patched the diagram site between the resolve and the write.
+    RsxrPatchOps ops = f.Ops(hooks);
+    int applied = 0;
+    const auto apply = ops.apply;
+
+    ops.intact = [](size_t i) {
+        return i != 3;
+    };
+    ops.apply = [&](size_t i) {
+        applied += i == 3;
+
+        return apply(i);
+    };
+    std::vector<size_t> written;
+
+    CHECK(Rsxr_PatchIsolated(kRsxrGroups, ops, written) == RsxrPatchResult::Ok);
+    CHECK(applied == 0);
+    CHECK(f.written[0] && f.written[1] && f.written[2] && !f.written[3]);
+    CHECK(Rsxr_FeatureDisabled(RsxrFeature::Diagrams) && g_rsxr_diagrams == 0);
+
+    bool named = false;
+
+    for (const std::string& line : f.log) {
+        named = named || line.find("changed after the resolve") != std::string::npos;
+    }
+
+    CHECK(named);
+    Rsxr_ResetFeatureFailures();
+}
+
 TEST(isolation_core_failure_still_aborts_and_restores) {
     rsxrtest::Restore restoreColours(g_rsxr_native_colours);
 
@@ -139,9 +183,7 @@ TEST(isolation_core_failure_still_aborts_and_restores) {
         hooks[i] = Rsxr_FindHook(f.ids[i]);
     }
 
-    f.failApply[3] = false;
-    f.failApply[0] = false;
-    f.failPrepare[0] = true;  // R1 is core
+    f.failPrepare[0] = true;  // N5 is core
     std::vector<size_t> written;
 
     CHECK(Rsxr_PatchIsolated(kRsxrGroups, f.Ops(hooks), written) == RsxrPatchResult::CoreFailed);
@@ -189,15 +231,22 @@ TEST(isolation_resolve_failure_of_a_colour_site_aborts) {
     CHECK(other.ok && other.sites.size() == 1);
     CHECK(Rsxr_FeatureDisabled(RsxrFeature::Diagrams) && !Rsxr_FeatureDisabled(RsxrFeature::Colours));
     Rsxr_ResetFeatureFailures();
-    RsxrResolveResult bad{false, {}, {"R1: 0 matches (need 1)"}, {}, {core}};
+    RsxrResolveResult bad{false, {}, {"N5: 0 matches (need 1)"}, {}, {core}};
 
     CHECK(!Rsxr_IsolateResolveFailures(bad, kRsxrGroups, [](const std::string&) {}));
+    Rsxr_ResetFeatureFailures();
+
+    // The reason of a failed start is the failure that could not be isolated, not the first one in the list.
+    RsxrResolveResult mixed{false, {}, {"DGM: 0 matches (need 1)", "N5: forced"}, {}, {dg, core}};
+    std::string fatal;
+
+    CHECK(!Rsxr_IsolateResolveFailures(mixed, kRsxrGroups, [](const std::string&) {}, &fatal));
+    CHECK(fatal == "N5: forced");
     Rsxr_ResetFeatureFailures();
 }
 
 TEST(publish_and_chordloops_sites_have_their_own_groups) {
-    // A PUB* site is Publish, a CL* site is Chords, a pitch site is Pitch: no new site falls into Core,
-    // so a failing site disables only its own group.
+    // PUB* sites are Publish, CL* sites are Chords and pitch sites are Pitch. None of them may fall into Core.
     size_t pub = 0, cl = 0;
 
     for (size_t i = 0; i < std::size(kRsxrSites); ++i) {
@@ -223,8 +272,8 @@ TEST(publish_and_chordloops_sites_have_their_own_groups) {
         }
     }
 
-    CHECK_EQ(pub, 27u);  // + PUBFA, PUBBC
-    CHECK_EQ(cl, 20u);   // + CLVE
+    CHECK_EQ(pub, 27u);
+    CHECK_EQ(cl, 20u);
 
     for (const char* id : {"PA1", "PA2", "PM0", "PR0", "PT1", "PM1", "PE0", "PC1", "PC2", "PC3", "PC4", "PBH"}) {
         const RsxrHook* h = Rsxr_FindHook(id);
@@ -237,7 +286,7 @@ TEST(publish_and_chordloops_sites_have_their_own_groups) {
 }
 
 TEST(tuner8_sites_have_their_own_group) {
-    // Every TU8* / TS8* site (session copies, mid-hooks) is Tuner; disabling it clears native_tuner only.
+    // Every TU8* and TS8* site is Tuner. With C-lite and the publish ports off, nothing else goes with it.
     size_t n = 0;
 
     for (size_t i = 0; i < std::size(kRsxrSites); ++i) {
@@ -267,13 +316,13 @@ TEST(tuner8_sites_have_their_own_group) {
     CHECK(g_rsxr_native_tuner == 0 && g_rsxr_native_colours == 1);
     Rsxr_ResetFeatureFailures();
     g_rsxr_native_tuner = 1;
-    CHECK(Rsxr_DisableFeature(RsxrFeature::Colours));  // a prerequisite of the tuner copies goes: so does the tuner
+    CHECK(Rsxr_DisableFeature(RsxrFeature::Colours));  // the tuner copies need Colours, so the tuner goes too
     CHECK(g_rsxr_native_tuner == 0);
     Rsxr_ResetFeatureFailures();
 }
 
 TEST(fretgrid_failure_takes_native_publish_and_native_tuner_with_it) {
-    // The deferred FretGrid layout (game thread) failing disables Fretgrid; publish and the tuner copies need it.
+    // A failing deferred FretGrid layout disables Fretgrid. Publish and the tuner copies need it.
     Rsxr_ResetFeatureFailures();
     const uintptr_t sT = g_rsxr_native_tuner, sP = g_rsxr_publish_ports, sN = g_rsxr_native_publish,
                     sS = g_rsxr_native_strings, sF = g_rsxr_native_fretgrid, sC = g_rsxr_native_colours,

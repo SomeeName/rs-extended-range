@@ -1,11 +1,8 @@
-// RSMods note ramps (render thread only). With custom string colours, Extended Range, separate note colours or rainbow
-// notes, RSMods binds its own 256x128 ramp on stage 1 after the game bound the stock one (its DrawIndexedPrimitive /
-// DrawPrimitive hooks call SetTexture through our hook). Its rows 7 / 15 hold fixed greys (or, under rainbow notes,
-// string 5's hue), so the extra strings would show that row. Each such ramp gets its band lines painted in place at
-// its first bind, before the draw that follows (same RsxrRamp_Build + self-check + read-back as the stock ramps).
-// The texture itself remembers that it is done: a private data tag holding the colour generation it was painted with.
-// A ramp RSMods builds anew is a new texture without the tag, even at a reused address, and a colour change makes every
-// tag stale, so nothing is cached here and no reference is held.
+// RSMods note ramps, render thread only. With custom string colors, Extended Range, separate note colors or rainbow
+// notes, RSMods binds its own 256x128 ramp on stage 1 after the game bound the stock one. Its rows 7 / 15 hold fixed
+// grays, so the extra strings would show that. Each such ramp gets its band lines painted in place at its first bind.
+// A private data tag on the texture holds the color generation it was painted with. A new ramp has no tag and a color
+// change makes every tag stale, so nothing is cached here and no reference is held.
 #include "d3d/swap_foreign.h"
 #include "d3d/hookutil.h"
 #include "d3d/iids.h"
@@ -18,19 +15,19 @@
 namespace {
 using namespace rsxrswap;
 using rsxrd3d::LogQuiet;
-constexpr DWORD kRsmodsStage = 1;  // RSMods binds its note ramps on stage 1 (D3DHooks.cpp)
-// RSMods' ramps: D3DXCreateTexture(256, 128, 1 level, A8R8G8B8, MANAGED), no usage (RSMods D3D.cpp).
+constexpr DWORD kRsmodsStage = 1;  // RSMods binds its note ramps on stage 1
+// RSMods' ramps are D3DXCreateTexture(256, 128, 1 level, A8R8G8B8, MANAGED).
 constexpr UINT kRampW = 256, kRampH = 128;
-// One first-sight line per RSMods ramp up to this many (rainbow notes make 180 of them), then one line saying so.
+// First-sight lines logged, then one line saying so. Rainbow notes make 180 ramps.
 constexpr unsigned kMaxLogLines = 48;
 constexpr size_t kWhyLen = 200, kDescLen = 320;
 
-// {5C0A4E1D-7B2F-4D6A-9E31-2A846F11C358}: our private data on an RSMods ramp.
+// {5C0A4E1D-7B2F-4D6A-9E31-2A846F11C358}, our private data on an RSMods ramp.
 const GUID kPaintTag = {0x5C0A4E1D, 0x7B2F, 0x4D6A, {0x9E, 0x31, 0x2A, 0x84, 0x6F, 0x11, 0xC3, 0x58}};
 
 struct Tag {
-    uint32_t generation;  // g_ramp.colourGeneration of the last attempt
-    uint32_t painted;     // 1: painted, 0: left as it is
+    uint32_t generation;  // colourGeneration of the last attempt
+    uint32_t painted;     // 1 painted, 0 left as is
 };
 
 struct ForeignState {
@@ -69,7 +66,7 @@ void Log(bool first, IDirect3DBaseTexture9* tex, const Inspection& in, bool ok, 
     }
 }
 
-// Paints t's band lines; false (why) when it is not an RSMods note ramp or the paint failed.
+// Paints t's band lines. False with why when it is not an RSMods note ramp or the paint failed.
 bool Paint(IDirect3DTexture9* t, Inspection& in, char* why, size_t whyLen) {
     if (!Inspect(t, in, why, whyLen)) {
         return false;
@@ -96,7 +93,7 @@ void OnForeign(DWORD stage, IDirect3DBaseTexture9* tex) {
     const bool tagged = ReadTag(tex, &tag);
 
     if (tagged && tag.generation == g_ramp.colourGeneration) {
-        return;  // painted (or left) with the current colours
+        return;  // already done with the current colors
     }
 
     IDirect3DTexture9* t = nullptr;
@@ -106,8 +103,7 @@ void OnForeign(DWORD stage, IDirect3DBaseTexture9* tex) {
 
     D3DSURFACE_DESC d{};
 
-    // Cheap filter first (every stage-1 bind of an untagged texture passes here). The game's own ramps are candidates
-    // (swap_ramp.cpp); a stock ramp the worker has not listed yet is not RSMods' and fails the content test.
+    // Cheap filter first. A stock ramp the worker hasn't listed yet is not RSMods' and fails the content test.
     if (FAILED(t->GetLevelDesc(0, &d)) || d.Width != kRampW || d.Height != kRampH || d.Format != D3DFMT_A8R8G8B8 ||
         d.Pool != D3DPOOL_MANAGED || d.Usage) {
         t->Release();

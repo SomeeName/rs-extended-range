@@ -1,5 +1,4 @@
-// Chord-diagram movie glue: loads the recipes from chord-diagrams\ and hooks Scaleform's FileOpener::OpenFile, which
-// swaps the three owner movies for an in-memory IFile holding the patched bytes (movie.cpp).
+// Chord-diagram movie glue. Loads the recipes and hooks Scaleform's FileOpener::OpenFile to swap the owner movies.
 #include "features/diagrams/diagrams.h"
 #include "features/extras/extras.h"
 #include "model/memoryfile.h"
@@ -75,8 +74,7 @@ void RsxrDiagramMovie_Configure(const wchar_t* ini) {
 }
 
 namespace {
-// VFS IFile ABI established by features/headstock/assetload_tex.cpp. Heap ownership allows Scaleform
-// to retain the file past the synchronous handler; the stock adapter remains stock.
+// IFile ABI as in features/headstock/assetload_tex.cpp. Heap ownership lets Scaleform keep the file after the call.
 struct File : rsxr::MemoryFile {
     std::vector<uint8_t> bytes;
 
@@ -88,8 +86,7 @@ struct File : rsxr::MemoryFile {
     File& operator=(const File&) = delete;
 };
 
-// Scalar deleting destructor (MSVC slot 0): bit 0 of flags asks for the free. File always comes from new
-// (std::make_unique in SwapWrapperFile), so delete matches the allocation; without the bit only destroy.
+// Scalar deleting destructor, MSVC slot 0. Bit 0 of flags asks for the free, and File always comes from new.
 void __fastcall Destroy(rsxr::MemoryFile* base, void*, uint32_t flags) {
     auto* f = static_cast<File*>(base);
 
@@ -111,21 +108,19 @@ long __fastcall Release(rsxr::MemoryFile* base, void*) {
     return n;
 }
 
-// Owned bytes: null reads fail without advancing; all status slots report true as before.
+// Null reads fail without advancing. All status slots report true.
 const auto kVt = rsxr::MemoryFileVtable<false, false>(Destroy, Release);
 using Get = uint32_t(__thiscall*)(void*);
 using FSeek = bool(__thiscall*)(void*, uint32_t);
 using FRead = uint32_t(__thiscall*)(void*, void*, uint32_t);
 using FRelease = LONG(__thiscall*)(void*);
-// Scaleform FileOpener::OpenFile (vtable 0x121F2C4 slot 3, data word 0x121F2D0 = 0xC30330):
-// thiscall, 4 stack args, callee pops 16.
+// Scaleform FileOpener::OpenFile, vtable 0x121F2C4 slot 3 (data word 0x121F2D0 = 0xC30330), thiscall, callee pops 16.
 using OpenFn = void*(__thiscall*)(void*, const char*, void*, int, int);
 OpenFn g_open = nullptr;
 constexpr RsxrVA kSlot{0x121F2D0};
 constexpr RsxrVA kOpenFile{0xC30330};
 
-// Reads all n bytes of the game's IFile into *bytes and seeks back to 0 (the caller only swaps unread
-// streams). May throw (allocation).
+// Reads all n bytes of the game's IFile into *bytes and seeks back to 0. May throw on allocation.
 bool ReadWholeFile(void* file, uint32_t n, std::vector<uint8_t>* bytes, const char** why) {
     auto vt = *reinterpret_cast<void***>(file);
     auto seek = reinterpret_cast<FSeek>(vt[6]);
@@ -165,9 +160,7 @@ bool ReadWholeFile(void* file, uint32_t n, std::vector<uint8_t>* bytes, const ch
 }  // namespace
 
 namespace rsxrdiagram {
-// Wrapper layout (CONFIRMED, docs/ARCHITECTURE.md): w+8 = NiFile adapter,
-// adapter+0x18 = owned IFile, adapter+4 = cached position, adapter+0x10 = valid byte.
-// On any failure the wrapper is left untouched and *why says what happened.
+// CONFIRMED wrapper layout: w+8 NiFile adapter, adapter+0x18 owned IFile, +4 cached position, +0x10 valid byte.
 bool SwapWrapperFile(void* w, const char* url, const char** why) {
     const char* dummy;
 
@@ -210,8 +203,7 @@ bool SwapWrapperFile(void* w, const char* url, const char** why) {
     const uint32_t position = tell(file), n = size(file);
     std::unique_ptr<File> replacement;
 
-    // The patched movie has a different layout, so a non-zero position has no equivalent in it; the
-    // replacement starts at 0 (adapter+4 is reset below), which is only correct for an unread stream.
+    // The patched movie has a different layout, so only an unread stream can be swapped.
     if (position != 0) {
         *why = "stream already read (position != 0)";
         return false;
@@ -300,8 +292,8 @@ bool InstallOpenHook(uintptr_t* slot, uintptr_t expect) {
         return false;
     }
 
-    // The original is stored before the slot changes, so a call that comes in right after the write finds it. A write
-    // whose page protection could not be restored still counts, as it did with the old local code.
+    // The original is stored before the slot changes, so a call right after the write finds it. A write whose page
+    // protection could not be restored still counts.
     g_open = reinterpret_cast<OpenFn>(expect);
 
     if (!Rsxr_WritePtrAtomic(reinterpret_cast<uintptr_t>(slot), reinterpret_cast<uintptr_t>(&OpenHook), nullptr)

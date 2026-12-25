@@ -1,10 +1,8 @@
-// Loop latches of the per-string technique checks (tracker.h): the stock body runs for strings 0-5, then strings 6/7
-// run the same test on the eval's N-slot tails (the stock body would reject them with its string < 6 guard). Each
-// site replaced `inc <counter>; add <pointer>,<step>; cmp <counter>,6; jb <loop>`; the flags at both exits are that
-// compare's (exact). At the exit the pointer is eval + <base> + step * 6.
-//
-// Converted from naked stubs (frozen at b8c0ed7, tools/tests/test_midhook_nslot.py). Light mode
-// (every tracker update, integer only, LIGHT_CALLBACKS in tools/tests/emu_harness.py).
+// Loop latches of the per-string technique checks (tracker.h). The stock body runs for strings 0-5, then strings
+// 6/7 run the same test on the eval's N-slot tails, because the stock body rejects them with its string < 6 guard.
+// Each site replaced `inc <counter>; add <pointer>,<step>; cmp <counter>,6; jb <loop>`. The flags at both exits are
+// that compare's, and at the exit the pointer is eval + <base> + step * 6.
+// Light mode, integer only, because they run on every tracker update.
 #include "features/nslot/nslot.h"
 #include "features/nslot/tracker.h"
 #include "platform/midhook.h"
@@ -35,8 +33,8 @@ void SetLow(uint32_t& r, uint8_t value) {
     r = (r & 0xFFFFFF00u) | value;
 }
 
-// The replaced loop step. False: strings 0-5 are not done, the hook continues at the loop (jump = target). True:
-// returns the eval (pointer - base - step * 6); the caller does the tails and continues at resume.
+// The replaced loop step. Returns false while strings 0-5 are not done, and the hook continues at the loop. Returns
+// true with the eval (pointer - base - step * 6), and the caller does the tails and continues at resume.
 bool Step(Context& c, Reg counter, Reg pointer, uint32_t step, uint32_t base, uintptr_t resume, uintptr_t target,
           const uint8_t** eval) {
     const uint8_t count = Low(c.*counter) + 1;
@@ -99,24 +97,24 @@ extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_UP3(Context& c) {
     AllUnpitched(c, &Context::edi, &Context::edx, g_rsxr_resume_UP3, g_rsxr_target_UP3);
 }
 
-// PD2 - 0x877D4A, latch of 0x877D20 (counter CL, scratch DL): all sounding strings slide (800h).
+// PD2 - 0x877D4A, latch of 0x877D20 (counter CL, scratch DL). All sounding strings slide (0x800).
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PD2(Context& c) {
     FoldLatch(c, &Context::ecx, &Context::edx, 0x800, false, false, g_rsxr_resume_PD2, g_rsxr_target_PD2);
 }
 
-// PD3 - 0x877DB6, latch of 0x877D60 (BL, CL): no sounding string bends / slides / unpitched slides / tremolos
-// (1000h|800h|400000h|10h).
+// PD3 - 0x877DB6, latch of 0x877D60 (BL, CL). No sounding string bends, slides, slides unpitched or tremolos
+// (0x1000|0x800|0x400000|0x10).
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PD3(Context& c) {
     FoldLatch(c, &Context::ebx, &Context::ecx, 0x401810, false, true, g_rsxr_resume_PD3, g_rsxr_target_PD3);
 }
 
-// PD4 - 0x877DF7, latch of 0x877DD0 (CL, DL): all sounding strings tremolo (byte mask 10h).
+// PD4 - 0x877DF7, latch of 0x877DD0 (CL, DL). All sounding strings tremolo (byte mask 0x10).
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PD4(Context& c) {
     FoldLatch(c, &Context::ecx, &Context::edx, 0x10, true, false, g_rsxr_resume_PD4, g_rsxr_target_PD4);
 }
 
-// PD5 - 0x877E56, latch of 0x877E10: the extreme slide distance (counter BL, pointer ESI = eval + 0BECh + string,
-// step 1, result EAX). EDX = string 7's fret and ECX = the last fretted tail's distance, as the old stub left them.
+// PD5 - 0x877E56, latch of 0x877E10, the extreme slide distance. Counter BL, pointer ESI = eval + 0xBEC + string,
+// step 1, result EAX. EDX = string 7's fret and ECX = the last fretted tail's distance, as the old stub left them.
 extern "C" __declspec(dllexport) void __cdecl Rsxr_Mid_PD5(Context& c) {
     const uint8_t* eval;
 

@@ -4,16 +4,19 @@
 #include "features/console/console.h"
 #include "features/extras/extras.h"
 #include "features/headstock/headstock.h"
+#include "features/menuload/menuload.h"
 #include "features/nslot/nslot.h"
 #include "features/scene/scene.h"
 #include "features/spacing/spacing.h"
 #include "features/string7/string7.h"
 #include "features/tuner/tuner.h"
 #include "hook_rules.h"
+#include "logcapture.h"
 #include "platform/config.h"
 #include "platform/settings.h"
 #include "tempfile.h"
 #include "test.h"
+#include "testutil.h"
 #include <windows.h>
 #include <cstdio>
 #include <cstdlib>
@@ -60,7 +63,7 @@ struct Restore {
             f = 0.0f;
         }
 
-        RsxrSwap_UninstallForTests();  // also drops a pending recolour request
+        RsxrSwap_UninstallForTests();  // also drops a pending recolor request
         RsxrSet_ResetToDefaults();
     }
 };
@@ -129,7 +132,7 @@ TEST(settings_text_wrapped_in_quotes_is_invalid) {
 
     CHECK(RsxrSet_SetText("tuner.name_suffix", "\"x\"") == RsxrSetResult::Invalid);
     CHECK(RsxrSet_SetText("tuner.name_suffix", "'x'") == RsxrSetResult::Invalid);
-    CHECK(RsxrSet_SetText("tuner.name_suffix", "a\"b") == RsxrSetResult::Restart);  // a quote inside is fine
+    CHECK(RsxrSet_SetText("tuner.name_suffix", "a\"b") == RsxrSetResult::Restart);
 }
 
 // Floats are written with the shortest text that reads back as the same float, so a save keeps the value.
@@ -168,11 +171,11 @@ TEST(settings_table_is_consistent) {
         std::snprintf(id, sizeof id, "%ls.%ls", d.section, d.key);
         CHECK(std::strcmp(id, d.id) == 0);
         CHECK_EQ(RsxrSet_Find(d.id), i);
-        // A Live/NextSession key must reach the game; a startup key must not pretend to.
+        // A Live or NextSession key must reach the game, and a startup key must not pretend to.
         CHECK((d.when == RsxrSetWhen::Restart) == (d.apply == nullptr));
         CHECK(!RsxrSet_Dirty(i));
         CHECK(!RsxrSet_NeedsRestart(i));
-        CHECK(RsxrSet_SetText(d.id, d.def) == RsxrSetResult::Unchanged);  // the default text parses to the default
+        CHECK(RsxrSet_SetText(d.id, d.def) == RsxrSetResult::Unchanged);
     }
 
     CHECK_EQ(RsxrSet_Find("spacing_guitar7"), RsxrSet_Find("neck.spacing_guitar7"));
@@ -184,12 +187,12 @@ TEST(settings_defaults_match_the_startup_defaults) {
     Restore r;
     const RsxrTestConfig c = RsxrTest_LoadConfig(L"Z:\\does\\not\\exist\\rsxr.ini");
 
-    CHECK(!RsxrSet_InitFromIni(L"Z:\\does\\not\\exist\\rsxr.ini"));  // missing file: every default
+    CHECK(!RsxrSet_InitFromIni(L"Z:\\does\\not\\exist\\rsxr.ini"));
     CHECK_EQ(RsxrSet_State(RsxrSet_Find("color.string6_color")).value.rgb, c.string6Rgb);
     CHECK(RsxrSet_Bool("neck.string7_line") == c.string7Line);
     CHECK_EQ(RsxrSet_Int("chords.wide_misses"), 2);
     CHECK(RsxrSet_Bool("tuner.lowrange") == c.tunerLowRange);
-    CHECK(RsxrSet_Bool("overlay.enabled"));  // on by default, but hidden until F9
+    CHECK(RsxrSet_Bool("overlay.enabled"));  // on by default, hidden until F9
     CHECK(!RsxrSet_Bool("overlay.open"));
     CHECK(std::strcmp(RsxrSet_Text("overlay.hotkey"), "F9") == 0);
 }
@@ -223,7 +226,7 @@ TEST(settings_restart_key_keeps_the_running_value) {
 
     g_rsxr_string7_on = 1;
     CHECK(RsxrSet_SetText("neck.string7_line", "0") == RsxrSetResult::Restart);
-    CHECK_EQ(g_rsxr_string7_on, uintptr_t(1));  // N1-N7 were set up at startup: untouched
+    CHECK_EQ(g_rsxr_string7_on, uintptr_t(1));  // N1-N7 were set up at startup and stay
     const int i = RsxrSet_Find("neck.string7_line");
 
     CHECK(RsxrSet_NeedsRestart(i));
@@ -241,7 +244,7 @@ TEST(settings_colour_sets_the_rgb_table_per_mode) {
     CHECK_EQ(g_rsxr_fx_rgb[0], 1.0f);
     CHECK_EQ(g_rsxr_fx_rgb[1], 0.0f);
     CHECK_EQ(g_rsxr_fx_rgb[2], 128.0f / 255.0f);
-    CHECK_EQ(g_rsxr_fx_rgb[3], 160.0f / 255.0f);  // colourblind: still the default A0A0A0
+    CHECK_EQ(g_rsxr_fx_rgb[3], 160.0f / 255.0f);  // colorblind keeps the default A0A0A0
     CHECK(RsxrSet_SetText("color.string6_color_cb", "00ff00") == RsxrSetResult::Live);
     CHECK_EQ(g_rsxr_fx_rgb[3], 0.0f);
     CHECK_EQ(g_rsxr_fx_rgb[4], 1.0f);
@@ -261,14 +264,14 @@ TEST(settings_tuner_keys) {
     g_rsxr_tuner_any = 0;
     CHECK(RsxrSet_SetText("debug.tuner_autotune", "5") == RsxrSetResult::Live);
     CHECK_EQ(g_rsxr_tuner_auto, uintptr_t(5));
-    CHECK_EQ(g_rsxr_tuner_any, 1L);  // the tuner stubs enter C++ from now on
+    CHECK_EQ(g_rsxr_tuner_any, 1L);
     CHECK(RsxrSet_SetText("debug.tuner_autotune", "31") == RsxrSetResult::Invalid);
     CHECK(RsxrSet_Bool("tuner.lowrange"));
     CHECK(RsxrSet_SetText("tuner.lowrange", "0") == RsxrSetResult::Live);
     CHECK_EQ(g_rsxr_lowrange, uintptr_t(0));
     CHECK(RsxrSet_SetText("tuner.lowrange", "1") == RsxrSetResult::Live);
     CHECK_EQ(g_rsxr_lowrange, uintptr_t(1));
-    // 1.0: [tuner] seven_slot and [debug] tuner_trace were removed with the B-phase tuner.
+    // [tuner] seven_slot and [debug] tuner_trace were removed with the B-phase tuner.
     CHECK(RsxrSet_Find("tuner.seven_slot") < 0);
     CHECK(RsxrSet_Find("debug.tuner_trace") < 0);
 }
@@ -276,7 +279,7 @@ TEST(settings_tuner_keys) {
 TEST(settings_removed_headstock_keys_are_not_settings) {
     Restore r;
 
-    CHECK(RsxrSet_Find("neck.peg7_offset") < 0 && RsxrSet_Find("neck.peg7_k") < 0);  // 1.0: the stage-2 peg's keys
+    CHECK(RsxrSet_Find("neck.peg7_offset") < 0 && RsxrSet_Find("neck.peg7_k") < 0);
     CHECK(RsxrSet_Find("debug.head_cull") < 0);
     CHECK(RsxrSet_Find("debug.song_end_log") < 0);
 }
@@ -310,7 +313,7 @@ TEST(settings_save_writes_only_changed_keys_and_keeps_the_rest) {
 
     CHECK(all.find("; my notes") != std::string::npos);
     CHECK(all.find("foo=bar") != std::string::npos);
-    CHECK(all.find("spacing_guitar8") == std::string::npos);  // unchanged keys are not written
+    CHECK(all.find("spacing_guitar8") == std::string::npos);
     // A restart key that was saved is still "restart required" until the game restarts.
     CHECK(RsxrSet_NeedsRestart(RsxrSet_Find("window.console_quickedit_off")));
     RsxrSet_InitFromIni(p.c_str());
@@ -337,6 +340,26 @@ TEST(settings_save_resolves_a_bare_filename_like_the_reader) {
     CHECK_EQ(GetPrivateProfileIntW(L"tuner", L"lowrange", 1, p.c_str()), 0u);
     CHECK_EQ(RsxrSet_DirtyCount(), 0);
     CHECK(SetCurrentDirectoryW(previous.data()));
+    DeleteFileW(p.c_str());
+}
+
+// menu_retry is also read by its own feature, wide_misses only by the settings table.
+TEST(settings_bad_whole_number_is_logged_once) {
+    Restore r;
+    rsxrtest::Restore retry(g_rsxr_menu_retry);
+    const std::wstring p = rsxrtest::TempIni(L"bad_int", "[fixes]\r\nmenu_retry=x\r\n[chords]\r\nwide_misses=9\r\n");
+
+    RsxrSet_InitFromIni(nullptr);
+
+    for (int start = 0; start < 2; ++start) {
+        rsxrtest::LogCapture log;
+
+        CHECK(RsxrSet_InitFromIni(p.c_str()));
+        CHECK_EQ(log.Count("[fixes] menu_retry in rsxr.ini is not a whole number"), 1);
+        CHECK_EQ(log.Count("[chords] wide_misses in rsxr.ini is out of range"), 1);
+    }
+
+    RsxrSet_InitFromIni(nullptr);
     DeleteFileW(p.c_str());
 }
 
@@ -378,15 +401,13 @@ TEST(settings_read_table_int_uses_the_row_default_and_range) {
         rsxrtest::TempIni(L"settings", "[window]\r\nconsole_quickedit_off=0\r\n[debug]\r\ntuner_autotune=31\r\n");
 
     CHECK_EQ(RsxrSet_ReadTableInt(kRsxrConsoleSettings, "window.console_quickedit_off", p.c_str()), 0);
-    CHECK_EQ(RsxrSet_ReadTableInt(kRsxrTunerSettings, "tuner.lowrange", p.c_str()), 1);        // missing: default "1"
+    CHECK_EQ(RsxrSet_ReadTableInt(kRsxrTunerSettings, "tuner.lowrange", p.c_str()), 1);  // missing, so the default 1
     CHECK_EQ(RsxrSet_ReadTableInt(kRsxrTunerSettings, "debug.tuner_autotune", p.c_str()), 0);  // above hi 30
-    CHECK_EQ(RsxrSet_ReadTableInt(kRsxrTunerSettings, "window.console_quickedit_off", p.c_str()),
-             0);  // not in this table
+    CHECK_EQ(RsxrSet_ReadTableInt(kRsxrTunerSettings, "window.console_quickedit_off", p.c_str()), 0);
     DeleteFileW(p.c_str());
 }
 
-// The feature's read and the settings model parse an Int row the same way: blanks around the number are allowed, and
-// a bad or out-of-range value gives 0 in both.
+// The feature's read and the settings model parse an Int row the same way, with blanks allowed and bad values as 0.
 TEST(settings_read_table_int_matches_the_model) {
     Restore r;
     const std::vector<std::pair<std::string, int>> cases{

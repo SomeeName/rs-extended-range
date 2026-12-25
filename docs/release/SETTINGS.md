@@ -19,12 +19,11 @@ Coming from 1.0.0-beta.4 or earlier? Rename `rs7string.ini` to `rsxr.ini` to kee
 | Neck width | `spacing_guitar7`, `spacing_guitar8`, `spacing_bass5`, `spacing_bass6` | [Neck](#neck-neck), F9 |
 | Allowed misses in big chords | `wide_misses=0` | [Chords](#chords-chords), F9 |
 | Overlay key | `hotkey` | [Overlay](#overlay-overlay), F9 |
-| Game monitor | `screen` | [Window](#window-window), F9 |
 
 ## How settings work
 
-`rsxr.ini` is in the game folder, next to `dinput8.dll`. Change it in the game with **F9**, where the
-**Advanced** tab has every key by name, or close the game and edit the file. **Save to rsxr.ini** writes only the
+`rsxr.ini` is in the game folder, next to `dinput8.dll`. Change it in the game with **F9**, or close
+the game and edit the file. Move the mouse over a control in the **Advanced** tab to see the name of its key. **Save to rsxr.ini** writes only the
 keys you changed and keeps your other keys and comments.
 
 A missing key uses its default. Switches are `0` (off) or `1` (on). A switch or whole number with any other value
@@ -55,6 +54,7 @@ logged. The two exceptions are `log_redact`, where an invalid value keeps your l
 | `enabled` | `1` | `0` turns the overlay off completely. | Restart | yes |
 | `hotkey` | `F9` | The key that shows or hides the overlay. | Restart | yes |
 | `open` | `0` | `1` shows the overlay from the first frame. | Restart | yes |
+| `notices` | `1` | When the mod could not start or some features are off, a short message shows once in the main menu. `0` writes it to `rsxr.log` only. | Restart | yes |
 | `scale` | `0` | Overlay size. `0` follows the window height (height / 720, limited to 1-3). Otherwise a fixed scale from 0.5 to 4. | Live | yes |
 
 `hotkey` takes F1-F24, INSERT, DELETE, HOME, END, PGUP, PGDN, PAUSE, SCROLL, NUMLOCK, OEM_1 to OEM_8, OEM_PLUS,
@@ -78,17 +78,18 @@ Colors are `RRGGBB`, with an optional `#`. Invalid text uses the default, and th
 | `bass_high_c_b` | `1` | `1` colors a six-string bass's high C like the B string (green by default), `0` like the high e (purple by default). | Live | yes |
 
 With `rsmods_extended_range=1`, the standard color modes use `00C68E` and the custom mode uses RSMods'
-`[String Colors] string0_CB`, in both color modes. If the RSMods settings are missing or invalid, your own colors
-stay. Your saved colors are never overwritten.
+`[String Colors] string0_CB`, in both color modes. If you never changed that color in RSMods, its default `C12A2A` is
+used. If the RSMods settings are missing or invalid, your own colors stay. Your saved colors are never overwritten.
 
-If the game's color texture has no room for the extra color bands, eighth-string gems use string 5's color.
+If the game's color texture has no room for the extra color bands, eighth-string gems are gray. Only with RSMods'
+rainbow notes they take the 6th (high e) string's color.
 
 ## Tuner: `[tuner]`
 
 | Key | Default | What it does | Applies | F9 |
 |---|---|---|---|---|
 | `lowrange` | `1` | The seven-string tuner follows the arrangement's lowest note, so Drop A, A Standard and G Standard don't warn. | Live | yes |
-| `names` | `1` | Shows names like `B Standard 7Str` in the song list, song pages and tuner. `0` shows stock names. | Restart | yes |
+| `names` | `1` | Shows names like `B Standard 7Str` in the song list, song pages and tuner, and the string count in the arrangement labels of songs with an extended arrangement, like `Bass (5 str)`. `0` shows stock names and labels. | Restart | yes |
 | `name_prefix` | empty | Text before an extended tuning name. `7Str` gives `7Str B Standard`. | Restart | yes |
 | `name_suffix` | `7Str` | Text after an extended tuning name. Its first `7` becomes the string count (`8Str`, `5Str`). | Restart | yes |
 
@@ -114,8 +115,8 @@ show up under Any Tuning.
 | `wide_misses` | `2` | Notes you can miss in a seven- or eight-note chord (0-2). Five- and six-note chords allow one, smaller chords none. | Live | yes |
 | `diagrams7` | `1` | Chord diagrams with rows for the seventh and eighth strings. Experimental. | Restart | no |
 
-`diagrams7` uses the `chord-diagrams` folder and works on the September 2022 build only. Otherwise you get the
-stock diagrams.
+`diagrams7` uses the `chord-diagrams` folder. It was made for the September 2022 build and is not fully tested on Learn &
+Play. If a file does not match, you get the stock diagrams.
 
 ## Headstock files: `[assets]`
 
@@ -134,7 +135,8 @@ The mod builds its in-line headstock models from your own game the first time it
 
 The build needs the four `rsxr_headstock*.bin` files next to the DLL
 ([install guide](INSTALL.md#3-headstock-built-on-first-use)). When the package changes, it also rebuilds the
-default models. If a build fails, you get the stock headstock. `selfbuild=0` turns off all headstock builds.
+default models. If a build fails, you keep the earlier models, or the stock headstock if there are none.
+`selfbuild=0` turns off all headstock builds.
 
 Model names are relative to `dir`. An empty value, `none`, `off` or `0` turns off the extra seven-string model,
 but not the builder. For an eight-peg model it means only `dir` + `suffix` is used, and that hand's guitar
@@ -163,8 +165,9 @@ Edit > Mark in the console menu can still freeze the game. Press Enter in the co
 | Key | Default | What it does | Applies | F9 |
 |---|---|---|---|---|
 | `menu_retry` | `1` | Stops a menu from hanging on the white loading screen. | Restart | no |
+| `song_load` | `1` | Stops a rare crash while a song loads. | Restart | no |
 
-If another mod already changed the same loading code, this fix stays off.
+If another mod already changed the same loading code, the fix for it stays off.
 
 ## Neck: `[neck]`
 
@@ -199,7 +202,6 @@ headstock folder.
 
 | Key | Default | What it does | Applies | F9 |
 |---|---|---|---|---|
-| `diagnostics` | `0` | `1` adds logging for bug reports. | Live (some parts: Restart) | yes |
 | `log_redact` | `1` | Writes your user name, user folder and PC name to `rsxr.log` as `<user>`, `%USERPROFILE%` and `<pc>`. Never post a log made with `0`. | Restart | no |
 | `grid_fail_count` | `0` | Test only. `1` to `9` makes the next that many neck builds of a seven- or eight-string guitar time out after 5 s, as if the neck had failed, so the rebuild at the next song select can be tested. Any other value counts as `0`. | Restart | no |
 

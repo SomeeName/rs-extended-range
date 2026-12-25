@@ -2,12 +2,10 @@
 #include <cstddef>
 
 namespace rsxr {
-// The game's 32-bit string: inline data at +0 while +14h == this+10h, otherwise +0 is a pointer;
-// +10h is the end. Returns false and an empty buffer on a fault or oversize value. With truncate,
-// copies at most cap-1 bytes. Always terminates when out is non-null and cap > 0; length excludes it.
+// The game's 32-bit string. Data is inline at +0 while +0x14 == this+0x10, otherwise +0 is a pointer. +0x10 is the
+// end. False and an empty buffer on a fault or oversize value. Always terminated when out and cap are valid.
 bool ReadGameString(const void* string, char* out, size_t cap, bool truncate = false, size_t* length = nullptr);
 
-// Empties a game string in place, as the game's own clear: the end goes back to the data and the first byte becomes
-// the terminator. The buffer is kept. Returns false on a fault or an invalid string (nothing written then).
+// Empties a game string in place like the game's own clear, keeping the buffer. False on a fault or invalid string.
 bool ClearGameString(void* string);
 }  // namespace rsxr

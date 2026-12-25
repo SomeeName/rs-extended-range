@@ -63,13 +63,13 @@ TEST(peg_colour_uses_each_players_current_mode_and_extended_slot) {
     PaletteFixture f;
 
     f.Named(5, 7);
-    f.Named(6, 9);  // the 8th peg: the same scaled, capped colour PSN2 sets (rsxrhead::NamedColour), not the raw copy
+    f.Named(6, 9);  // the 8th peg gets the scaled, capped color PSN2 sets, not the raw copy
 
     for (uint32_t mode : {1u, 0u}) {
         float palette[6], want[3];
 
         *reinterpret_cast<uint32_t*>(f.manager + 0x34C) = mode;
-        CHECK(rsxrpegcolour::Refresh(f.pegs, f.manager, 1) >= 1u);  // slot 5 at least (blue = mode)
+        CHECK(rsxrpegcolour::Refresh(f.pegs, f.manager, 1) >= 1u);  // at least slot 5, blue = mode
         CHECK(std::memcmp(f.Slot(5) + rsxrhead::kSlotRgb, f.rgb[mode][4][5], 12) == 0);
         CHECK(rsxrhead::NamedColour(f.manager, 1, rsxrpegcolour::ExtraPalette(7, palette), want));
         CHECK(std::memcmp(f.Slot(6) + rsxrhead::kSlotRgb, want, 12) == 0);
@@ -136,8 +136,8 @@ TEST(peg_colour_extra_recalculates_brightness_after_delayed_rsmods_palette) {
     std::memcpy(g_rsxr_fx_rgb, saved, sizeof saved);
 }
 
-// 0x543150 doubles the peg RGB: with RSMods' 00C68E and a state-4/state-1 ratio of 1 the glow saturated to
-// cyan. The extra peg keeps its hue with the brightest channel at kPegPeak; dimmer colours are unchanged.
+// 0x543150 doubles the peg RGB, so RSMods' 00C68E with a state ratio of 1 saturated the glow to cyan. The extra peg
+// keeps its hue with the brightest channel at kPegPeak. Dimmer colors are unchanged.
 TEST(peg_colour_extra_keeps_its_hue_through_the_doubling_glow_pass) {
     PaletteFixture f;
     float saved[6];
@@ -162,7 +162,7 @@ TEST(peg_colour_extra_keeps_its_hue_through_the_doubling_glow_pass) {
 
     const float half[3] = {0.4f, 0, 0};
 
-    std::memcpy(f.rgb[0][4][0], half, 12);  // k = 0.5: below the cap, scaled as before
+    std::memcpy(f.rgb[0][4][0], half, 12);  // k = 0.5 is below the cap
     CHECK_EQ(rsxrpegcolour::Refresh(f.pegs, f.manager, 1), 1u);
     CHECK_EQ(got[1], teal[1] * 0.5f);
     CHECK_EQ(got[2], teal[2] * 0.5f);

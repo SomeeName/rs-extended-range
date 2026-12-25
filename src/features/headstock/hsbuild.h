@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-// Portable, pure copy/insert interpreter. No Windows, game, filesystem or keys.
+// A portable, pure copy and insert interpreter. It uses no Windows, game, filesystem or keys.
 namespace rsxrhs {
 using Bytes = std::vector<uint8_t>;
 

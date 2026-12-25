@@ -23,7 +23,7 @@ from emu_harness import DLL, SNAPSHOT, site_va
 from game_requirements import require, requires_emu
 from midhook_oracle import EBP, ESP, Case, Sym
 import private_features
-from midhook_stock import RET_AT, Ref, W, assert_want, returning_elsewhere, ruled, stock_tests
+from midhook_stock import RET_AT, Ref, W, assert_want, returning_elsewhere, ruled, stock_tests, wrote
 from test_midhook_stock import STRING6, dword, h, v, with_mem
 
 # The AL1 reference reads Rsxr_NifHandler from the built DLL while the parameter lists are built, so a checkout
@@ -56,13 +56,11 @@ def entry(sid: str, helper: str):
 
 def tuner_init(differences, case, machine):
     """An installed TU8INIT owns the grown allocation even after runtime isolation."""
-    assert_want(differences, W("writes"), machine)
     tail = bytearray(0x380 - 0x278)
     struct.pack_into("<I", tail, 0, 0x38545552)
     struct.pack_into("<8i", tail, 0x348 - 0x278, *([-2] * 8))
     session = case.regs[UC_X86_REG_ESI]
-    expected = tuple((session + 0x278 + i, bytes([value])) for i, value in enumerate(tail))
-    assert differences["writes"] == ((), expected)
+    assert_want(differences, W("writes", writes=wrote(session + 0x278, tail)), machine)
 
 
 def chord_loop(sid: str):
@@ -113,11 +111,10 @@ def record(sid: str, base: int, size: int, reg: str, offset: int = 0):
 
 def empty_record(differences, machine, reg: str, size: int, offset: int = 0):
     """Only the destination changes, and it points to a complete, unused record (no guessed DLL address)."""
-    assert_want(differences, W("regs"), machine)
     index = ("eax", "ebx", "ecx", "edx", "esi", "edi", "ebp", "esp").index(reg)
-    old, new = differences["regs"]
-    assert old[:index] + old[index + 1 :] == new[:index] + new[index + 1 :]
-    raw = machine.emu.read(new[index] - offset, size)
+    pointer = differences["regs"][1][index]
+    assert_want(differences, W("regs", regs={reg: pointer}), machine)
+    raw = machine.emu.read(pointer - offset, size)
     expected = bytearray(size)
     if size == T8_SIZE:
         expected[4:0x28] = b"\xff" * 0x24
@@ -274,7 +271,6 @@ REFS: dict[str, Ref] = {
             "displacements address other locals",
         )
     ),  # fmt: skip
-    "FGRB": Ref(),
     "DGB": Ref(),
     "DGM": Ref(),
     "DGS": Ref(),
@@ -372,7 +368,7 @@ REFS: dict[str, Ref] = {
 
 def child_slot(c: Case):
     """CH3: strings 6/7 store the child slot byte at parent eval +0C1Eh + (string - 6); a parent without a slot (-1) gets
-    nothing (stock writes the dword past its six-entry array)."""
+    nothing. Stock writes the dword past its six-entry array, which the hook leaves alone."""
     s, parent = int(v(c, "string")), h(c, "parent")
     if s < 6:
         return None
@@ -380,7 +376,9 @@ def child_slot(c: Case):
     if parent == 0xFFFFFFFF:
         stock_at = 0xC0C + 0x30A * 4 + 4 * s
         return W("mem", "writes", at={"mem0": (stock_at, ns.blob(0x1900, 41)[stock_at : stock_at + 4])})
-    return W("mem", "writes", at={"mem0": (first + s, b"\x42")})
+    tail = bytearray(ns.blob(0x1900, 41)[first : first + 12])
+    tail[s] = 0x42
+    return W("mem", "writes", at={"mem0": (first, bytes(tail))})
 
 
 REFS.update(

@@ -17,6 +17,8 @@ constexpr uint32_t kTfllMenuAt = uint32_t(-0x58);                 // TFLL: [ebp-
 constexpr uint32_t kTflmStateAt = 8;                              // TFLM: [ebp+8] = the filter state
 constexpr uint32_t kTflmSongAt = 0xC;                             // TFLM: [ebp+0Ch] = the song
 constexpr uint32_t kTflmReleaseFromResume = 0x4ED67C - 0x4ED61B;  // TFLM: the JSON release after the compare
+constexpr uint32_t kLbsaAttributesAt = 0x28;                      // LBSA: [esp+28h] = the Attributes
+constexpr uint32_t kLbnspIdAt = uint32_t(-0x130);                 // LBNSP: [ebp-130h] = the arrangement id
 }  // namespace
 
 extern "C" {
@@ -158,5 +160,40 @@ __declspec(dllexport) void __cdecl Rsxr_Mid_TFLM(Context& c) {
 
     c.ebx = (c.ebx & ~0xFFu) | match;
     c.jump = static_cast<uint32_t>(g_rsxr_resume_TFLM) + kTflmReleaseFromResume;
+}
+
+// LBREC, LBSA and LBNSP (issue #692) sit right after the three calls of the label function 0x56A440, which returns a
+// localized "Lead" or "Alternate Bass".
+//
+// LBREC - 0x6268AD in the arrangement record builder 0x625E70: EDI = the label, EBX = the Attributes. The builder
+// copies the label to record +1Ch next, and 0x6292B0 numbers equal labels after that.
+__declspec(dllexport) void __cdecl Rsxr_Mid_LBREC(Context& c) {
+    const RsxrMid::GameFcw fcw(c);  // game code runs below: the game's x87 control word
+
+    if (g_rsxr_tn_on) {
+        Rsxr_TnLabelAttributes(RsxrMid::Ptr<void>(c.edi), RsxrMid::Ptr<void>(c.ebx));
+    }
+}
+
+// LBSA - 0x5DDB1C in the Score Attack item builder 0x5DD8D0: EAX = the label.
+__declspec(dllexport) void __cdecl Rsxr_Mid_LBSA(Context& c) {
+    const RsxrMid::GameFcw fcw(c);  // game code runs below: the game's x87 control word
+
+    uint32_t attributes = 0;
+
+    if (g_rsxr_tn_on && Rsxr_SafeCopy(&attributes, RsxrMid::Ptr<void>(c.esp + kLbsaAttributesAt), sizeof attributes)) {
+        Rsxr_TnLabelAttributes(RsxrMid::Ptr<void>(c.eax), RsxrMid::Ptr<void>(attributes));
+    }
+}
+
+// LBNSP - 0x675A78 in the Nonstop Play entry builder 0x675430: EDI = the label. The Attributes are not at hand here.
+__declspec(dllexport) void __cdecl Rsxr_Mid_LBNSP(Context& c) {
+    const RsxrMid::GameFcw fcw(c);  // game code runs below: the game's x87 control word
+
+    uint32_t id = 0;
+
+    if (g_rsxr_tn_on && Rsxr_SafeCopy(&id, RsxrMid::Ptr<void>(c.ebp + kLbnspIdAt), sizeof id)) {
+        Rsxr_TnLabelUuid(RsxrMid::Ptr<void>(c.edi), RsxrMid::Ptr<void>(id));
+    }
 }
 }

@@ -100,6 +100,10 @@ Seeds IniSeeds() {
             Bytes("[color]\r\nstring6_color=C8C8C8" + std::string(300, ' ') + "junk\r\n")};
 }
 
+// The public parsers, then the private extras' three (src/features/extras/extras.h), which a public build doesn't have.
+constexpr int kPublicParsers = 5;
+constexpr int kParsers = kPublicParsers + (RSXR_PRIVATE ? 3 : 0);
+
 // [parser][text...]
 int Text(const uint8_t* d, size_t n) {
     if (n < 1) {
@@ -114,7 +118,9 @@ int Text(const uint8_t* d, size_t n) {
     uint32_t rgb = 0;
     float f = 0;
 
-    switch (d[0] % 9) {
+    const int parser = d[0] % kParsers;
+
+    switch (parser) {
         case 0:
             RsxrCmd_Parse(s.c_str(), &cmd);
             break;
@@ -131,7 +137,7 @@ int Text(const uint8_t* d, size_t n) {
             rsxrspacing::Parse(w.c_str(), &f);
             break;
         default:
-            RsxrPrivate_FuzzText(d[0] % 9, w.c_str());  // the private extras' parsers (src/features/extras/extras.h)
+            RsxrPrivate_FuzzText(parser, w.c_str());
             break;
     }
 
@@ -139,13 +145,18 @@ int Text(const uint8_t* d, size_t n) {
 }
 
 Seeds TextSeeds() {
-    return {Bytes(std::string("\x00o set neck.spacing_guitar7 1.5", 31)),
-            Bytes("\x01"
-                  "F9"),
-            Bytes("\x02"
-                  "down 0x1C"),
-            {3, '#', 0, 'F', 0, 'F', 0, '0', 0, '0', 0, 'F', 0, 'F', 0},
-            {4, '0', 0, '.', 0, '5', 0},
-            {7, 'a', 0, 'l', 0, 'l', 0}};
+    Seeds out = {Bytes(std::string("\x00o set neck.spacing_guitar7 1.5", 31)),
+                 Bytes("\x01"
+                       "F9"),
+                 Bytes("\x02"
+                       "down 0x1C"),
+                 {3, '#', 0, 'F', 0, 'F', 0, '0', 0, '0', 0, 'F', 0, 'F', 0},
+                 {4, '0', 0, '.', 0, '5', 0}};
+
+#if RSXR_PRIVATE
+    out.push_back({7, 'a', 0, 'l', 0, 'l', 0});
+#endif
+
+    return out;
 }
 }  // namespace rsxrfuzz

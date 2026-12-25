@@ -5,94 +5,79 @@
 #include <string>
 #include <vector>
 
-// The extended headstock model (docs/ARCHITECTURE.md, issue #17). The part of the headstock feature
-// that headstock.h does not export (g_rsxr_asset_on, the per-frame and release entry points are there).
+// The extended headstock model (docs/ARCHITECTURE.md, issue #17), the parts headstock.h doesn't export.
 //
-// The headstock frame of a guitar is one entity whose scene graph is a clone of the NIF the
-// resource manager loaded (e.g. data/assets/gameplay/guitar_standard_inline/epi_wilshire_cherry.nif
-// from base\dependency_guitarstandardinlinedrh.psarc). The guitar is loaded once at boot and kept
-// across songs, so a per-song file swap would never be seen. Instead both models live in the one
-// frame entity:
-//  - AL1 (entry of the nif memory handler Res_NifMemHandler 0x4A8560, cdecl (name, buf, size, ctx)
-//    -> resource; +0Ch = the NiStream): after the stock load, the extended model for that guitar
-//    model is loaded with the same handler and the same name (its texture names resolve in the
-//    stock model's folder), its top object ("Scene Root") renamed rsxr_alt, culled (APP_CULLED) and
-//    attached as the LAST child of the stock top object (NiNode::AttachChild, vtbl+0A0h). Every
-//    clone the game makes from that master (the frame entity) then carries both models; the stock
-//    part comes first, so the stock name lookups (string_size_%d, Locator_Peg_%d) still bind the
-//    stock nodes. Which file:
-//      * [assets] headstock8_file (default: rsxr_inline8.nif in dir, i.e. rsxr\headstock next to
-//        the DLL; our own brandless "Facet" model, rsxr-headstock, with 8 pegs) for the right-hand guitar frame of
-//        either headstock option (HeadLayout: "6 in Reihe" = guitar_standard_inline, "3+3" = guitar_standard; not
-//        *_lh, its tree has Locator_Peg_1 and string_size_6 but no string_size_7). Its textures (every .dds the model
-//        names that the stock model does not name and that exists next to the model file) are registered first through
-//        the game's own dds handler (X_DDSH 0x4A81D0, the nidds stream handler) under "<stock folder>/<name>", the key
-//        the stock textures of that folder get. The handler reads through the game's NiFile adapter (X_NFCTOR /
-//        X_NFDTOR) over an in-memory IFile of ours (the resource manager's IFile interface: Read, GetSize, Tell, Seek,
-//        Size64, IsGood). The 7-peg model of headstock7_file (rsxr_inline7.nif) is merged next to it as
-//        rsxr_alt5 for 7-string guitars, and it is the main model when the 8-peg one is missing. A bass frame gets
-//        rsxr_bass6 / rsxr_bass5 the same way. The *_lh keys hold the left-handed twins.
-//      * otherwise (or with the model key set to none) the edited-file rule: <dir>\<base><suffix>.nif.
-//  - N5 (per frame, RsxrAsset_HeadFrame): on a guitar that shows more than six strings (the same
-//    visibility as the extra string lines: the guitar's build count) rsxr_alt (or rsxr_alt5) is un-culled and
-//    its stock siblings are culled; otherwise the reverse. 6-string guitars and bass never change.
-//    While shown: the six headstock string segment param objects (Rnd_Headstock +20h + s*4, filled
-//    by Rnd_SetStringShaderParams 0x5998F0 = X_STRPARAMS) point at rsxr_alt's string_size_<6-s>
-//    extra data (values carried over); string_size_7 and _8 (strings 6 and 7, kExtra) get their own params and
-//    every frame their string's colour, exactly as Rnd_Headstock_UpdateSegmentColours 0x58E4F0
-//    copies string s's colour (+38h handle) onto segment s; the PegSet slots' locators (+8) point
-//    at rsxr_alt's Locator_Peg_<s+1> (pegs placed every shown frame as 0x59C630 does); Locator_Peg_7 and _8
-//    (only in the extended models) seat the native PegSet's slots 6 and 7 (pegset.h, KeepExtraLocators).
-//    All undone when it is hidden again.
-// [assets] headstocks=0: AL1 replays stock, nothing is read.
+// A guitar's headstock frame is one entity whose scene graph is a clone of the NIF the resource manager loaded. That
+// master is loaded once and cached, so a per-song file swap would never be seen. Both models live in the one master
+// instead, and every guitar's frame clone carries them.
+//
+// AL1 hooks the nif memory handler Res_NifMemHandler 0x4A8560, cdecl(name, buf, size, ctx), whose resource holds the
+// NiStream at +0x0C. After the stock load, the extended model is loaded with the same handler and name, so its texture
+// names resolve in the stock folder. Its "Scene Root" is renamed rsxr_alt, culled and attached as the last child of
+// the stock top object. Every clone of that master then carries both models, and the stock part comes first, so the
+// stock name lookups (string_size_%d, Locator_Peg_%d) still bind the stock nodes.
+//
+// The model is [assets] headstock8_file, by default our brandless 8-peg rsxr_inline8.nif in rsxr\headstock. It
+// replaces the right-hand frame of either headstock option, in-line or 3+3. Its extra textures are registered first
+// through the game's dds handler (X_DDSH 0x4A81D0) under "<stock folder>/<name>", read through the game's NiFile
+// adapter over an in-memory IFile of ours. The 7-peg headstock7_file is merged next to it as rsxr_alt5 for 7-string
+// guitars, and is the main model when the 8-peg one is missing. A bass frame gets rsxr_bass6 / rsxr_bass5 the same
+// way. The *_lh keys hold the left-handed twins. Otherwise the edited-file rule <dir>\<base><suffix>.nif applies.
+//
+// N5 runs RsxrAsset_HeadFrame every frame. A guitar that shows more than six strings un-culls rsxr_alt or rsxr_alt5
+// and culls its stock siblings, otherwise the reverse. While shown, the six headstock segment param objects
+// (Rnd_Headstock +0x20 + s*4) point at rsxr_alt's string_size_<6-s> extra data. string_size_7 and _8 get their own
+// params and their string's color every frame, like Rnd_Headstock_UpdateSegmentColours 0x58E4F0 does. The PegSet
+// slots' locators point at rsxr_alt's Locator_Peg_<s+1>. All of it is undone when the model is hidden again.
+// With a truncated [assets] value g_rsxr_asset_on is 0, AL1 replays stock and nothing is read.
 
 extern "C" {
 __declspec(dllexport) extern uintptr_t g_rsxr_fn_fixstr;  // X_FIXSTR 0x91CBF0 NiFixedString create, cdecl(const char*)
-// X_STRPARAMS 0x5998F0 Rnd_SetStringShaderParams: EAX = param object, cdecl (info, slot, mesh)
+// X_STRPARAMS 0x5998F0 Rnd_SetStringShaderParams, EAX = param object, cdecl(info, slot, mesh)
 __declspec(dllexport) extern uintptr_t g_rsxr_fn_strparams;
-// X_DDSH 0x4A81D0 the nidds stream handler, cdecl (name, NiBinaryStream*, ctx) -> resource (+0Ch texture)
+// X_DDSH 0x4A81D0 the nidds stream handler, cdecl(name, NiBinaryStream*, ctx), resource +0x0C = texture
 __declspec(dllexport) extern uintptr_t g_rsxr_fn_dds;
-// X_NFCTOR 0x49FF90 Res_NiFileAdapter_Ctor (ESI = 0x1C adapter, EDI = IFile*) and X_NFDTOR 0x4A0030 its
-// destructor (ECX = adapter): the NiFile the dds handler reads through, as Res_ParseFileJob_Load 0x4A7BC4 builds it
+// X_NFCTOR 0x49FF90 Res_NiFileAdapter_Ctor (ESI = 0x1C adapter, EDI = IFile*) and X_NFDTOR 0x4A0030 (ECX = adapter).
+// The dds handler reads through this NiFile, as Res_ParseFileJob_Load 0x4A7BC4 builds it.
 __declspec(dllexport) extern uintptr_t g_rsxr_fn_nfctor;
 __declspec(dllexport) extern uintptr_t g_rsxr_fn_nfdtor;
-// AL1 (headstocks=1): replaces the stock handler call (same signature, cdecl).
+// AL1 replaces the stock handler call with it while g_rsxr_asset_on is set, same cdecl signature.
 __declspec(dllexport) void* __cdecl Rsxr_NifHandler(const char* name, const void* buf, uint32_t size, void* ctx);
-// Calls the stock handler (the replayed entry bytes of AL1 + jump back), cdecl.
+// Calls the stock handler through the replayed entry bytes of AL1.
 __declspec(dllexport) void* __cdecl Rsxr_NifHandlerStock(const char* name, const void* buf, uint32_t size, void* ctx);
 }
 
 namespace rsxrasset {
-constexpr uint32_t kResStream = 0x0C;        // nif resource (vtable 0x11A3560): +0Ch NiStream*
-constexpr uint32_t kResTexture = 0x0C;       // dds resource (0x4AA170): +0Ch the NiSourceTexture
-constexpr uint32_t kStreamTop = 0x15C;       // NiStream: top objects (NiTLargeObjectArray +158h: +4 base)
-constexpr uint32_t kStreamTopCount = 0x164;  // NiStream: top objects, +0Ch count (0x9ED070 / 0x9EFBE0)
-constexpr uint32_t kNodeAttach = 0xA0;       // NiNode vtbl+0A0h AttachChild(child, bFirstAvail) ret 8 (0x9DFD20)
+constexpr uint32_t kResStream = 0x0C;        // nif resource (vtable 0x11A3560), +0x0C NiStream*
+constexpr uint32_t kResTexture = 0x0C;       // dds resource (0x4AA170), +0x0C NiSourceTexture
+constexpr uint32_t kStreamTop = 0x15C;       // NiStream top objects (NiTLargeObjectArray +0x158, +4 base)
+constexpr uint32_t kStreamTopCount = 0x164;  // NiStream top object count (0x9ED070 / 0x9EFBE0)
+constexpr uint32_t kNodeAttach = 0xA0;       // NiNode vtbl+0xA0 AttachChild(child, bFirstAvail) ret 8 (0x9DFD20)
 constexpr uint32_t kParent = 0x24;           // NiAVObject parent (0x9E22F0)
-constexpr uint32_t kNiFileSize = 0x1C;       // Res_NiFileAdapter (vtable 0x11A3220), +18h IFile*
+constexpr uint32_t kNiFileSize = 0x1C;       // Res_NiFileAdapter (vtable 0x11A3220), +0x18 IFile*
 constexpr const char* kAltName = "rsxr_alt";
-// The second model of a frame, for one string fewer: the 5-string bass model next to the 6-string rsxr_alt, and with
-// eight strings: the 7-peg guitar model next to the 8-peg one.
+// The second model of a frame, for one string fewer. The 5-string bass next to the 6-string one, or the 7-peg guitar
+// model next to the 8-peg one.
 constexpr const char* kAltNameFewer = "rsxr_alt5";
-constexpr RsxrVA kPGH1Skip{0x54338A};  // PGH1: the pass's own next-mesh path (mov eax,[esi+10h])
-// Built-in defaults. dir is relative to the DLL's folder (the game folder): rsxr\headstock next to it.
+constexpr RsxrVA kPGH1Skip{0x54338A};  // PGH1: the pass's own next-mesh path (mov eax,[esi+0x10])
+// dir is relative to the DLL's folder, the game folder.
 constexpr const wchar_t* kDefaultDir = L"rsxr\\headstock\\";
 constexpr const wchar_t* kDefaultSuffix = L"_7inline";
-// Our own brandless in-line 7-string headstock (rsxr-headstock, MIT; the .nif is built from the
-// user's own stock model and is not shipped). A name relative to dir: kDefaultDir + rsxr_inline7.nif.
+// Our own brandless in-line 7-string headstock (rsxr-headstock, MIT). The .nif is built from the user's own stock
+// model and is not shipped.
 constexpr const wchar_t* kDefaultFile7 = L"rsxr_inline7.nif";
-constexpr const wchar_t* kDefaultFile7Lh = L"rsxr_inline7_lh.nif";  // [assets] headstock7_file_lh default
-// Eight strings: the 8-peg in-line model (Locator_Peg_1..8, string_size_1..8) replaces the 7-string one.
-constexpr const wchar_t* kDefaultFile8 = L"rsxr_inline8.nif";       // [assets] headstock8_file default
-constexpr const wchar_t* kDefaultFile8Lh = L"rsxr_inline8_lh.nif";  // [assets] headstock8_file_lh default
+constexpr const wchar_t* kDefaultFile7Lh = L"rsxr_inline7_lh.nif";
+// Eight strings use the 8-peg in-line model with Locator_Peg_1..8 and string_size_1..8.
+constexpr const wchar_t* kDefaultFile8 = L"rsxr_inline8.nif";
+constexpr const wchar_t* kDefaultFile8Lh = L"rsxr_inline8_lh.nif";
 
-// The ini keys and default files of the merged in-line model: the 8-peg one with eight strings on, else the 7-peg one.
+// The ini keys and default files of the merged in-line model, 8-peg with eight strings on, else 7-peg.
 struct ModelFiles {
     const wchar_t* key;
     const wchar_t* keyLh;
     const wchar_t* file;
     const wchar_t* fileLh;
-    uint32_t pegs;  // Locator_Peg_1..pegs: the pegs a guitar's PegSet can seat on the model
+    uint32_t pegs;  // the pegs a guitar's PegSet can seat on the model
 };
 
 inline ModelFiles ModelFilesFor(bool eight) {
@@ -100,90 +85,78 @@ inline ModelFiles ModelFilesFor(bool eight) {
                  : ModelFiles{L"headstock7_file", L"headstock7_file_lh", kDefaultFile7, kDefaultFile7Lh, 7};
 }
 
-// The peg count of the in-line model a hand uses (pure): the 8-peg model when its file exists, else the 7-peg model
-// next to it (an older headstock package, selfbuild=0 or a failed build), else 0 for none.
+// The peg count of a hand's in-line model. 8 when its file exists, else 7 when that one exists, else 0.
 inline uint32_t PickModelPegs(bool eightPresent, bool sevenPresent) {
     return eightPresent ? 8u : sevenPresent ? 7u : 0u;
 }
 
-constexpr float kDefaultWood = 0.6f;  // [assets] headstock7_wood default (owner 2026-10-13: the wood was too bright)
+constexpr float kDefaultWood = 0.6f;  // [assets] headstock7_wood default. The owner found the wood too bright
 
-// Noteway draw layer (issue #23). GRNoteway3DRenderView_Render 0x534B30 draws its list sorted by
-// layer * 100000 + camera depth, highest first; the layer is the u16 at +20h of the object's NiProperty
-// of type 0xC (vtable 0x11A79B0, ctor 0x530F70, setter 0x7ADE80), 1 without one. Stock
-// Rnd_Headstock_LoadStringMeshes 0x58E090 gives string_size_1..6 a layer that depends on the string order
-// (issue #623, CONFIRMED 0x58E1A8..0x58E1B7: `InstrumentInfo +8 (InvertGuitarStrings) ? 0 : 11`, kept in
-// [EBP-44h] and passed to the setter at 0x58E2FC; Learn & Play has the same store right before its GKH1 site).
-//  - Normal order: 11, like the neck strings, so they draw before the fret bars (layer 10) and the nut covers
-//    their ends. The loader never visits string_size_7, which kept the nif's 1 and drew after the bars, over
-//    the nut (issue #23).
-//  - Reversed order: 0. The loader also turns the whole frame 180 degrees about the string axis, so the wood
-//    sits between the camera and the strings; layer 0 draws the strings after the wood. At 11 the wood drew
-//    over our segments and they faded out before the posts.
-// The edited model's segments (rsxr_alt) are not stock-named nodes the loader reaches: every shown frame they
-// get the layer the loader gave the culled stock slot-0 segment, string_size_6 on a guitar and string_size_10 on a
-// bass (SegmentLayer).
-constexpr uint32_t kPropList = 0xB8;       // NiAVObject property list: nodes {next, ?, property}
+// Noteway draw layer (issue #23). GRNoteway3DRenderView_Render 0x534B30 sorts by layer * 100000 + camera depth and
+// draws the highest first. The layer is the u16 at +0x20 of the object's NiProperty of type 0xC (vtable 0x11A79B0),
+// 1 without one. Stock Rnd_Headstock_LoadStringMeshes 0x58E090 gives string_size_1..6 the layer
+// `InvertGuitarStrings ? 0 : 11` (issue #623, CONFIRMED 0x58E1A8..0x58E1B7, the setter call at 0x58E2FC).
+// In normal order 11 draws them before the fret bars (layer 10), so the nut covers their ends. string_size_7 kept the
+// nif's 1 and drew over the nut (issue #23).
+// In reversed order the loader turns the frame 180 degrees, so the wood sits between camera and strings, and layer 0
+// draws the strings after the wood.
+// The loader never reaches the edited model's segments, so every shown frame they get the layer of the culled stock
+// slot-0 segment (SegmentLayer).
+constexpr uint32_t kPropList = 0xB8;       // NiAVObject property list, nodes {next, ?, property}
 constexpr uint32_t kLayerValue = 0x20;     // layer property: u16 layer
-constexpr int kLayerType = 0xC;            // NiProperty vtbl+48h type of the layer property
-constexpr uint16_t kSegLayerNormal = 11;   // the loader's string segment layer in normal string order
-constexpr uint16_t kSegLayerReversed = 0;  // the same in reversed order (InvertGuitarStrings)
+constexpr int kLayerType = 0xC;            // NiProperty vtbl+0x48 type of the layer property
+constexpr uint16_t kSegLayerNormal = 11;   // the loader's segment layer in normal order
+constexpr uint16_t kSegLayerReversed = 0;  // the same in reversed order
 
-// The layer the stock loader gives string_size_1..6 for a string order (pure).
+// The layer the stock loader gives string_size_1..6.
 inline uint16_t StockSegLayer(bool reversed) {
     return reversed ? kSegLayerReversed : kSegLayerNormal;
 }
 
-// The layer for the edited model's segments (pure): the stock slot-0 segment's (string_size_6 on a guitar,
-// string_size_10 on a bass) when it has a layer property (the loader set it for this frame's order), else the
-// loader's rule for the order.
+// The layer for the edited model's segments. The stock slot-0 segment's layer when it has one, else the loader's rule.
 inline uint16_t SegmentLayer(bool stockHasLayer, uint16_t stockLayer, bool reversed) {
     return stockHasLayer ? stockLayer : StockSegLayer(reversed);
 }
 
 using PropTypeFn = int (*)(const uint8_t* prop);
-// The game's own type query (vtbl+48h, thiscall, as 0x534B30 does), -1 on a fault.
+// The game's own type query (vtbl+0x48, thiscall), -1 on a fault.
 int GamePropType(const uint8_t* prop);
-// The first property of obj's list whose typeOf is `type`; nullptr if none (or on a fault). At most 64 nodes.
+// The first property of obj's list of type `type`, nullptr if none or on a fault. At most 64 nodes.
 uint8_t* FindProperty(const uint8_t* obj, int type, PropTypeFn typeOf);
-// obj's layer into *value: false when it has no layer property (or on a fault).
+// obj's layer into *value. False without a layer property or on a fault.
 bool ReadLayer(const uint8_t* obj, PropTypeFn typeOf, uint16_t* value);
-// Sets obj's layer to `value`: 1 = written (*was = the old value), 0 = already equal, -1 = no layer property.
+// Sets obj's layer. 1 written with *was = old value, 0 already equal, -1 no layer property.
 int SetLayer(uint8_t* obj, uint16_t value, PropTypeFn typeOf, uint16_t* was);
 }  // namespace rsxrasset
 
-// Startup: [assets] headstock7_file / dir / suffix (read once). Sets g_rsxr_asset_on: an extended instrument always
-// shows the mod's headstock when a model is there (the old switches headstocks and follow_rsmods_headstock are gone).
+// Startup. Reads [assets] once: the model files of both hands, dir, suffix, headstock7_wood and selfbuild. Also finds
+// RSMods.ini and plans the self-builds. An extended instrument always shows the mod's headstock when a model is there.
 void RsxrAsset_Configure(const wchar_t* iniPath);
-// RSMods' Remove Headstock option in RSMods.ini ([Toggle Switches] Headstock = on, RemoveHeadstockWhen, any case):
-// when RSMods hides the headstock. RSMods only knows the stock models, so the mod hides its own headstock at the same
-// times (RsxrAsset_RsmodsHides).
+// RSMods' Remove Headstock option in RSMods.ini. RSMods only knows the stock models, so the mod hides its own
+// headstock at the same times.
 enum class RsmodsHead { kShown, kInSong, kAlways };
 RsmodsHead RsxrAsset_RsmodsHeadstock(const wchar_t* rsmodsIni);
 
-// The headstock of an instrument hidden the way RSMods hides the stock one: kAlways, or kInSong while no tuner holds
-// it. Pure.
+// Whether the headstock is hidden the way RSMods hides the stock one. kAlways, or kInSong while no tuner holds it.
 inline bool RsxrAsset_RsmodsHides(RsmodsHead mode, bool inTuner) {
     return mode == RsmodsHead::kAlways || (mode == RsmodsHead::kInSong && !inTuner);
 }
 
-// The current RSMods setting when RSMods is the installed proxy (kShown otherwise). RSMods.ini is read again when it
-// changed, at most once a second, as RSMods picks up its own changes. Game thread.
+// The current RSMods setting, kShown when RSMods isn't the proxy. RSMods.ini is read again at most once a second
+// when it changed. Game thread.
 RsmodsHead RsxrAsset_RsmodsNow();
-// The edited file for a game resource name ("data/assets/gameplay/guitar_x/foo.nif" ->
-// dir + "foo" + suffix + ".nif"); empty when the name is not a guitar .nif or is unsafe. Pure.
+// The edited file for a game resource name, dir + "foo" + suffix + ".nif". Empty when the name is not a guitar .nif
+// or is unsafe.
 std::wstring RsxrAsset_EditedPath(const char* name, const std::wstring& dir, const std::wstring& suffix);
-// The extended-bass model for a bass headstock frame built with `strings` (rsxr_bass5/6[s][_lh].nif in dir), "" for
-// anything else. `leftHanded` (optional): set to whether the frame is the left-handed twin (base name ends in _lh).
+// The extended-bass model for a bass frame built with `strings`, "" otherwise. `leftHanded` tells if it is the _lh
+// twin.
 std::wstring RsxrAsset_BassPath(const char* name, const std::wstring& dir, unsigned strings,
                                 bool* leftHanded = nullptr);
 
-// One headstock layout (a value of Optionen > Spieleinstellungen > Gitarrenkopfplatte) whose frame the
-// extended range in-line model replaces. folder: the package folder of the frames (with slashes); stockRh/stockLh:
-// the name of the stock part under the frame's "Scene Root" (the one Show() culls). No attach transform: the
-// seat (nut and string spans) is the same in every row, see the table in assetload_paths.cpp.
-// peg: base name of the option's own peg model when it is not the in-line one (3+3: peg_bakelite); the
-// handler merges the in-line peg into it and Show() swaps it per peg of an extended range guitar. nullptr: in-line.
+// One headstock layout from the game's headstock option whose frame the in-line model replaces. folder is the
+// frames' package folder, stockRh/stockLh the stock part under "Scene Root" that Show() culls. The seat is the same in
+// every row, so there is no attach transform. peg names the option's own peg model when it isn't in-line (3+3:
+// peg_bakelite). The handler merges the in-line peg into it and Show() swaps it per peg.
 struct HeadLayout {
     const char* option;
     const char* folder;
@@ -194,46 +167,33 @@ struct HeadLayout {
 
 extern const HeadLayout kLayouts[];
 constexpr int kLayoutCount = 2;
-// The row whose folder a game resource name is directly in (a .nif; case and slash style free) and
-// whether it is the left-handed twin (base name ends in _lh); nullptr: not a candidate. Pure.
+// The row whose folder a game resource .nif is directly in, and whether it is the _lh twin. nullptr if none. The
+// handler also checks the stock tree's node names.
 const HeadLayout* RsxrAsset_LayoutOf(const char* name, bool* leftHanded);
-// Whether the 7-string model file (headstock7_file / _lh) applies to this game resource name: a .nif
-// directly in a layout's folder, right-handed (base name without _lh) or left-handed. The frame check
-// (node names of the stock tree) comes on top in the handler. Pure.
-bool RsxrAsset_IsRhCandidate(const char* name);
-bool RsxrAsset_IsLhCandidate(const char* name);
-// The non-in-line peg model of a layout row (3+3: guitar_standard/peg_bakelite.nif, directly in the row's
-// folder, case and slash style free). Pure.
+// The non-in-line peg model of a layout row, like guitar_standard/peg_bakelite.nif.
 bool RsxrAsset_IsLayoutPeg(const char* name);
-// PGH1 (Rnd_StringRenderer_PegHighlightPass): 1 if the peg mesh or an ancestor is culled and is rsxr_alt or a
-// sibling of it (a 3+3 peg part hidden by the in-line swap), else 0. Reads only node fields.
+// PGH1. 1 if the peg mesh or an ancestor is culled and is rsxr_alt or its sibling, else 0. Reads only node fields.
 extern "C" __declspec(dllexport) int __cdecl RsxrAsset_PegMeshHidden(const uint8_t* mesh);
-// Snapshot a self-built path only after the builder publishes state 2. While untried/running,
-// returns empty without reading the string, which may still be changing on another loader thread.
+// Reads a self-built path only after the builder publishes state 2. Before that the string may still change on
+// another loader thread, so it returns empty.
 std::wstring RsxrAsset_PublishedPath(const std::wstring& path, volatile long* state);
-// One owner for build output shared by several jobs (the right-handed rsxrhs_*.dds that the left-handed model also
-// references): the first caller runs `build`, every other caller waits (at most waitMs) for its result instead of
-// writing the same intermediate files concurrently. state: 0 untried, 1 building, 2 built ok, 3 failed. Returns
-// whether the shared output is available; a waiter that times out returns false and builds nothing. Never throws.
+// One owner for build output that several jobs share. The first caller runs `build`, others wait up to waitMs for its
+// result instead of writing the same files. state is 0 untried, 1 building, 2 built, 3 failed. Returns whether the
+// output is available. Never throws.
 bool RsxrAsset_RunOnce(volatile long* state, bool (*build)(void*), void* context, unsigned waitMs);
-// headstock7_file value -> the path ("" for none/off/0/empty; a relative name is taken relative to
-// dir). Pure.
+// headstock7_file value to a path, "" for none/off/0/empty. A relative name is relative to dir.
 std::wstring RsxrAsset_ResolveFile(const std::wstring& value, const std::wstring& dir);
-// [assets] dir value -> the folder. "" = kDefaultDir; an absolute value is kept; a relative one is
-// taken relative to dllDir (the folder of rsxr.ini, which is the DLL's folder). Pure.
+// [assets] dir value to a folder. "" gives kDefaultDir, an absolute value is kept, a relative one is relative to
+// dllDir.
 std::wstring RsxrAsset_ResolveDir(const std::wstring& value, const std::wstring& dllDir);
-// Every distinct texture file name (".dds", case-insensitive, base name only) named in a NIF's bytes,
-// in the order of first appearance. Throws std::length_error above 256 distinct names (the loader keeps stock).
+// Every distinct .dds base name in a NIF's bytes, in order of first appearance. Throws std::length_error above 256.
 std::vector<std::string> RsxrAsset_DdsNames(const uint8_t* buf, size_t size);
-// "data/assets/x/model.nif" -> "data/assets/x/" (up to and including the last '/' or '\'). Pure.
+// "data/assets/x/model.nif" -> "data/assets/x/".
 std::string RsxrAsset_FolderOf(const char* name);
-// The same for a wide file path: up to and including the last separator, "" without one. Pure.
+// The same for a wide path, "" without a separator.
 std::wstring RsxrAsset_FolderOfPath(const std::wstring& path);
-// Darkens a DXT1 (BC1) .dds in place by k (0 < k < 1): both RGB565 end points of every block of every
-// mip level are scaled; a block whose end-point order (4-colour c0 > c1 / 3-colour c0 <= c1 mode) would
-// flip is swapped back with its indices remapped, so no block changes mode. False (untouched) for
-// anything but a plain DXT1 .dds or k outside (0, 1). Pure.
+// Darkens a DXT1 .dds in place by k (0 < k < 1). Both RGB565 end points of every block are scaled, and a block whose
+// end-point order would flip is swapped back with remapped indices, so no block changes mode. False for anything else.
 bool RsxrAsset_ScaleDxt1(uint8_t* dds, size_t size, float k);
-// Whether [assets] headstock7_wood applies to a texture of the 7-string model: the base colour of the
-// wood ("wood" in the name, not a gloss / normal map). Pure.
+// Whether headstock7_wood applies to a texture, the wood's base color and not a gloss or normal map.
 bool RsxrAsset_IsWoodColour(const std::string& name);

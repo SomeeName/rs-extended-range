@@ -13,17 +13,17 @@ import json
 import struct
 from pathlib import Path
 
+import pefile
 import pytest
 
+from game_requirements import requires_both_exes
 from rsxrlib import game_files, sitetable
+from rsxrlib.pe import text_section
 
 ROOT = Path(__file__).resolve().parents[2]
 PREF = 0x400000
 
-pytestmark = pytest.mark.skipif(
-    not (game_files.UNPACKED_EXE.exists() and game_files.LP_UNPACKED_EXE.exists()),
-    reason="needs both unpacked images (tools/rsxrlib/game_files.py)",
-)
+pytestmark = requires_both_exes
 
 
 def load(name: str) -> dict:
@@ -80,6 +80,32 @@ def test_every_site_resolves_in_the_learn_and_play_image() -> None:
             v = struct.unpack_from("<I", live, off)[0]
             struct.pack_into("<I", live, off, v - lp.base + PREF)
         assert live == expect, f"{r['id']}: bytes differ at {site - lp.base + PREF:08X}"
+
+
+def test_plain_psarc_sites_resolve_after_the_cdlc_enabler() -> None:
+    """A CDLC enabler with plain-PSARC support may patch first. Its writes (PlainPsarc.cpp: jmp over the 5 bytes of
+    PP_TOC, jmp and nops over the 11 of PP_SNGF, call over the 5 of PP_SNGD) must not hide the sites."""
+    import lp_addrmap as am  # noqa: PLC0415
+    import sitecheck  # noqa: PLC0415
+
+    text, va0 = text_section(pefile.PE(str(am.LP), fast_load=True))
+    rows = {r["id"]: r for r in sitetable.load_lp(ROOT / "sites.json")["sites"]}
+    unit = {s.id for s in sitecheck.load(ROOT / "sites.json")[1] if s.group == "psarc"}
+    assert unit == {"PP_TOC", "PP_SNGF", "PP_SNGD"}
+    writes = {
+        "PP_TOC": b"\xe9" + b"\x11" * 4,
+        "PP_SNGF": b"\xe9" + b"\x11" * 4 + b"\x90" * 6,
+        "PP_SNGD": b"\xe8" + b"\x11" * 4,
+    }
+    patterns = {i: sitetable.parse_pattern(rows[i]["pattern"]) for i in unit}
+    stock = {i: sitecheck.find_all(text, patterns[i]) for i in unit}
+    assert {i: len(hits) for i, hits in stock.items()} == dict.fromkeys(unit, 1)
+    patched = bytearray(text)
+    for i in unit:
+        at = stock[i][0] + int(rows[i]["offset"])
+        assert len(writes[i]) == len(bytes.fromhex(rows[i]["expect"])), i
+        patched[at : at + len(writes[i])] = writes[i]
+    assert {i: sitecheck.find_all(bytes(patched), patterns[i]) for i in unit} == stock
 
 
 def test_patterns_hold_no_image_address() -> None:
